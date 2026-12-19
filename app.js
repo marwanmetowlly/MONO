@@ -153,13 +153,6 @@ function arFirst(list) {
     return x - y || String(a.name).localeCompare(String(b.name));
   });
 }
-/* الصوت اللي الوكيل بيتكلم بيه: اللي اخترته، وإلا أول صوت عربي، وإلا أول صوت متاح */
-function agentVoice(a) {
-  const list = loadVoices();
-  if (!list.length) return null;
-  const pick = a && a.voice ? (list.find(v => v.voiceURI === a.voice) || list.find(v => v.name === a.voice)) : null;
-  return pick || list.find(v => /^ar/i.test(v.lang)) || list[0];
-}
 function voiceLabel(a) {
   if (!a || !a.voice) return 'صوت تلقائي';
   const v = voiceByURI(a.voice);
@@ -216,7 +209,10 @@ function say(text, a, onDone) {
   if (!('speechSynthesis' in window)) { toast('الصوت مش متاح على الجهاز ده'); if (onDone) onDone(); return; }
   const parts = ttsChunks(text);
   if (!parts.length) { if (onDone) onDone(); return; }
-  const v = agentVoice(a);
+  const list = loadVoices();
+  const chosen = (a && a.voice) ? (list.find(x => x.voiceURI === a.voice) || list.find(x => x.name === a.voice) || null) : null;
+  const v = chosen || list.find(x => /^ar/i.test(x.lang)) || list[0] || null;
+  const arabic = /[\u0600-\u06FF]/.test(String(text || ''));
   const pitch = (a && a.pitch) ? Number(a.pitch) : 1;
   const my = ttsSeq;
   let i = 0;
@@ -224,7 +220,9 @@ function say(text, a, onDone) {
     if (my !== ttsSeq) return;
     if (i >= parts.length) { if (onDone) onDone(); return; }
     const u = new SpeechSynthesisUtterance(parts[i++]);
-    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'ar-EG';
+    if (chosen) { u.voice = chosen; u.lang = chosen.lang; }
+    else if (v && /^ar/i.test(v.lang)) { u.voice = v; u.lang = v.lang; }
+    else u.lang = arabic ? 'ar' : (v ? v.lang : 'ar-EG');
     if (pitch && pitch !== 1) u.pitch = Math.max(0.1, Math.min(2, pitch));
     u.onend = next;
     u.onerror = () => { if (my === ttsSeq && onDone) onDone(); };
