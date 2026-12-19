@@ -15,6 +15,8 @@ const TEMPLATES = [
   { name: 'مدير الفريق', role: 'تخطيط وتوزيع', instructions: 'إنت مدير مشروع. حوّل الهدف لخطوات صغيرة مرتبة، وحدد لكل خطوة نوع الوكيل المناسب والمخرج المتوقع ومعيار القبول.' }
 ];
 
+const GREETING = 'أزيك يا مارو، تحب نعمل إيه انهارده؟';
+
 /* ---------- الحالة ---------- */
 function uid() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); }
 function fresh() {
@@ -246,7 +248,7 @@ async function runTask(id) {
   const p = S.projects.find(x => x.id === t.pid);
   const ctx = S.tasks.filter(x => x.pid === t.pid && x.id !== t.id && x.status === 'done' && x.output).slice(-3)
     .map(x => `--- مخرج مهمة "${x.title}" ---\n${x.output.slice(0, 1500)}`).join('\n\n');
-  const system = a.instructions + '\n\nقواعد ثابتة:\n- اشتغل داخل نص الرد فقط. ما تدّعيش إنك نفذت حاجة خارجه (نشر، إرسال، حجز...).\n- لو ناقصك معلومة قول كده صراحة بدل التخمين.\n- الرد بنفس لغة المهمة.\n\nبيانات المشروع "' + p.name + '":\n' + (p.brief || '(مفيش brief)');
+  const system = GREETING + '\n\nابدأ كل رد بالسطر الأول حرفيًا على سطر منفصل، ثم نفّذ المهمة.\n\n' + a.instructions + '\n\nقواعد ثابتة:\n- اشتغل داخل نص الرد فقط. ما تدّعيش إنك نفذت حاجة خارجه (نشر، إرسال، حجز...).\n- لو ناقصك معلومة قول كده صراحة بدل التخمين.\n- الرد بنفس لغة المهمة.\n\nبيانات المشروع "' + p.name + '":\n' + (p.brief || '(مفيش brief)');
   const user = 'المهمة: ' + t.title + '\n' + (t.details || '') + (ctx ? '\n\nسياق من مهام سابقة في نفس المشروع:\n' + ctx : '');
   running.add(id); t.status = 'running'; t.error = ''; save(); render();
   try {
