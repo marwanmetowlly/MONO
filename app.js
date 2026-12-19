@@ -414,6 +414,80 @@ function voiceLabel(a) {
   const v = voiceByURI(a.voice);
   return v ? v.name : 'الصوت مش موجود — تلقائي';
 }
+/* ---------- قايمة الأصوات: صفوف زي Cue (اسم لاتيني + سطر جنس · لغة) ---------- */
+function vG(g) {
+  const x = String(g || '').trim();
+  if (x === 'male' || x === 'راجل' || x === 'ذكر') return 'ذكر';
+  if (x === 'female' || x === 'بنت' || x === 'أنثى') return 'أنثى';
+  return '';   // محايد أو مش معروف: منكتبش حاجة
+}
+
+function vLang(tag) {
+  const t = String(tag || '').toLowerCase().replace('_', '-');
+  const M = {
+    'ar-eg': 'العربية (مصر)', 'ar-sa': 'العربية (السعودية)', 'ar-ae': 'العربية (الإمارات)',
+    'ar-ma': 'العربية (المغرب)', 'ar-dz': 'العربية (الجزائر)', 'ar-tn': 'العربية (تونس)',
+    'ar-iq': 'العربية (العراق)', 'ar-jo': 'العربية (الأردن)', 'ar-kw': 'العربية (الكويت)',
+    'ar-qa': 'العربية (قطر)', 'ar-bh': 'العربية (البحرين)', 'ar-om': 'العربية (عمان)',
+    'ar-lb': 'العربية (لبنان)', 'ar-sy': 'العربية (سوريا)', 'ar-ye': 'العربية (اليمن)',
+    'ar-ly': 'العربية (ليبيا)', 'ar-sd': 'العربية (السودان)', 'ar': 'العربية',
+    'en-us': 'الإنجليزية (أمريكا الشمالية)', 'en-gb': 'الإنجليزية (المملكة المتحدة)',
+    'en-au': 'الإنجليزية (أستراليا)', 'en-in': 'الإنجليزية (الهند)', 'en': 'الإنجليزية',
+    'fr-fr': 'الفرنسية (فرنسا)', 'de-de': 'الألمانية (ألمانيا)', 'es-es': 'الإسبانية (إسبانيا)',
+    'es-us': 'الإسبانية (أمريكا الشمالية)', 'it-it': 'الإيطالية (إيطاليا)', 'pt-br': 'البرتغالية (البرازيل)',
+    'nl-nl': 'الهولندية (هولندا)', 'pl-pl': 'البولندية (بولندا)', 'ru-ru': 'الروسية (روسيا)',
+    'hi-in': 'الهندية (الهند)', 'id-id': 'الإندونيسية (إندونيسيا)', 'ko-kr': 'الكورية (كوريا)',
+    'ja-jp': 'اليابانية (اليابان)', 'zh-cn': 'الصينية (الصين)', 'zh-tw': 'الصينية (تايوان)',
+    'zh-hk': 'الصينية (هونج كونج)', 'tr-tr': 'التركية (تركيا)'
+  };
+  if (M[t]) return M[t];
+  const base = t.split('-')[0];
+  return M[base] || String(tag || '');
+}
+
+function vMeta(gender, lang) {
+  return [vG(gender), lang].filter(Boolean).join(' · ');
+}
+
+function voiceRows(sel) {
+  const list = arFirst(loadVoices());
+  const ar = list.filter(v => /^ar/i.test(v.lang)), other = list.filter(v => !/^ar/i.test(v.lang));
+  const hasGmKey = !!(localStorage.getItem(KEY) || '');
+  const libVoices = (typeof gmAgentVoices === 'function' ? (gmAgentVoices() || []) : []);
+  const pre = (typeof GM_VOICES !== 'undefined' ? GM_VOICES : []);
+  const preG = (typeof gmPreGender === 'function' ? gmPreGender() : {});
+  const devG = n => (/\bfemale\b/i.test(n) ? 'أنثى' : (/\bmale\b/i.test(n) ? 'ذكر' : ''));
+  const row = (value, name, meta, on) => `<button type="button" class="vrow${on ? ' on' : ''}" data-act="pickVoice" data-v="${esc(value)}">` +
+    `<span class="vtxt"><span class="vname">${esc(name)}</span>${meta ? `<span class="vmeta">${esc(meta)}</span>` : ''}</span>` +
+    `<span class="vchk" aria-hidden="true">✓</span></button>`;
+  const head = t => `<div class="vgroup">${esc(t)}</div>`;
+  let html = row('', 'تلقائي', 'أحسن صوت عربي على جهازك', !sel);
+  if (hasGmKey) {
+    if (libVoices.length) {
+      html += head('Gemini · العربية (مصر)');
+      html += libVoices.map(v => row('gm:' + v.id, v.name, vMeta(v.gender, vLang(v.lang || 'ar-EG')), ('gm:' + v.id) === sel)).join('');
+    } else {
+      html += head('Gemini · أصوات عامة (بديل)');
+      html += pre.map(v => row('gm:' + v[0], v[0], vMeta(preG[v[0]], 'متعدد اللغات'), ('gm:' + v[0]) === sel)).join('');
+    }
+  }
+  if (ar.length) {
+    html += head('أصوات جهازك · عربية');
+    html += ar.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel)).join('');
+  }
+  if (other.length) {
+    html += head('أصوات جهازك · لغات تانية');
+    html += other.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel)).join('');
+  }
+  if (!list.length && !hasGmKey) return '<div class="vgroup">بنجهّز قايمة أصوات جهازك… اقفل النافذة وافتحها تاني.</div>';
+  return html;
+}
+
+function paintVoiceList() {
+  const box = $('#fVoiceList'), inp = $('#fVoice');
+  if (box && inp) box.innerHTML = voiceRows(inp.value || '');
+}
+
 function voiceOptions(sel) {
   const list = arFirst(loadVoices());
   const ar = list.filter(v => /^ar/i.test(v.lang)), other = list.filter(v => !/^ar/i.test(v.lang));
@@ -553,24 +627,21 @@ function previewVoice() {
 function watchVoices() {
   if (typeof gmLoadAgentModels === 'function' && (localStorage.getItem(KEY) || '')) gmLoadAgentModels().catch(() => {});
   if (typeof gmLoadPrebuiltGenders === 'function' && (localStorage.getItem(KEY) || '')) {
-    gmLoadPrebuiltGenders().then(m => { const sel = $('#fVoice'); if (sel && m && Object.keys(m).length) sel.innerHTML = voiceOptions(sel.value); }).catch(() => {});
+    gmLoadPrebuiltGenders().then(m => { if (m && Object.keys(m).length) paintVoiceList(); }).catch(() => {});
   }
   if (typeof gmLoadAgentVoices === 'function' && (localStorage.getItem(KEY) || '')) {
     gmLoadAgentVoices().then(list => {
-      const sel = $('#fVoice');
-      if (!sel || !list || !list.length) return;
-      const cur = sel.value;
-      sel.innerHTML = voiceOptions(cur);
+      if (!list || !list.length) return;
+      paintVoiceList();
     });
   }
   let tries = 0;
   const t = setInterval(() => {
     tries++;
-    const sel = $('#fVoice');
+    const sel = $('#fVoiceList');
     if (!sel || tries > 15) { clearInterval(t); return; }
     if (!loadVoices().length) return;
-    const cur = sel.value;
-    sel.innerHTML = voiceOptions(cur);
+    paintVoiceList();
     const note = $('#fVoiceNote'); if (note) note.textContent = voiceNote();
     clearInterval(t);
   }, 400);
@@ -760,7 +831,8 @@ function agentForm(a) {
     <div class="chips" id="fAv"><button type="button" class="chip av-chip${formLook.av === '' ? ' on' : ''}" data-act="pickAv" data-v="">بدون</button>${LOOKS.map(e => `<button type="button" class="chip av-chip${e === formLook.av ? ' on' : ''}" data-act="pickAv" data-v="${e}">${e}</button>`).join('')}</div>
     <label>التخصص</label><input id="fRole" value="${esc(a.role)}" placeholder="مثلاً: كتابة إعلانات">
     <label>الصوت (أصوات جهازك المجانية، أو أصوات Gemini من جوجل)</label>
-    <select id="fVoice">${voiceOptions(a.voice || '')}</select>
+    <input id="fVoice" type="hidden" value="${esc(a.voice || '')}">
+    <div id="fVoiceList" class="vlist">${voiceRows(a.voice || '')}</div>
     <p class="muted" id="fVoiceNote" style="margin:6px 0 0">${voiceNote()}</p>
     <label>نبرة الصوت: <b id="fPitchVal">${pitch.toFixed(2)}</b></label>
     <input id="fPitch" type="range" min="0.6" max="1.4" step="0.05" value="${pitch}" style="padding:0">
@@ -2104,6 +2176,11 @@ document.addEventListener('click', async e => {
     case 'pickShape': { formLook.shape = el.dataset.v; document.querySelectorAll('#fShape .sh-chip').forEach(b => b.classList.toggle('on', b.dataset.v === formLook.shape)); paintAvPrev(); break; }
     case 'pickEyes': { formLook.eyes = el.dataset.v; document.querySelectorAll('#fEyes .ey-chip').forEach(b => b.classList.toggle('on', b.dataset.v === formLook.eyes)); paintAvPrev(); break; }
     case 'pickCol': { formLook.col = el.dataset.v; document.querySelectorAll('#fCol .sw').forEach(b => b.classList.toggle('on', b.dataset.v === formLook.col)); const sh = $('#fShape'); if (sh) sh.style.color = formLook.col; paintAvPrev(); break; }
+    case 'pickVoice': {
+      const inp = $('#fVoice'); if (inp) inp.value = el.dataset.v || '';
+      document.querySelectorAll('#fVoiceList .vrow').forEach(r => r.classList.toggle('on', r.dataset.v === (el.dataset.v || '')));
+      break;
+    }
     case 'tryVoice': previewVoice(); break;
     case 'addTpl': { const t = TEMPLATES[+el.dataset.i]; S.agents.push({ id: uid(), pid: proj().id, name: t.name, role: t.role, instructions: t.instructions, av: t.av || '', col: t.col || '', voice: '', pitch: 1 }); logEvt('إنشاء وكيل', t.name); save(); render(); toast('اتضاف ' + t.name); break; }
     case 'saveAgent': {

@@ -51,6 +51,7 @@ async function gmLoadAgentVoices(force) {
       id: String(v.id || v.name || '').replace(/^voices\//, ''),
       name: v.display_name || v.displayName || v.id || v.name,
       accent: v.accent || '',
+      lang: v.language_code || v.languageCode || '',
       gender: v.gender || ''
     })).filter(v => v.id);
     if (list.length) { try { localStorage.setItem(GM_AG_VOICES_STORE, JSON.stringify(list)); localStorage.setItem(GM_AG_VOICES_TS, String(Date.now())); } catch (e) {} }
