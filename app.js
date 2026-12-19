@@ -354,6 +354,7 @@ function vSettings() {
   const s = S.settings, hasKey = !!localStorage.getItem(KEY);
   return `
   <h2>الإعدادات</h2>
+  ${googleCard()}
   <div class="card">
     <h3>مزود الذكاء الاصطناعي</h3>
     <p class="muted">التطبيق بيكلم المزود مباشرة من جهازك. المفتاح بيتخزن على الجهاز ده بس، ومش بيدخل في التصدير ولا في ذاكرة الوكلاء. حدود الاستخدام المجاني بتتغير عند المزود، فراجعها عنده.</p>
