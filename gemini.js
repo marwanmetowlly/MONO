@@ -186,7 +186,18 @@ async function gmLoadPrebuiltGenders(force) {
   return gmPreGender();
 }
 
-function gmStop() { gmSeq++; if (gmAudioEl) { try { gmAudioEl.pause(); } catch (e) {} } }
+/* عنصر الصوت واحد للتطبيق كله: القسم في الإعدادات بيعمله، ولو مش موجود بنعمله هنا */
+function gmEl() {
+  let el = document.getElementById('gmAudio');
+  if (!el) {
+    el = document.createElement('audio');
+    el.id = 'gmAudio';
+    el.style.display = 'none';
+    document.body.appendChild(el);
+  }
+  return el;
+}
+function gmStop() { gmSeq++; const el = document.getElementById('gmAudio'); if (el) { try { el.pause(); } catch (e) {} } }
 
 let gmNoted = false;
 /* لو جيمناي وقع (حصة/شبكة) الرد بيكمّل بصوت الجهاز بدل ما يقف */
@@ -210,7 +221,7 @@ function gmQuotaMsg(e) {
 
 function gmPlay(blob) {
   return new Promise(res => {
-    const au = gmAudio();
+    const au = gmEl();
     if (!au) return res(false);
     const url = URL.createObjectURL(blob);
     let done = false;
