@@ -175,6 +175,9 @@ document.addEventListener('click', e => {
   else if (a === 'gBack') driveSheet();
   else if (a === 'gAttach') gAttachToTask();
   else if (a === 'gCopy') { if (gCur) copyText(gCur.text); }
+  else if (a === 'gExport') gExportSheet(el.dataset.id);
+  else if (a === 'gMakeDoc') gMakeDoc();
+  else if (a === 'gMakeSheet') gMakeSheet();
 });
 
 /* ---------- تصفح درايف ---------- */
@@ -235,7 +238,7 @@ function gRowsHTML() {
   return gDrv.files.map((f, i) => `<div class="g-row">
       <div class="g-main"><div class="g-name">${esc(f.name)}</div>
         <div class="muted">${gTypeLabel(f.mimeType)}${f.modifiedTime ? ' • ' + gDate(f.modifiedTime) : ''}${f.size ? ' • ' + gSize(f.size) : ''}</div></div>
-      ${gCanOpen(f.mimeType) ? `<button data-gact="gOpen" data-i="${i}">فتح</button>` : '<span class="muted g-no">—</span>'}
+      ${gCanOpen(f.mimeType) ? `<button data-gact="gOpen" data-i="${i}">فتح</button>` : '<span class="g-no"></span>'}
     </div>`).join('');
 }
 
@@ -307,7 +310,7 @@ function gFileSheet() {
   const shown = cut ? txt.slice(0, FILE_LIMIT) : txt;
   openSheet(`<div class="row between"><h2>${esc(f.name)}</h2><span class="muted">${gTypeLabel(f.mimeType)}</span></div>
     <div class="muted">${esc(txt.length.toLocaleString('ar-EG'))} حرف${cut ? ' — بمعرض أول ' + FILE_LIMIT.toLocaleString('ar-EG') + ' حرف' : ''}</div>
-    <div class="output g-read">${esc(shown)}</div>
+    <div class="output g-read" dir="auto">${esc(shown)}</div>
     <div class="row" style="margin-top:12px">
       <button class="primary" data-gact="gAttach">إرفاق بمهمة</button>
       <button data-gact="gCopy">نسخ النص</button>
@@ -327,4 +330,139 @@ function gAttachToTask() {
   if ($('#tTitle') && !$('#tTitle').value) $('#tTitle').value = f.name.slice(0, 80);
   renderAttChip();
   toast('الملف اترفق بالمهمة — اكتب المطلوب واحفظ');
+}
+
+/* ---------- تصدير رد الوكيل كملف جديد في درايف ---------- */
+let gExp = null;
+
+function gReplyText(t, a) {
+  const out = [t.title || 'رد الوكيل', exportMeta(t, a), ''];
+  replyBlocks(t.output || '').forEach(b => {
+    if (b.t === 'h') out.push(b.text);
+    else if (b.t === 'li') out.push((b.mark ? b.mark + ' ' : '• ') + b.text.replace(/\*\*(.+?)\*\*/g, '$1'));
+    else out.push(b.text.replace(/\*\*(.+?)\*\*/g, '$1'));
+  });
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function gExportSheet(id) {
+  const t = task(id); if (!t) return;
+  if (!(t.output || '').trim()) return toast('مفيش رد يتصدّر');
+  const a = agent(t.agentId, t.pid);
+  const tables = mdTables(t.output || '');
+  gExp = { t, a, tables };
+  const base = exportName(t, 'x').replace(/\.x$/, '');
+  openSheet(`<h2>تصدير لدرايف</h2>
+    <div class="muted">ملف جديد في حسابك <b dir="ltr">${esc(gEmail())}</b>${tables.length ? ' • الرد فيه ' + tables.length + ' جدول' : ' • الرد مفيهوش جدول'}</div>
+    <label>اسم الملف</label><input id="gName" value="${esc(base)}" dir="auto">
+    <div class="row" style="margin-top:14px">
+      <button class="primary" data-gact="gMakeDoc">مستند Google Doc</button>
+      <button data-gact="gMakeSheet" class="${tables.length ? '' : 'off'}" aria-disabled="${tables.length ? 'false' : 'true'}" title="${tables.length ? 'جدول Google Sheet' : 'Google Sheet محتاج جدول في الرد'}">جدول Google Sheet</button>
+      <button data-gact="gClose">إلغاء</button>
+    </div>
+    <div id="gExpOut" class="muted" style="margin-top:10px"></div>`);
+}
+
+function gExpBusy(msg) {
+  const o = $('#gExpOut'); if (o) o.textContent = msg;
+}
+
+async function gMakeDoc() {
+  if (!gExp) return;
+  const name = (val('gName') || '').trim() || 'MONO';
+  gExpBusy('بنعمل المستند…');
+  try {
+    const text = gReplyText(gExp.t, gExp.a);
+    const f = await gUpload(name, G_DOC, 'text/plain', text);
+    logEvt('تصدير لدرايف (مستند)', name, true, gExp.a ? gExp.a.name : '');
+    gExpDone(f, 'مستند');
+  } catch (e) {
+    gExpBusy('');
+    toast(e.message);
+    logEvt('تصدير لدرايف (مستند)', name + ' — ' + e.message, false);
+  }
+}
+
+async function gMakeSheet() {
+  if (!gExp || !gExp.tables.length) return toast('Google Sheet محتاج جدول في الرد');
+  const name = (val('gName') || '').trim() || 'MONO';
+  gExpBusy('بنعمل الجدول…');
+  try {
+    const f = await gCreateSheet(name, gExp.tables);
+    logEvt('تصدير لدرايف (جدول)', name, true, gExp.a ? gExp.a.name : '');
+    gExpDone(f, 'جدول');
+  } catch (e) {
+    gExpBusy('');
+    toast(e.message);
+    logEvt('تصدير لدرايف (جدول)', name + ' — ' + e.message, false);
+  }
+}
+
+function gExpDone(f, kind) {
+  gExpBusy('');
+  const link = f.webViewLink || ('https://docs.google.com/document/d/' + f.id + '/edit');
+  openSheet(`<h2>اتصدّر ${kind} ✓</h2>
+    <div class="muted">ملف جديد في درايف: <b dir="auto">${esc(f.name || '')}</b></div>
+    <div class="row" style="margin-top:12px">
+      <a class="g-link" href="${esc(link)}" target="_blank" rel="noopener">افتح الملف في درايف</a>
+      <button data-gact="gClose">تم</button>
+    </div>`);
+  toast('اتصدّر لدرايف ✓');
+}
+
+/* رفع نص لمستند Google (تحويل من نص عادي) */
+async function gUpload(name, mimeType, srcType, text) {
+  const b = 'mono' + Date.now();
+  const meta = JSON.stringify({ name, mimeType });
+  const body = '--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + meta +
+    '\r\n--' + b + '\r\nContent-Type: ' + srcType + '; charset=UTF-8\r\n\r\n' + text + '\r\n--' + b + '--';
+  const tok = await gToken();
+  let res;
+  try {
+    res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'multipart/related; boundary=' + b },
+      body
+    });
+  } catch (e) { throw new Error(G_ERR.offline); }
+  if (res.status === 401) { gForget(); render(); throw new Error(G_ERR.expired); }
+  if (!res.ok) {
+    let m = ''; try { const j = await res.json(); m = (j.error && j.error.message) || ''; } catch (e) {}
+    if (res.status === 403 && /scope|permission/i.test(m)) throw new Error(G_ERR.scope);
+    throw new Error('جوجل رفض إنشاء الملف (' + res.status + ')' + (m ? ': ' + String(m).slice(0, 120) : '') + '.');
+  }
+  return res.json();
+}
+
+/* إنشاء جدول Google Sheets: شيت لكل جدول في الرد */
+async function gCreateSheet(name, tables) {
+  const titles = tables.map((_, i) => tables.length > 1 ? 'جدول ' + (i + 1) : 'جدول 1');
+  const tok = await gToken();
+  const post = async (url, payload, method) => {
+    let res;
+    try {
+      res = await fetch(url, {
+        method: method || 'POST',
+        headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    } catch (e) { throw new Error(G_ERR.offline); }
+    if (res.status === 401) { gForget(); render(); throw new Error(G_ERR.expired); }
+    if (!res.ok) {
+      let m = ''; try { const j = await res.json(); m = (j.error && j.error.message) || ''; } catch (e) {}
+      throw new Error('جوجل رفض إنشاء الجدول (' + res.status + ')' + (m ? ': ' + String(m).slice(0, 120) : '') + '.');
+    }
+    return res.json();
+  };
+  const book = await post('https://sheets.googleapis.com/v4/spreadsheets?fields=spreadsheetId,spreadsheetUrl,properties.title', {
+    properties: { title: name },
+    sheets: titles.map(t => ({ properties: { title: t } }))
+  });
+  const id = book.spreadsheetId;
+  for (let i = 0; i < tables.length; i++) {
+    const rows = tables[i].map(r => r.map(c => String(c == null ? '' : c).replace(/<br\s*\/?>/gi, '\n').replace(/\*\*(.+?)\*\*/g, '$1').trim()));
+    const range = encodeURIComponent("'" + titles[i] + "'!A1");
+    await post('https://sheets.googleapis.com/v4/spreadsheets/' + id + '/values/' + range + '?valueInputOption=RAW', { values: rows }, 'PUT');
+  }
+  return { id, name, webViewLink: book.spreadsheetUrl || ('https://docs.google.com/spreadsheets/d/' + id + '/edit') };
 }
