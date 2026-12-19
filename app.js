@@ -21,7 +21,7 @@ function fresh() {
   const p = { id: uid(), name: 'مشروع تجريبي', brief: '' };
   return {
     agents: [], projects: [p], tasks: [], log: [], cur: p.id, tab: 'home',
-    settings: { provider: 'gemini', model: 'gemini-3.5-flash-lite', baseUrl: 'https://api.groq.com/openai/v1', theme: 'auto' }
+    settings: { provider: 'gemini', model: 'gemini-3.5-flash-lite', baseUrl: 'https://api.groq.com/openai/v1', theme: 'auto', ttsModel: '' }
   };
 }
 function migrate(s) {
@@ -66,7 +66,7 @@ function fmt(t) { return new Date(t).toLocaleString('ar-EG', { dateStyle: 'short
 let toastTimer;
 function toast(msg) { const el = $('#toast'); el.textContent = msg; el.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), 2600); }
 function openSheet(html) { $('#sheet').innerHTML = html; $('#modal').classList.remove('hidden'); }
-function closeSheet() { $('#modal').classList.add('hidden'); $('#sheet').innerHTML = ''; }
+function closeSheet() { speakStop(); $('#modal').classList.add('hidden'); $('#sheet').innerHTML = ''; }
 
 function applyTheme() {
   const r = document.documentElement, t = S.settings.theme;
@@ -114,6 +114,127 @@ async function callLLM(system, user) {
   }
   if (!out || !out.trim()) throw new Error('المزود رجّع رد فاضي.');
   return out.trim();
+}
+
+/* ---------- الصوت: Gemini TTS ولو فشل صوت المتصفح ---------- */
+let ttsAudio = null, ttsSeq = 0, ttsId = '';
+
+function speakLabel(id, label) {
+  const b = document.querySelector('[data-act="speak"][data-id="' + id + '"]');
+  if (b) b.textContent = label;
+}
+function speakReset() { ttsId = ''; document.querySelectorAll('[data-act="speak"]').forEach(b => { b.textContent = '🔊 اسمع'; }); }
+function speakStop() {
+  ttsSeq++;
+  if (ttsAudio) { try { ttsAudio.pause(); } catch (e) {} ttsAudio = null; }
+  if (window.speechSynthesis) { try { speechSynthesis.cancel(); } catch (e) {} }
+  speakReset();
+}
+
+/* اسم موديل الصوت بيتجاب من المزود أول مرة وبعدها بيتخزن في الإعدادات، لأن أسماء موديلات جوجل بتتغير */
+async function ttsModelName(key) {
+  if (S.settings.ttsModel) return S.settings.ttsModel;
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(key));
+  if (!res.ok) throw new Error('قائمة الموديلات رجّعت ' + res.status);
+  const data = await res.json();
+  const list = (data && data.models) || [];
+  const canGen = m => (m.supportedGenerationMethods || []).indexOf('generateContent') !== -1;
+  const hit = list.find(m => /tts/i.test(m.name || '') && canGen(m)) || list.find(m => /tts/i.test(m.name || ''));
+  if (!hit) throw new Error('مفيش موديل صوت متاح للمفتاح ده');
+  const name = String(hit.name || '').replace(/^models\//, '');
+  S.settings.ttsModel = name; save();
+  return name;
+}
+
+function b64Bytes(b64) {
+  const bin = atob(b64), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+/* جوجل بيرجّع الصوت الخام (PCM) في بعض الموديلات، فبنلفّه في هيدر WAV عشان المتصفح يشغّله */
+function pcmToWav(pcm, rate) {
+  rate = rate || 24000;
+  const h = new ArrayBuffer(44), v = new DataView(h);
+  const put = (o, str) => { for (let i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); };
+  put(0, 'RIFF'); v.setUint32(4, 36 + pcm.length, true); put(8, 'WAVE');
+  put(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  put(36, 'data'); v.setUint32(40, pcm.length, true);
+  const out = new Uint8Array(44 + pcm.length);
+  out.set(new Uint8Array(h), 0); out.set(pcm, 44);
+  return out;
+}
+
+async function geminiAudio(text, key) {
+  if (!key) throw new Error('مفيش مفتاح API');
+  const model = await ttsModelName(key);
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
+  const send = async voiceName => {
+    const cfg = { responseModalities: ['AUDIO'] };
+    if (voiceName) cfg.speechConfig = { voiceConfig: { prebuiltVoiceConfig: { voiceName } } };
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: text }] }], generationConfig: cfg })
+    });
+    const raw = await res.text();
+    let data = null; try { data = JSON.parse(raw); } catch (e) {}
+    return { ok: res.ok, status: res.status, data, raw };
+  };
+  let r = await send('Kore');
+  if (!r.ok) r = await send('');   // لو الموديل مش بيقبل الصوت المحدد، جرّب الصوت الافتراضي
+  if (!r.ok) {
+    const m = (r.data && r.data.error && (r.data.error.message || r.data.error)) || r.raw.slice(0, 160);
+    throw new Error('Gemini TTS فشل (' + r.status + '): ' + String(m).slice(0, 160));
+  }
+  const parts = (r.data && r.data.candidates && r.data.candidates[0] && r.data.candidates[0].content && r.data.candidates[0].content.parts) || [];
+  const p = parts.find(x => (x.inlineData && x.inlineData.data) || (x.inline_data && x.inline_data.data));
+  const inline = p ? (p.inlineData || p.inline_data) : null;
+  if (!inline) throw new Error('Gemini رجّع رد من غير صوت');
+  const bytes = b64Bytes(inline.data);
+  const mime = inline.mimeType || inline.mime_type || 'audio/wav';
+  const rate = (mime.match(/rate=(\d+)/) || [])[1];
+  const blob = /L16|pcm/i.test(mime)
+    ? new Blob([pcmToWav(bytes, rate ? +rate : 24000)], { type: 'audio/wav' })
+    : new Blob([bytes], { type: mime });
+  return URL.createObjectURL(blob);
+}
+
+function browserSpeak(text, my, id, why) {
+  if (!('speechSynthesis' in window)) { speakReset(); toast('الصوت مش متاح على الجهاز ده'); return; }
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ar-EG';
+    const v = (speechSynthesis.getVoices() || []).find(x => /^ar/i.test(x.lang));
+    if (v) u.voice = v;
+    u.onend = () => { if (my === ttsSeq) speakReset(); };
+    u.onerror = () => { if (my === ttsSeq) speakReset(); };
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+    speakLabel(id, '⏹ إيقاف');
+    if (why) toast('صوت Gemini مش متاح، بقرأ بصوت المتصفح');
+  } catch (e) { speakReset(); }
+}
+
+async function speak(id) {
+  const t = task(id); if (!t) return;
+  const text = (t.output || '').trim();
+  if (!text) return toast('مفيش رد يتقرأ');
+  if (ttsId === id) { speakStop(); return; }   // دوسة تانية على نفس الرد = وقف
+  speakStop();
+  const my = ttsSeq;
+  ttsId = id;
+  speakLabel(id, '⏳ بجهّز…');
+  let url = '';
+  try { url = await geminiAudio(text, localStorage.getItem(KEY)); }
+  catch (e) { if (my === ttsSeq) browserSpeak(text, my, id, e.message); return; }
+  if (my !== ttsSeq) { URL.revokeObjectURL(url); return; }
+  const a = new Audio(url);
+  ttsAudio = a;
+  a.onended = () => { URL.revokeObjectURL(url); if (my === ttsSeq) speakReset(); };
+  a.onerror = () => { URL.revokeObjectURL(url); if (my === ttsSeq) browserSpeak(text, my, id, 'المتصفح رفض يشغّل الملف'); };
+  speakLabel(id, '⏹ إيقاف');
+  try { await a.play(); } catch (e) { if (my === ttsSeq) browserSpeak(text, my, id, 'التشغيل التلقائي ممنوع'); }
 }
 
 /* ---------- تشغيل المهام ---------- */
@@ -283,7 +404,7 @@ function taskSheet(id) {
     <div class="muted">${a ? esc(a.name) : 'وكيل محذوف'}${t.target ? ' • الحساب: ' + esc(t.target) : ''}${t.when ? ' • الموعد: ' + esc(t.when) : ''}</div>
     ${t.details ? `<p>${esc(t.details).replace(/\n/g, '<br>')}</p>` : ''}
     ${t.error ? `<div class="err">${esc(t.error)}</div>` : ''}
-    ${t.output ? `<div class="output">${esc(t.output)}</div>` : ''}
+    ${t.output ? `<div class="row between" style="margin-top:10px"><span class="muted">رد الوكيل</span><button data-act="speak" data-id="${t.id}" style="font-size:13px;padding:4px 10px">🔊 اسمع</button></div><div class="output">${esc(t.output)}</div>` : ''}
     ${t.status === 'approval' ? `<div class="card" style="margin-top:12px"><h3>طلب موافقة</h3>
       <div class="muted">الوكيل: ${a ? esc(a.name) : '—'}<br>الفعل: اعتماد المخرج كحزمة نشر<br>الحساب المقصود: ${esc(t.target || 'غير محدد')}<br>الأثر: MONO مش بينشر حاجة بنفسه. الاعتماد بيجهّز حزمة تنزّلها وتنشرها يدوي.</div>
       <div class="row" style="margin-top:10px"><button class="ok" data-act="approve" data-id="${t.id}">موافقة</button><button class="danger" data-act="reject" data-id="${t.id}">رفض</button></div></div>` : ''}
@@ -358,6 +479,7 @@ document.addEventListener('click', async e => {
     case 'approve': { const t = task(id); t.status = 'done'; t.approved = true; logEvt('موافقة على مخرج', t.title + ' — بواسطة: المستخدم', true, (agent(t.agentId) || {}).name); save(); taskSheet(id); render(); break; }
     case 'reject': { const t = task(id); t.status = 'proposed'; logEvt('رفض مخرج', t.title + ' — بواسطة: المستخدم', false, (agent(t.agentId) || {}).name); save(); closeSheet(); render(); break; }
     case 'copy': copyText(task(id).output); break;
+    case 'speak': speak(id); break;
     case 'pkg': {
       const t = task(id), a = agent(t.agentId) || {};
       const md = `# حزمة نشر يدوي\n\n- المشروع: ${proj().name}\n- العنوان: ${t.title}\n- الحساب المقصود: ${t.target || '—'}\n- الموعد المقترح: ${t.when || '—'}\n- الوكيل: ${a.name || '—'}\n- وافق عليه المستخدم: ${t.approved ? 'نعم' : 'لا'}\n\n---\n\n${t.output}\n`;
