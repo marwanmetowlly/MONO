@@ -255,18 +255,18 @@ const EYE_PUPILS_HI = '<rect x="26.94" y="34.2" width="12.44" height="16.51" rx=
 const EYE_L_WHITE = '<ellipse cx="33.16" cy="45.85" rx="12.44" ry="14.4"/>';
 const EYE_L_PUPIL = '<rect x="26.94" y="37.6" width="12.44" height="16.51" rx="6.22"/>';
 const BROW_W = 8;
-const brows = (d, w) => `<path d="${d}" fill="none" stroke="#fff" stroke-width="${w || BROW_W}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const brows = (d, w) => `<path d="${d}" fill="none" stroke="#0B1020" stroke-width="${w || BROW_W}" stroke-linecap="round" stroke-linejoin="round"/>`;
 /* كل علامات الوش بيضا زي Cue بالظبط (الحواجب والفم والسهم) — الحدقة بس هي الغامقة. */
 const EYE_SVG = {
   /* ١) سادة: عينين وفم مفتوح، من غير حواجب (زي Cue) */
   plain: {
     white: EYE_WHITES, pupils: EYE_PUPILS,
-    accent: (fc) => '<ellipse cx="47.8" cy="67.6" rx="9.3" ry="4.1" fill="#fff"/><ellipse cx="47.8" cy="68.6" rx="3.6" ry="2.4" fill="' + fc + '"/>'
+    accent: (fc) => '<ellipse cx="47.8" cy="67.6" rx="9.3" ry="4.1" fill="#0B1020"/><ellipse cx="47.8" cy="68.6" rx="3.6" ry="2.4" fill="' + fc + '"/>'
   },
   /* ٢) مرتاح: حاجب شمال قوس عالي من برّه ونازل على العين، ويمين شريط واطي */
   relaxed: {
     white: EYE_WHITES, pupils: EYE_PUPILS,
-    accent: () => brows('M22.6 31.9Q26.4 28.4 43.8 34.6') + brows('M51 35.2Q63 34.8 73 34.2')
+    accent: () => brows('M22.6 31.9Q26.4 28.4 43.8 34.6') + brows('M51 36.6Q63 36.5 73 36.3')
   },
   /* ٣) غمزة: عين شمال، اليمين شرطة بعرض العين، وفم مايل */
   wink: {
@@ -276,7 +276,7 @@ const EYE_SVG = {
   /* ٤) جاد: حاجب شمال عالي أفقي، ويمين شريط واطي على العين */
   serious: {
     white: EYE_WHITES, pupils: EYE_PUPILS,
-    accent: () => brows('M27 25.2Q35 25.6 43.8 25.4') + brows('M52.2 35Q62 34.6 72.4 34.2')
+    accent: () => brows('M27 25.2Q35 25.6 43.8 25.4') + brows('M52.2 36.6Q62 36.5 72.4 36.3')
   },
   /* ٥) نقط: عينين بس، من غير حواجب ولا فم (زي Cue) */
   dot: {
@@ -285,43 +285,43 @@ const EYE_SVG = {
   /* ٦) غضب: الحاجبين مايلين لتحت من النص، والطرف البرّاني عالي */
   angry: {
     white: EYE_WHITES, pupils: EYE_PUPILS,
-    accent: () => brows('M26.2 29.4Q30.4 26 44 31.9') + brows('M54.4 36.8Q62 35.4 70.8 34')
+    accent: () => brows('M26.2 29.4Q30.4 26 44 31.9') + brows('M54.4 37.6Q62 37 70.6 36.2')
   },
   /* ٧) هادي: حاجبين قصيرين واطيين على العين + فم شرطة */
   calm: {
     white: EYE_WHITES, pupils: EYE_PUPILS,
-    accent: () => brows('M27.2 34.4H38.4') + brows('M56.6 35.2H67.2') +
-      '<path d="M39.4 64.5H56.2" fill="none" stroke="#fff" stroke-width="7.2" stroke-linecap="round"/>'
+    accent: () => brows('M27.2 34.4H38.4') + brows('M56.6 36.6H67.2') +
+      '<path d="M39.4 64.5H56.2" fill="none" stroke="#0B1020" stroke-width="7.2" stroke-linecap="round"/>'
   },
   /* ٨) قلق: حاجب واحد عريض بينزل في النص فوق العينين */
   worried: {
     white: EYE_WHITES, pupils: EYE_PUPILS,
-    accent: () => brows('M22.6 29.6Q34 35.4 48 34.8Q60 34 71.6 33.4')
+    accent: () => brows('M22.6 29.6Q34 36.4 48 36.4Q60 36.4 70.8 36.4')
   },
   /* ٩) مرح: حاجب شمال قصير + عين اليمين سهم < */
   squint: {
     white: EYE_L_WHITE, pupils: EYE_L_PUPIL,
-    accent: () => brows('M27.8 33.6H38.4') + '<path d="M67.4 34.8L53.8 43.4L67.4 52.8" fill="none" stroke="#fff" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="miter"/>'
+    accent: () => brows('M27.8 33.6H38.4') + '<path d="M67.4 35.8L53.8 43.4L67.4 52.8" fill="none" stroke="#0B1020" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="miter"/>'
   },
   /* ١٠) ودود: عينين مرفوعين وحاجبين قصيرين وفم ابتسامة */
   friendly: {
-    white: EYE_WHITES_HI, pupils: EYE_PUPILS_HI,
-    accent: () => brows('M27.8 34H38.4') + brows('M56.6 34H67.2') +
-      '<path d="M39.6 60.4Q47.8 70.2 56 60.4" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"/>'
+    white: EYE_WHITES, pupils: EYE_PUPILS,
+    accent: () => brows('M27.8 35.4H38.4') + brows('M56.6 36.6H67.2') +
+      '<path d="M39.6 60.4Q47.8 70.2 56 60.4" fill="none" stroke="#0B1020" stroke-width="7" stroke-linecap="round"/>'
   },
   /* حالتين قديمين لسه بيترسموا للوكلاء القدامى (مش في قايمة الاختيار) */
   sleepy: {
     white: '<path d="M22.6 45.9h21.1M52 45.9h21.1" fill="none" stroke="#fff" stroke-width="6.2" stroke-linecap="round"/>', pupils: '',
-    accent: () => brows('M27.2 34.4H38.4') + brows('M56.6 35.2H67.2')
+    accent: () => brows('M27.2 34.4H38.4') + brows('M56.6 36.6H67.2')
   },
   glasses: {
     white: EYE_WHITES, pupils: EYE_PUPILS,
-    accent: () => brows('M27 25.2Q35 25.6 43.8 25.4') + brows('M52.2 35Q62 34.6 72.4 34.2') +
+    accent: () => brows('M27 25.2Q35 25.6 43.8 25.4') + brows('M52.2 36.6Q62 36.5 72.4 36.3') +
       '<g fill="none" stroke="#0B1020" stroke-width="3"><ellipse cx="33.16" cy="45.85" rx="14.3" ry="16.1"/><ellipse cx="62.44" cy="45.85" rx="14.3" ry="16.1"/><path d="M19.2 40.5 13.8 37.2M76.4 40.5 81.8 37.2" stroke-linecap="round"/></g>'
   }
 };
 /* مركز العين في كل تعبير — الرمشة بتقفل حواليه */
-const EYE_CY = { friendly: 42.45 };
+const EYE_CY = {};
 const LEGACY_EYES = { big: 'relaxed', line: 'sleepy', normal: 'relaxed', smile: 'friendly' };
 let EYE_SEQ = 0;
 /* العين متقسّمة جروبين عشان الحركة: .eye-ball (البياض + الحدقة) بيتقفل في الرمشة،
