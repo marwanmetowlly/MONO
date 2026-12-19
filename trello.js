@@ -6,12 +6,14 @@
 const T_STORE = 'mono_trello_v1';
 const T_API = 'https://api.trello.com/1';
 const T_ERR = {
-  offline: 'تعذر الاتصال بـTrello. اتأكد من النت وجرب تاني.',
-  auth: 'المفتاح أو التوكن غلط أو اتشال. اعمل توكن جديد من trello.com/app-key والصقه هنا.',
+  offline: 'تعذر الاتصال بـTrello. اتأكد من النت أو جرّب بعد شوية.',
+  auth: 'تريلو رفض الطلب (401/403). راجع إن الـAPI key والـToken في الخانتين الصح، وإن التوكن لسه ساري والحساب مسموح له.',
   rate: 'طلبات كتير على Trello في وقت قصير. استنى دقيقة وجرب تاني.',
   gone: 'الحاجة دي مش موجودة في Trello — ممكن اتشالت أو الحساب مالوش صلاحية عليها.',
   empty: 'لسه مش متظبط: اكتب المفتاح والتوكن الأول.',
-  reject: 'Trello رفض التعديل. اتأكد إن اسم الكارت مش فاضي، وإن التوكن صلاحيته تعديل مش قراءة بس.',
+  emptyKey: 'خانة API key فاضية. الصق المفتاح فيها الأول.',
+  emptyToken: 'خانة Token فاضية. الصق التوكن فيها الأول.',
+  reject: 'Trello رفض التعديل. اتأكد من البيانات المطلوبة، وإن التوكن صلاحيته تعديل مش قراءة بس.',
   readonly: 'التوكن اللي مربوط صلاحيته قراءة بس، فالتعديل مش هيشتغل. اعمل توكن جديد من trello.com/app-key بصلاحية Read and Write والصقه في الإعدادات.'
 };
 
@@ -21,6 +23,7 @@ function tLoad() { try { const s = JSON.parse(localStorage.getItem(T_STORE) || '
 function tSave(c) { tConn = c; try { localStorage.setItem(T_STORE, JSON.stringify(c)); } catch (e) {} }
 function tForget() { tConn = null; try { localStorage.removeItem(T_STORE); } catch (e) {} }
 function tReady() { if (!tConn) tConn = tLoad(); return !!(tConn && tConn.key && tConn.token); }
+function tCleanSecret(value) { return String(value || '').replace(/[\s\u200B-\u200D\uFEFF]/g, ''); }
 function tUser() { const c = tConn || tLoad(); return (c && c.username) || ''; }
 /* صلاحية التعديل: بنعرفها من Trello نفسه وقت الربط، ولو لسه مش معروفة بنفترض إنها موجودة */
 function tCanWrite() { const c = tConn || tLoad(); return !!(c && c.perm && c.perm.write === false ? false : true); }
@@ -28,12 +31,13 @@ function tPermKnown() { const c = tConn || tLoad(); return !!(c && c.perm); }
 
 /* أي نداء لـTrello — المفتاح والتوكن بيروحوا مع الطلب، والأخطاء بتترجم للعربي
    opts.method: GET (الافتراضي) أو POST/PUT — والتعديل بيروح في جسم الطلب JSON */
-async function tApi(path, params, opts) {
-  if (!tReady()) throw new Error(T_ERR.empty);
+async function tApi(path, params, opts, credentials) {
+  const c = credentials || (tReady() ? tConn : null);
+  if (!c || !c.key || !c.token) throw new Error(!c || !c.key ? T_ERR.emptyKey : T_ERR.emptyToken);
   const o = opts || {};
   const u = new URL(T_API + path);
-  u.searchParams.set('key', tConn.key);
-  u.searchParams.set('token', tConn.token);
+  u.searchParams.set('key', c.key);
+  u.searchParams.set('token', c.token);
   if (params) Object.keys(params).forEach(k => { if (params[k] != null) u.searchParams.set(k, params[k]); });
   const init = { method: o.method || 'GET' };
   if (o.json) { init.headers = { 'Content-Type': 'application/json' }; init.body = JSON.stringify(o.json); }
@@ -68,7 +72,7 @@ function trelloCard() {
   if (on) return `<div class="card g-card">
     <div class="row between"><h3>Trello (بوردات المحتوى)</h3><span class="g-dot on"></span></div>
     <p class="muted">متصل${u ? ' بحساب <b dir="ltr">@' + esc(u) + '</b>' : ''}. MONO بيقرا بورداتك وقوايمها وكروتها، والمفتاح والتوكن متخزنين على الجهاز ده بس.</p>
-    <div class="row"><button class="primary" data-tact="tBoards">افتح بورداتي</button><button data-tact="tEdit">تغيير المفتاح</button><button class="danger" data-tact="tOff">قطع الربط</button></div>
+    <div class="row"><button class="primary" data-tact="tBoards">افتح بورداتي</button><button data-tact="tTest">اختبر الاتصال</button><button data-tact="tEdit">تغيير المفتاح</button><button class="danger" data-tact="tOff">قطع الربط</button></div>
     <p class="muted" style="margin:10px 0 0">${perm && perm.write === false ? 'التوكن ده صلاحيته <b>قراءة بس</b>، فالتعديل متوقف لحد ما تربط توكن فيه Read and Write.' : 'الصلاحية: <b>قراءة وتعديل</b> — تعدّل نص الكارت، تنقله لقايمة، وتضيف كارت جديد. المسح مش موجود.'}${perm && perm.dateExpires ? ' التوكن بينتهي ' + tDate(perm.dateExpires) + '.' : ''}</p>
   </div>`;
   return `<div class="card g-card">
@@ -76,31 +80,66 @@ function trelloCard() {
     <p class="muted">اربط Trello عشان تشوف بورداتك، وتفتح البورد تشوف القوايم والكروت، وتفتح كارت وتقرا محتواه كنص جوه التطبيق.</p>
     <label>API key</label><input id="tKey" dir="ltr" autocomplete="off" placeholder="من trello.com/app-key">
     <label>Token</label><input id="tToken" type="password" dir="ltr" autocomplete="off" placeholder="التوكن اللي بيطلع تحت المفتاح">
-    <div class="row" style="margin-top:12px"><button class="primary" data-tact="tSave">حفظ وربط</button></div>
+    <div class="row" style="margin-top:12px"><button class="primary" data-tact="tSave">حفظ وربط</button><button data-tact="tTest">اختبر الاتصال</button></div>
     <p class="muted" style="margin:10px 0 0">هات المفتاح والتوكن من <b dir="ltr">trello.com/app-key</b>. الاتنين بيتخزنوا على الجهاز ده بس، ومش بيدخلوا في الكود ولا في النسخة الاحتياطية.</p>
   </div>`;
 }
 
 async function tConnect() {
-  const key = (val('tKey') || '').trim();
-  const token = (val('tToken') || '').trim();
-  if (!key || !token) return toast('اكتب المفتاح والتوكن الأول');
+  const key = tCleanSecret(val('tKey'));
+  const token = tCleanSecret(val('tToken'));
+  if ($('#tKey')) $('#tKey').value = key;
+  if ($('#tToken')) $('#tToken').value = token;
+  if (!key) return toast(T_ERR.emptyKey);
+  if (!token) return toast(T_ERR.emptyToken);
   toast('بتأكد من الحساب…');
-  const prev = tConn;
-  tSave({ key, token });
+  const prev = tConn || tLoad();
   try {
-    const me = await tApi('/members/me', { fields: 'fullName,username' });
+    const me = await tApi('/members/me', { fields: 'fullName,username' }, null, { key, token });
     tSave({ key, token, username: (me && me.username) || '', name: (me && me.fullName) || '' });
     const write = await tCheckPerm();
     logEvt('ربط Trello', ((me && me.username) || '') + (write === false ? ' — قراءة بس' : ''), true);
     render();
     toast(write === false ? 'اتربط ✓ بس التوكن قراءة بس — التعديل مش هيشتغل' : 'اتربط Trello ✓ — قراءة وتعديل');
   } catch (e) {
-    tConn = prev;
+    tConn = prev || null;
     if (prev) tSave(prev); else tForget();
     logEvt('ربط Trello', e.message, false);
     toast(e.message);
     render();
+  }
+}
+
+let tTestBusy = false;
+async function tTestConnection(button) {
+  if (tTestBusy) return;
+  const keyInput = $('#tKey'), tokenInput = $('#tToken');
+  const stored = tLoad();
+  const key = tCleanSecret(keyInput ? keyInput.value : (stored && stored.key));
+  const token = tCleanSecret(tokenInput ? tokenInput.value : (stored && stored.token));
+  if (keyInput) keyInput.value = key;
+  if (tokenInput) tokenInput.value = token;
+  if (!key) return toast(T_ERR.emptyKey);
+  if (!token) return toast(T_ERR.emptyToken);
+
+  tTestBusy = true;
+  if (button) { button.disabled = true; button.dataset.oldText = button.textContent; button.textContent = 'بيختبر الاتصال…'; }
+  try {
+    const me = await tApi('/members/me', { fields: 'fullName,username' }, null, { key, token });
+    if (!keyInput && stored) {
+      tSave(Object.assign({}, stored, { username: (me && me.username) || '', name: (me && me.fullName) || '' }));
+      await tCheckPerm();
+      render();
+    }
+    const username = (me && me.username) ? ' @' + me.username : '';
+    logEvt('اختبار اتصال Trello', (me && me.username) || 'الاتصال شغال', true);
+    toast('الاتصال بـTrello شغال ✓' + username);
+  } catch (e) {
+    logEvt('اختبار اتصال Trello', e.message, false);
+    toast(e.message);
+  } finally {
+    tTestBusy = false;
+    if (button && button.isConnected) { button.disabled = false; button.textContent = button.dataset.oldText || 'اختبر الاتصال'; }
   }
 }
 
@@ -112,11 +151,36 @@ function tDisconnect() {
   render(); toast('اتقطع الربط بـTrello');
 }
 
+document.addEventListener('input', e => {
+  if (!e.target || !['tKey', 'tToken'].includes(e.target.id)) return;
+  const raw = e.target.value;
+  const caret = e.target.selectionStart == null ? raw.length : e.target.selectionStart;
+  const clean = tCleanSecret(raw);
+  if (clean === raw) return;
+  const cleanCaret = tCleanSecret(raw.slice(0, caret)).length;
+  e.target.value = clean;
+  try { e.target.setSelectionRange(cleanCaret, cleanCaret); } catch (err) {}
+});
+
+document.addEventListener('paste', e => {
+  const input = e.target;
+  if (!input || !['tKey', 'tToken'].includes(input.id)) return;
+  e.preventDefault();
+  const clip = e.clipboardData || window.clipboardData;
+  const clean = tCleanSecret(clip ? clip.getData('text') : '');
+  const start = input.selectionStart == null ? input.value.length : input.selectionStart;
+  const end = input.selectionEnd == null ? start : input.selectionEnd;
+  if (typeof input.setRangeText === 'function') input.setRangeText(clean, start, end, 'end');
+  else input.value = input.value.slice(0, start) + clean + input.value.slice(end);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+});
+
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-tact]');
   if (!el) return;
   const a = el.dataset.tact;
   if (a === 'tSave') tConnect();
+  else if (a === 'tTest') tTestConnection(el);
   else if (a === 'tOff') tDisconnect();
   else if (a === 'tEdit') { tForget(); render(); }
   else if (a === 'tBoards') tBoardsSheet();
