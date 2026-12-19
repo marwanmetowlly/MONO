@@ -174,6 +174,25 @@ async function eAudioUrl(text, opts) {
   return URL.createObjectURL(blob);
 }
 
+/* ---------- صوت الوكيل من ElevenLabs (أصوات الشغل) ---------- */
+let elNoted = false;
+async function elSay(text, a, onDone) {
+  const id = String((a && a.voice) || '').slice(3);
+  if (typeof eReady !== 'function' || !eReady()) { toast('محتاج مفتاح ElevenLabs في الإعدادات'); if (onDone) onDone(); return; }
+  if (typeof gmUnlock === 'function') gmUnlock();
+  try {
+    const url = await eAudioUrl(text, { voice: id });
+    const blob = await (await fetch(url)).blob();
+    try { URL.revokeObjectURL(url); } catch (e) {}
+    const ok = await gmPlay(blob);
+    if (!ok) toast('المتصفح منع التشغيل — دوس الزرار تاني');
+  } catch (e) {
+    if (!elNoted) { elNoted = true; toast('ElevenLabs مش متاح دلوقتي — الوكلاء هيقروا بصوت جهازك'); }
+    return say(text, { voice: '', pitch: (a && a.pitch) || 1 }, onDone);
+  }
+  if (onDone) onDone();
+}
+
 /* ---------- الكارت ---------- */
 function elevenCard() {
   const c = eGet() || {};

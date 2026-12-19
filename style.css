@@ -327,3 +327,8 @@ input[type=range]{accent-color:var(--blue)}
 .vrow .vchk{opacity:0;color:var(--blue);font-weight:700;font-size:16px;line-height:1}
 .vrow.on .vchk{opacity:1}
 .vrow.on .vname{color:var(--blue)}
+
+.vsub{padding:6px 12px;font-size:12px;color:var(--muted);background:var(--card);border-bottom:1px solid var(--line);opacity:.9}
+.vrow{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button{touch-action:manipulation}
+.vlist{overscroll-behavior:contain}

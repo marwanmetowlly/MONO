@@ -12,7 +12,7 @@ const GM_AG_MODELS_TS = 'mono_gm_agent_models_t';
 /* موديلات الصوت بالترتيب اللي بنفضّله — الأحدث والأرخص الأول.
    ملاحظة: موديل المحادثة (زي gemini-3.5-flash-lite) مش موديل صوت ومينفعش هنا. */
 const GM_AG_MODELS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'];
-let gmAudioEl = null, gmSeq = 0;
+let gmSeq = 0;
 
 function gmAgentVoices() {
   try {
@@ -143,52 +143,100 @@ async function gmLoadPrebuiltGenders(force) {
   }
 }
 
-function gmStop() {
-  gmSeq++;
-  if (gmAudioEl) { try { gmAudioEl.pause(); } catch (e) {} gmAudioEl = null; }
+let gmAudioEl = null;
+const gmCache = new Map();   // نص+صوت -> {blob, model} عشان الدوسة التانية متحرقش رصيد
+const GM_SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+
+function gmAudio() {
+  if (!gmAudioEl) { try { gmAudioEl = new Audio(); gmAudioEl.preload = 'auto'; } catch (e) { gmAudioEl = null; } }
+  return gmAudioEl;
 }
 
-/* بيقرا النص بالصوت المختار: كل جزء من ttsChunks بيتولّد لوحده وبيتشغّل بالترتيب */
+/* بتتنفذ جوه دوسة الزرار نفسها: بتفتح عنصر الصوت مرة واحدة
+   عشان المتصفح يسمح بالتشغيل بعد ما الصوت يتولّد (وإلا بيحجب التشغيل بصمت) */
+function gmUnlock() {
+  const a = gmAudio(); if (!a) return;
+  try {
+    a.src = GM_SILENT;
+    const p = a.play();
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) {}
+}
+
+function gmStop() { gmSeq++; if (gmAudioEl) { try { gmAudioEl.pause(); } catch (e) {} } }
+
+let gmNoted = false;
+/* لو جيمناي وقع (حصة/شبكة) الرد بيكمّل بصوت الجهاز بدل ما يقف */
+function gmFallbackToDevice(text, a, onDone) {
+  if (!gmNoted) { gmNoted = true; toast('Gemini مش متاح دلوقتي — الوكلاء هيقروا بصوت جهازك لحد ما ترجع'); }
+  try { return say(text, { voice: '', pitch: (a && a.pitch) || 1 }, onDone); }
+  catch (e) { if (onDone) onDone(); }
+}
+
+function gmQuotaMsg(e) {
+  const d = (e && e.data) || {};
+  const raw = JSON.stringify(d).slice(0, 4000);
+  const det = (d.error && d.error.details) || [];
+  let delay = '';
+  det.forEach(x => { if (x && /RetryInfo/.test(String(x['@type'] || '')) && x.retryDelay) delay = String(x.retryDelay); });
+  const secs = (delay.match(/(\d+(?:\.\d+)?)/) || [])[1];
+  if (/PerDay|per day|daily/i.test(raw)) return 'حصة Gemini الصوتية للمشروع خلصت النهاردة — بترجع بكرة';
+  if (secs) return 'جوجل رافضة الطلبات دلوقتي — استنى ' + Math.ceil(+secs) + ' ثانية وجرّب تاني';
+  return 'جوجل مشغولة أو الحصة قربت تخلص — استنى شوية وجرّب تاني';
+}
+
+function gmPlay(blob) {
+  return new Promise(res => {
+    const au = gmAudio();
+    if (!au) return res(false);
+    const url = URL.createObjectURL(blob);
+    let done = false;
+    const fin = ok => { if (done) return; done = true; try { URL.revokeObjectURL(url); } catch (e) {} res(ok); };
+    au.onended = () => fin(true);
+    au.onerror = () => fin(false);
+    try {
+      au.src = url;
+      const p = au.play();
+      if (p && p.catch) p.catch(() => fin(false));
+    } catch (e) { fin(false); }
+  });
+}
+
 async function gmSay(text, a, onDone) {
   const key = localStorage.getItem(KEY) || '';
   if (!key) { toast('محتاج مفتاح Gemini في الإعدادات الأول'); if (onDone) onDone(); return; }
   const voice = String((a && a.voice) || '').slice(3);
-  const my = ++gmSeq;
   const parts = ttsChunks(text);
   if (!parts.length) { if (onDone) onDone(); return; }
+  const my = ++gmSeq;
   const models = gmAgentModels();
+  let model = '';
 
-  /* أول جزء بيجرّب الموديلات بالترتيب لحد ما واحد يرجّع صوت، والباقي بيكمّل بنفس الموديل */
-  let blob0 = null, model = '', lastErr = '';
-  for (let k = 0; k < models.length; k++) {
-    if (my !== gmSeq) return;
-    try { blob0 = await gmTts(parts[0], key, models[k], voice); model = models[k]; break; }
-    catch (e) { lastErr = (e && e.message) || String(e); }
-  }
-  if (!blob0) {
-    toast(/\b429\b/.test(lastErr)
-      ? 'حصة Gemini الصوتية على الخطة المجانية خلصت — جرّب تاني بكرة أو فعّل الفاتورة في AI Studio'
-      : (lastErr || 'Gemini TTS فشل'));
-    if (onDone) onDone();
-    return;
-  }
   for (let i = 0; i < parts.length; i++) {
     if (my !== gmSeq) return;
-    let blob = blob0;
-    if (i > 0) {
-      try { blob = await gmTts(parts[i], key, model, voice); }
-      catch (e) { toast((e && e.message) || 'Gemini TTS فشل'); if (onDone) onDone(); return; }
+    const ck = voice + '|' + parts[i];
+    const hit = gmCache.get(ck);
+    let blob = null;
+    if (hit) { blob = hit.blob; model = model || hit.model; }
+    else {
+      const tryList = model ? [model] : models;
+      let lastErr = null;
+      for (const m of tryList) {
+        if (my !== gmSeq) return;
+        try { blob = await gmTts(parts[i], key, m, voice); model = m; break; }
+        catch (e) {
+          lastErr = e;
+          if (e && e.status === 429) { gmFallbackToDevice(text, a, onDone); return; }
+        }
+      }
+      if (!blob) { gmFallbackToDevice(text, a, onDone); return; }
+      if (gmCache.size > 40) gmCache.clear();
+      gmCache.set(ck, { blob, model });
     }
     if (i === 0 && typeof gmVoiceFellBack !== 'undefined' && gmVoiceFellBack) toast('الصوت ده مش متاح على الموديل — اتقرا بالصوت الافتراضي');
     if (my !== gmSeq) return;
-    const url = URL.createObjectURL(blob);
-    const au = new Audio(url);
-    gmAudioEl = au;
-    await new Promise(res => {
-      au.onended = res; au.onerror = res;
-      try { au.play().catch(res); } catch (e) { res(); }
-    });
-    try { URL.revokeObjectURL(url); } catch (e) {}
+    const ok = await gmPlay(blob);
+    if (!ok) { toast('المتصفح منع التشغيل — دوس الزرار تاني'); if (onDone) onDone(); return; }
     if (my !== gmSeq) return;
   }
   if (my === gmSeq && onDone) onDone();

@@ -49,6 +49,20 @@ function load() {
   return fresh();
 }
 let S = load();
+const APP_V = '58';
+/* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
+try {
+  if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
+    sessionStorage.setItem('mono_vfix', '1');
+    if ('caches' in window) caches.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))).then(() => location.reload());
+    else location.reload();
+  }
+} catch (e) {}
+/* أي خطأ غير متوقع يظهر للمستخدم بدل ما الزرار يبان "مش شغال" من غير سبب */
+try {
+  window.addEventListener('error', ev => { try { toast('حصل خطأ: ' + ((ev && ev.message) || 'حاول تاني')); } catch (e) {} });
+  window.addEventListener('unhandledrejection', ev => { try { const r = ev && ev.reason; toast('حصل خطأ: ' + ((r && r.message) || 'حاول تاني')); } catch (e) {} });
+} catch (e) {}
 function save() { try { localStorage.setItem(ST, JSON.stringify(S)); } catch (e) { toast('تعذر الحفظ: المساحة ممتلئة'); } }
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -456,31 +470,41 @@ function voiceRows(sel) {
   const libVoices = (typeof gmAgentVoices === 'function' ? (gmAgentVoices() || []) : []);
   const pre = (typeof GM_VOICES !== 'undefined' ? GM_VOICES : []);
   const preG = (typeof gmPreGender === 'function' ? gmPreGender() : {});
+  const elOn = (typeof eReady === 'function' && typeof eVoiceList === 'function') ? eReady() : false;
+  const elVoices = elOn ? (eVoiceList() || []) : [];
   const devG = n => (/\bfemale\b/i.test(n) ? 'أنثى' : (/\bmale\b/i.test(n) ? 'ذكر' : ''));
   const row = (value, name, meta, on) => `<button type="button" class="vrow${on ? ' on' : ''}" data-act="pickVoice" data-v="${esc(value)}">` +
     `<span class="vtxt"><span class="vname">${esc(name)}</span>${meta ? `<span class="vmeta">${esc(meta)}</span>` : ''}</span>` +
     `<span class="vchk" aria-hidden="true">✓</span></button>`;
   const head = t => `<div class="vgroup">${esc(t)}</div>`;
-  let html = row('', 'تلقائي', 'أحسن صوت عربي على جهازك', !sel);
+  const sub = t => `<div class="vsub">${esc(t)}</div>`;
+
+  let work = '';
+  if (elVoices.length) {
+    work = head('أصوات الشغل');
+    work += elVoices.map(v => {
+      const bits = String(v.name || '').split(' — ');
+      return row('el:' + v.id, bits[0], bits.slice(1).join(' — '), ('el:' + v.id) === sel);
+    }).join('');
+  }
+
+  let agents = head('أصوات الوكلاء');
   if (hasGmKey) {
     if (libVoices.length) {
-      html += head('Gemini · العربية (مصر)');
-      html += libVoices.map(v => row('gm:' + v.id, v.name, vMeta(v.gender, vLang(v.lang || 'ar-EG')), ('gm:' + v.id) === sel)).join('');
+      agents += libVoices.map(v => row('gm:' + v.id, v.name, vMeta(v.gender, vLang(v.lang || 'ar-EG')), ('gm:' + v.id) === sel)).join('');
     } else {
-      html += head('Gemini · أصوات عامة (بديل)');
-      html += pre.map(v => row('gm:' + v[0], v[0], vMeta(preG[v[0]], 'متعدد اللغات'), ('gm:' + v[0]) === sel)).join('');
+      agents += pre.map(v => row('gm:' + v[0], v[0], vMeta(preG[v[0]], 'متعدد اللغات'), ('gm:' + v[0]) === sel)).join('');
     }
   }
-  if (ar.length) {
-    html += head('أصوات جهازك · عربية');
-    html += ar.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel)).join('');
+  if (ar.length || other.length) {
+    agents += sub('من المتصفح — مجاني وشغال دايماً');
+    agents += ar.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel)).join('');
+    agents += other.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel)).join('');
   }
-  if (other.length) {
-    html += head('أصوات جهازك · لغات تانية');
-    html += other.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel)).join('');
-  }
-  if (!list.length && !hasGmKey) return '<div class="vgroup">بنجهّز قايمة أصوات جهازك… اقفل النافذة وافتحها تاني.</div>';
-  return html;
+
+  const auto = row('', 'صوت جهازك', 'تلقائي — مجاني وشغال دايماً', !sel);
+  if (!list.length && !hasGmKey && !elVoices.length) return '<div class="vgroup">بنجهّز قايمة الأصوات… اقفل النافذة وافتحها تاني.</div>';
+  return auto + work + agents;
 }
 
 function paintVoiceList() {
@@ -573,7 +597,9 @@ function ttsChunks(text, max) {
 
 /* بيقرا نص بصوت وكيل معيّن، وبينده onDone لما يخلص أو يتوقف */
 function say(text, a, onDone) {
-  if (a && String(a.voice || '').indexOf('gm:') === 0) return gmSay(text, a, onDone);
+  const vsel = String((a && a.voice) || '');
+  if (vsel.indexOf('gm:') === 0) return gmSay(text, a, onDone);
+  if (vsel.indexOf('el:') === 0) return elSay(text, a, onDone);
   if (!('speechSynthesis' in window)) { toast('الصوت مش متاح على الجهاز ده'); if (onDone) onDone(); return; }
   const parts = ttsChunks(text);
   if (!parts.length) { if (onDone) onDone(); return; }
@@ -617,6 +643,8 @@ function speakReply(id) {
 }
 
 function previewVoice() {
+  /* فتح عنصر الصوت جوه الدوسة نفسها — من غير كده الموبايل بيحجب التشغيل بعد ما الصوت يتولّد */
+  if (typeof gmUnlock === 'function') gmUnlock();
   const a = { voice: val('fVoice'), pitch: Number(val('fPitch')) || 1 };
   const nm = val('fName').trim() || 'وكيل', rl = val('fRole').trim();
   if (ttsId || speechSynthesis.speaking || speechSynthesis.pending) speakStop();
