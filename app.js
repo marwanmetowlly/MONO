@@ -255,7 +255,9 @@ const EYE_PUPILS_HI = '<rect x="26.94" y="34.2" width="12.44" height="16.51" rx=
 const EYE_L_WHITE = '<ellipse cx="33.16" cy="45.85" rx="12.44" ry="14.4"/>';
 const EYE_L_PUPIL = '<rect x="26.94" y="37.6" width="12.44" height="16.51" rx="6.22"/>';
 const BROW_W = 8;
-const brows = (d, w) => `<path d="${d}" fill="none" stroke="#0B1020" stroke-width="${w || BROW_W}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const brows = (d, w, cls) => `<g class="${cls === undefined ? 'eye-brow' : cls}"><path d="${d}" fill="none" stroke="#0B1020" stroke-width="${w || BROW_W}" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+/* العين اليمين المخفية في الغمزة — بتفتح مكان الشرطة كل شوية */
+const WINK_ALT = '<g class="eye-alt"><g fill="#fff"><ellipse cx="62.44" cy="45.85" rx="12.44" ry="14.4"/></g><g fill="#0B1020"><rect x="56.22" y="37.6" width="12.44" height="16.51" rx="6.22"/></g></g>';
 /* كل علامات الوش بيضا زي Cue بالظبط (الحواجب والفم والسهم) — الحدقة بس هي الغامقة. */
 const EYE_SVG = {
   /* ١) سادة: عينين وفم مفتوح، من غير حواجب (زي Cue) */
@@ -271,7 +273,7 @@ const EYE_SVG = {
   /* ٣) غمزة: عين شمال، اليمين شرطة بعرض العين، وفم مايل */
   wink: {
     white: EYE_L_WHITE, pupils: EYE_L_PUPIL,
-    accent: () => brows('M50.6 45.85H74.2') + brows('M59.6 61.2L43.9 69.2')
+    accent: () => WINK_ALT + brows('M50.6 45.85H74.2', 0, 'eye-dash') + brows('M59.6 61.2L43.9 69.2', 0, '')
   },
   /* ٤) جاد: حاجب شمال عالي أفقي، ويمين شريط واطي على العين */
   serious: {
@@ -301,7 +303,7 @@ const EYE_SVG = {
   /* ٩) مرح: حاجب شمال قصير + عين اليمين سهم < */
   squint: {
     white: EYE_L_WHITE, pupils: EYE_L_PUPIL,
-    accent: () => brows('M27.8 33.6H38.4') + '<path d="M67.4 35.8L53.8 43.4L67.4 52.8" fill="none" stroke="#0B1020" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="miter"/>'
+    accent: () => brows('M27.8 33.6H38.4') + '<path class="eye-arrow" d="M67.4 35.8L53.8 43.4L67.4 52.8" fill="none" stroke="#0B1020" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="miter"/>'
   },
   /* ١٠) ودود: عينين مرفوعين وحاجبين قصيرين وفم ابتسامة */
   friendly: {
@@ -312,7 +314,10 @@ const EYE_SVG = {
   /* حالتين قديمين لسه بيترسموا للوكلاء القدامى (مش في قايمة الاختيار) */
   sleepy: {
     white: '<path d="M22.6 45.9h21.1M52 45.9h21.1" fill="none" stroke="#fff" stroke-width="6.2" stroke-linecap="round"/>', pupils: '',
-    accent: () => brows('M27.2 34.4H38.4') + brows('M56.6 36.6H67.2')
+    accent: () => brows('M27.2 34.4H38.4') + brows('M56.6 36.6H67.2') +
+      '<g class="zzz" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path class="z1" d="M28.8 18.6h8.6l-8.6 8.6h8.6"/><path class="z2" d="M42 11.4h6.4l-6.4 6.4h6.4"/></g>' +
+      '<g class="zzz-b"><circle cx="63" cy="66.5" r="5.4" fill="none" stroke="#fff" stroke-width="2.6"/></g>'
   },
   glasses: {
     white: EYE_WHITES, pupils: EYE_PUPILS,
@@ -331,9 +336,9 @@ function eyeMarkup(name, faceCol) {
   const eyes = EYE_SVG[name] || EYE_SVG.relaxed;
   const cid = 'eyec' + (++EYE_SEQ);
   return (eyes.pupils ? `<clipPath id="${cid}">${eyes.white}</clipPath>` : '') +
-    `<g class="eye-ball"><g fill="#fff">${eyes.white}</g>` +
+    `<g class="eye-face"><g class="eye-ball"><g fill="#fff">${eyes.white}</g>` +
     (eyes.pupils ? `<g class="eye-pupil" fill="#0B1020" clip-path="url(#${cid})">${eyes.pupils}</g>` : '') +
-    `</g>` + (eyes.accent ? eyes.accent(esc(faceCol)) : '');
+    `</g>` + (eyes.accent ? eyes.accent(esc(faceCol)) : '') + `</g>`;
 }
 function eyeThumb(name) {
   return `<svg class="eye-thumb" viewBox="17 17 66 55" width="34" height="28" aria-hidden="true" focusable="false"><rect x="0" y="0" width="100" height="100" rx="50" fill="#3B82F6"/>${eyeMarkup(name, '#3B82F6')}</svg>`;
@@ -372,6 +377,20 @@ const EYE_RIG = (function () {
       } catch (e) {}
     });
   }
+  /* حركة خاصة لكل تعبير */
+  function turn(el, side) {
+    el.classList.toggle('turn-r', side > 0);
+    el.classList.toggle('turn-l', side < 0);
+  }
+  function openWink(el) {
+    el.classList.add('wink-open');
+    setTimeout(() => el.classList.remove('wink-open'), 900);
+  }
+  function liftBrows(el, eyes) {
+    const c = eyes === 'angry' ? 'brow-dn' : 'brow-up';
+    el.classList.add(c);
+    setTimeout(() => el.classList.remove(c), 560);
+  }
   function gaze(el, dx, dy, ms) {
     el.style.setProperty('--gx', dx.toFixed(2) + 'px');
     el.style.setProperty('--gy', dy.toFixed(2) + 'px');
@@ -388,8 +407,18 @@ const EYE_RIG = (function () {
       const eyes = el.dataset.eyes;
       let st = rig.get(el);
       if (!st) { st = {}; plan(st, now); rig.set(el, st); }
-      if (eyes === 'sleepy') { st.hold = false; return; }   // النايم عينه مقفولة أصلاً
+      if (eyes === 'sleepy') { st.hold = false; next = Math.min(next, now + 3000); return; }   // النايم عينه مقفولة أصلاً
       if (now >= st.blinkAt) { blink(el); st.blinkAt = now + rnd(3000, 6000); }
+      if (eyes === 'wink') {                                 // الغمزة: العين المقفولة بتفتح وتقفل تاني
+        if (!st.winkAt) st.winkAt = now + rnd(2000, 4200);
+        if (now >= st.winkAt) { openWink(el); st.winkAt = now + rnd(3200, 6800); }
+        next = Math.min(next, st.winkAt);
+      }
+      if (el.querySelector('.eye-brow')) {                    // الحواجب بتتحرك
+        if (!st.browAt) st.browAt = now + rnd(3200, 6500);
+        if (now >= st.browAt) { liftBrows(el, eyes); st.browAt = now + rnd(4200, 9000); }
+        next = Math.min(next, st.browAt);
+      }
       const w = eyes === 'dot' ? 1.4 : 3.2;
       if (!st.hold && now >= st.gazeAt) {
         const dx = Math.random() < .34 ? rnd(-.7, .7) : rnd(-w, w);
@@ -400,10 +429,11 @@ const EYE_RIG = (function () {
       if (!st.hold && now >= st.glanceAt && idle()) {         // مفيش كلام ولا نشاط: يبص الناحية التانية
         const side = Math.random() < .5 ? -1 : 1;
         gaze(el, side * (eyes === 'dot' ? 2 : 4.6), rnd(-.6, .6), rnd(600, 800));
+        turn(el, side);
         st.hold = true; st.until = now + rnd(1200, 2200);
         st.glanceAt = now + rnd(6500, 12000);
       }
-      if (st.hold && now >= st.until) { st.hold = false; gaze(el, rnd(-.6, .6), rnd(-.5, .5), rnd(500, 750)); }
+      if (st.hold && now >= st.until) { st.hold = false; turn(el, 0); gaze(el, rnd(-.6, .6), rnd(-.5, .5), rnd(500, 750)); }
       next = Math.min(next, st.blinkAt, st.hold ? st.until : st.gazeAt, st.hold ? Infinity : st.glanceAt);
     });
     if (next < Infinity) timer = setTimeout(tick, Math.max(16, Math.min(next, now + 1500) - Date.now()));

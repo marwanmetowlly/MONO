@@ -241,8 +241,30 @@ input[type=range]{accent-color:var(--blue)}
    و.eye-pupil بيتحرك بـtranslate جوّه البياض. الأرقام دي نفس أرقام العين المقاسة، مش تغيير في الشكل. */
 .av-svg .eye-ball{transform-box:view-box;transform-origin:50px var(--eo,45.85px)}
 .av-svg .eye-pupil{transform:translate(var(--gx,0px),var(--gy,0px));transition:transform var(--gd,500ms) cubic-bezier(.33,0,.25,1)}
+/* الوش بيلف الناحية التانية */
+.av-svg .eye-face{transform-box:view-box;transform-origin:50px 50px;transition:transform .6s cubic-bezier(.33,0,.25,1)}
+.av-svg.turn-r .eye-face{transform:translateX(2.4px) rotate(2.4deg)}
+.av-svg.turn-l .eye-face{transform:translateX(-2.4px) rotate(-2.4deg)}
+/* الحواجب بتتحرك */
+.av-svg .eye-brow{transform-box:view-box;transform-origin:50px 30px;transition:transform .3s cubic-bezier(.33,0,.25,1)}
+.av-svg.brow-up .eye-brow{transform:translateY(-2px)}
+.av-svg.brow-dn .eye-brow{transform:translateY(1.6px)}
+/* الغمزة: الشرطة بتختفي والعين بتفتح */
+.av-svg .eye-dash,.av-svg .eye-alt{transform-box:view-box;transform-origin:62.44px 45.85px;transition:opacity .14s linear,transform .22s cubic-bezier(.33,0,.25,1)}
+.av-svg .eye-alt{opacity:0;transform:scaleY(.1)}
+.av-svg.wink-open .eye-dash{opacity:0}
+.av-svg.wink-open .eye-alt{opacity:1;transform:scaleY(1)}
+/* النايم: Zzz طالعة وفقاعة بتتنفس */
+.av-svg .zzz .z1,.av-svg .zzz .z2{transform-box:fill-box;transform-origin:center;animation:zzzUp 3.8s ease-in-out infinite}
+.av-svg .zzz .z2{animation-delay:.7s}
+.av-svg .zzz-b{transform-box:fill-box;transform-origin:center;animation:zzzBreath 3.8s ease-in-out infinite}
+@keyframes zzzUp{0%{opacity:0;transform:translateY(3px) scale(.85)}22%{opacity:1}68%{opacity:.85}100%{opacity:0;transform:translateY(-8px) scale(1.05)}}
+@keyframes zzzBreath{0%,100%{transform:scale(.78);opacity:.5}50%{transform:scale(1.14);opacity:1}}
 @media (prefers-reduced-motion: reduce){
   .av-svg .eye-pupil{transform:none!important;transition:none!important}
+  .av-svg .eye-face,.av-svg .eye-brow,.av-svg .eye-dash,.av-svg .eye-alt{transform:none!important;transition:none!important}
+  .av-svg .eye-alt{opacity:0!important}
+  .av-svg .zzz .z1,.av-svg .zzz .z2,.av-svg .zzz-b{animation:none!important}
 }
 
 /* ---------- ملف الوكيل ---------- */
