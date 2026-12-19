@@ -49,7 +49,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '66';
+const APP_V = '67';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -68,8 +68,11 @@ function save() {
     /* updatedAt بيتغيّر بس لما المحتوى نفسه يتغيّر — مش مع كل حفظ، عشان مزامنة
        درايف ماتفتكرش إن النسخة المحلية أحدث وهي ماهياش (مثلاً عند فتح التطبيق). */
     let json = JSON.stringify(S);
-    if (save.__last === undefined) { save.__last = json; }
-    else if (json !== save.__last) { S.updatedAt = Date.now(); json = JSON.stringify(S); save.__last = json; }
+    /* المقارنة من غير تبويب الواجهة (tab) — التنقل بين التبويبات مش تغيير في البيانات */
+    let cmp = json;
+    try { const c = Object.assign({}, S); delete c.tab; cmp = JSON.stringify(c); } catch (e) {}
+    if (save.__cmp === undefined) { save.__cmp = cmp; }
+    else if (cmp !== save.__cmp) { S.updatedAt = Date.now(); json = JSON.stringify(S); save.__cmp = cmp; }
     localStorage.setItem(ST, json);
   } catch (e) { toast('تعذر الحفظ: المساحة ممتلئة'); }
   try { if (typeof memTouched === 'function') memTouched(); } catch (e) {}

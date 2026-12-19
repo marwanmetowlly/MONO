@@ -203,6 +203,13 @@ async function memWrite(name, obj, existingId) {
 }
 
 /* ---------- بناء الحِزم ---------- */
+/* «جهاز فاضي» = مفيش وكلاء ولا مهام ولا سجل */
+function memEmptyState(state) {
+  const s = state || {};
+  const n = k => (Array.isArray(s[k]) ? s[k].length : 0);
+  return n('agents') === 0 && n('tasks') === 0 && n('log') === 0;
+}
+
 function memMemoryPayload() {
   const dev = memDevice();
   return {
@@ -250,13 +257,17 @@ async function memSync(opts) {
     }
     const localAt = Number(S.updatedAt || 0);
     const remoteAt = Number((remote && remote.updatedAt) || 0);
+    /* جهاز جديد (مفيش وكلاء ولا مهام ولا سجل) ماينفعش يطمس نسخة فيها شغل — حتى لو وقته أحدث */
+    const preferRemote = remote && remote.state &&
+      (remoteAt > localAt + 1000 || (memEmptyState(S) && !memEmptyState(remote.state)));
     let merged = false;
-    if (remote && remote.state && remoteAt > localAt + 1000) {
+    if (preferRemote) {
       /* الأحدث هو الريموت: بنطبّقه محليًا من غير ما نعتبره تغيير محلي */
       memApplying = true;
       try {
         S = migrate(Object.assign(fresh(), remote.state));
         S.updatedAt = remoteAt;
+        try { const c = Object.assign({}, S); delete c.tab; save.__cmp = JSON.stringify(c); } catch (e) {}
         save();
       } finally { memApplying = false; }
       merged = true;
