@@ -179,7 +179,7 @@ const EYE_SVG = {
   /* 3) غمزة — العين اليمين شرطة، وبق مايل */
   wink: {
     white: EYE_L_WHITE, pupils: EYE_L_PUPIL,
-    accent: () => WINK_ALT + brows('M53.6 46.56H70.8', 7.8, 'eye-dash') + brows('M45.2 67.7L58.6 63.2', 6.6, '')
+    accent: () => WINK_ALT + brows('M51.1 46.47H73.1', 7.8, 'eye-dash') + brows('M45.2 67.7L58.6 63.2', 6.6, '')
   },
   /* 4) قلق — الحاجب الشمال واطي مايل للنص، واليمين عالي أفقي، مفيش بق */
   worried: {

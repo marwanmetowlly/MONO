@@ -251,7 +251,7 @@ input[type=range]{accent-color:var(--blue)}
 .av-svg.brow-dn .eye-brow{transform:translateY(1.6px)}
 /* الغمزة: الشرطة بتختفي والعين بتفتح */
 .av-svg .eye-dash,.av-svg .eye-alt{transform-box:view-box;transform-origin:62.44px 45.85px;transition:opacity .14s linear,transform .22s cubic-bezier(.33,0,.25,1)}
-.av-svg .eye-alt{opacity:0;transform:scaleY(.1)}
+.av-svg .eye-alt,.eye-thumb .eye-alt{opacity:0;transform:scaleY(.1)}
 .av-svg.wink-open .eye-dash{opacity:0}
 .av-svg.wink-open .eye-alt{opacity:1;transform:scaleY(1)}
 /* النايم: Zzz طالعة وفقاعة بتتنفس */
