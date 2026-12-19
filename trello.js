@@ -206,14 +206,14 @@ function tCardSheet() {
   const labels = (c.labels || []).map(l => l.name).filter(Boolean);
   openSheet(`<div class="row between"><h2 dir="auto">${esc(c.name || 'كارت')}</h2><span class="muted">${c.due ? tDate(c.due) : ''}</span></div>
     ${labels.length ? `<div class="chips" style="margin-bottom:8px">${labels.map(n => '<span class="chip">' + esc(n) + '</span>').join('')}</div>` : ''}
-    <div class="output g-read" dir="auto">${esc(tCur.text)}</div>
+    <div class="output g-read" dir="auto">${esc((c.desc || '').trim() || '(مفيش وصف في الكارت)')}</div>
     <div class="row" style="margin-top:12px">
       <button class="primary" data-tact="tAttach">إرفاق بمهمة</button>
       <button data-tact="tCopy">نسخ النص</button>
       <button data-tact="tBackBoard">رجوع للبورد</button>
       <button data-tact="tClose">إغلاق</button>
     </div>
-    ${c.url ? `<p class="muted" style="margin:10px 0 0"><a class="g-link" href="${esc(c.url)}" target="_blank" rel="noopener">افتح الكارت في Trello</a></p>` : ''}`);
+    ${c.url ? `<p class="muted" style="margin:10px 0 0"><a href="${esc(c.url)}" target="_blank" rel="noopener">افتح الكارت في Trello ↗</a></p>` : ''}`);
 }
 
 function tAttachToTask() {
