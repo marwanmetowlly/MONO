@@ -67,7 +67,7 @@ function fmt(t) { return new Date(t).toLocaleString('ar-EG', { dateStyle: 'short
 
 let toastTimer;
 function toast(msg) { const el = $('#toast'); el.textContent = msg; el.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), 2600); }
-function openSheet(html) { $('#sheet').innerHTML = html; $('#modal').classList.remove('hidden'); }
+function openSheet(html) { $('#sheet').innerHTML = html; $('#modal').classList.remove('hidden'); EYE_RIG.kick(); }
 function closeSheet() { speakStop(); $('#modal').classList.add('hidden'); $('#sheet').innerHTML = ''; }
 
 function applyTheme() {
@@ -263,13 +263,104 @@ const EYE_SVG = {
   }
 };
 const LEGACY_EYES = { big: 'normal', line: 'sleepy' };
+let EYE_SEQ = 0;
+/* العين متقسّمة جروبين عشان الحركة: .eye-ball (البياض + الحدقة) بيتقفل في الرمشة،
+   و.eye-pupil (الحدقة لوحدها) بيتحرك جوّه البياض ومقصوص على حدوده.
+   الحواجب/النظارة/الفم برّه الجروبين فمش بيتمطّوا مع الرمشة. الرسم نفسه زي ما هو بالظبط. */
 function eyeMarkup(name, faceCol) {
   const eyes = EYE_SVG[name] || EYE_SVG.normal;
-  return `<g fill="#fff">${eyes.white}</g><g fill="#0B1020">${eyes.pupils}</g>${eyes.accent ? eyes.accent(esc(faceCol)) : ''}`;
+  const cid = 'eyec' + (++EYE_SEQ);
+  return (eyes.pupils ? `<clipPath id="${cid}">${eyes.white}</clipPath>` : '') +
+    `<g class="eye-ball"><g fill="#fff">${eyes.white}</g>` +
+    (eyes.pupils ? `<g class="eye-pupil" fill="#0B1020" clip-path="url(#${cid})">${eyes.pupils}</g>` : '') +
+    `</g>` + (eyes.accent ? eyes.accent(esc(faceCol)) : '');
 }
 function eyeThumb(name) {
   return `<svg class="eye-thumb" viewBox="17 16 66 52" width="34" height="28" aria-hidden="true" focusable="false"><rect x="0" y="0" width="100" height="100" rx="50" fill="#3B82F6"/>${eyeMarkup(name, '#3B82F6')}</svg>`;
 }
+/* ---------- حركة العيون: رمشة + الحدقة بتلف + بصة على الجنب ----------
+   مفيش مكتبة ولا صور متحركة: transform على الـSVG بس.
+   مؤقّت واحد للصفحة كلها (مش مؤقت لكل أفاتار) عشان ماياكلش بطارية لو فيه كروت كتير،
+   وكل نسخة ليها توقيت عشوائي لوحدها فمش بيرمشوا مع بعض.
+   احترام prefers-reduced-motion: لو المستخدم طالب تقليل الحركة، كل حاجة تقف. */
+const EYE_RIG = (function () {
+  const rig = new WeakMap();
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  let timer = 0, lastAct = Date.now(), mq = null;
+  const REDUCED = () => { try { return !!(mq && mq.matches); } catch (e) { return false; } };
+  ['pointerdown', 'keydown', 'input', 'touchstart', 'scroll'].forEach(t =>
+    document.addEventListener(t, () => { lastAct = Date.now(); }, { passive: true, capture: true }));
+  function speaking() {
+    try { if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) return true; } catch (e) {}
+    try { if (typeof CL !== 'undefined' && CL && CL.state && CL.state !== 'idle') return true; } catch (e) {}
+    return false;
+  }
+  const idle = () => !speaking() && (Date.now() - lastAct > 4500);
+  function plan(st, now) {
+    st.blinkAt = now + rnd(3000, 6000);   // رمشة كل ٣–٦ ثواني بالعشوائي
+    st.gazeAt = now + rnd(1400, 3600);
+    st.glanceAt = now + rnd(6000, 11000);
+  }
+  function blink(el) {
+    const shut = el.dataset.eyes === 'dot' ? 0.3 : 0.06;   // النقط عينه صغيرة: قفلة أخف
+    const ms = Math.round(rnd(120, 180));
+    el.querySelectorAll('.eye-ball').forEach(g => {
+      try {
+        g.animate([{ transform: 'scaleY(1)' }, { transform: 'scaleY(' + shut + ')', offset: .42 },
+          { transform: 'scaleY(' + shut + ')', offset: .56 }, { transform: 'scaleY(1)' }],
+          { duration: ms, easing: 'cubic-bezier(.45,0,.35,1)' });
+      } catch (e) {}
+    });
+  }
+  function gaze(el, dx, dy, ms) {
+    el.style.setProperty('--gx', dx.toFixed(2) + 'px');
+    el.style.setProperty('--gy', dy.toFixed(2) + 'px');
+    el.style.setProperty('--gd', Math.round(ms) + 'ms');
+  }
+  function tick() {
+    timer = 0;
+    if (REDUCED()) return;
+    const now = Date.now();
+    let next = Infinity;
+    const all = document.querySelectorAll('.av-svg[data-eyes]');
+    if (!all.length) { timer = setTimeout(tick, 2500); return; }   // مفيش أفاتار في الشاشة: نرجع نشوف بعدين
+    all.forEach(el => {
+      const eyes = el.dataset.eyes;
+      let st = rig.get(el);
+      if (!st) { st = {}; plan(st, now); rig.set(el, st); }
+      if (eyes === 'sleepy') { st.hold = false; return; }   // النايم عينه مقفولة أصلاً
+      if (now >= st.blinkAt) { blink(el); st.blinkAt = now + rnd(3000, 6000); }
+      const w = eyes === 'dot' ? 1.4 : 3.2;
+      if (!st.hold && now >= st.gazeAt) {
+        const dx = Math.random() < .34 ? rnd(-.7, .7) : rnd(-w, w);
+        const dy = eyes === 'dot' ? rnd(-.5, .5) : rnd(-1.2, 1.2);
+        gaze(el, dx, dy, rnd(380, 700));
+        st.gazeAt = now + rnd(1500, 4200);
+      }
+      if (!st.hold && now >= st.glanceAt && idle()) {         // مفيش كلام ولا نشاط: يبص الناحية التانية
+        const side = Math.random() < .5 ? -1 : 1;
+        gaze(el, side * (eyes === 'dot' ? 2 : 4.6), rnd(-.6, .6), rnd(600, 800));
+        st.hold = true; st.until = now + rnd(1200, 2200);
+        st.glanceAt = now + rnd(6500, 12000);
+      }
+      if (st.hold && now >= st.until) { st.hold = false; gaze(el, rnd(-.6, .6), rnd(-.5, .5), rnd(500, 750)); }
+      next = Math.min(next, st.blinkAt, st.hold ? st.until : st.gazeAt, st.hold ? Infinity : st.glanceAt);
+    });
+    if (next < Infinity) timer = setTimeout(tick, Math.max(16, Math.min(next, now + 1500) - Date.now()));
+  }
+  function kick() {
+    if (!mq) {
+      try {
+        mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+        mq.addEventListener('change', kick);
+      } catch (e) { mq = null; }
+    }
+    if (REDUCED()) { if (timer) { clearTimeout(timer); timer = 0; } return; }
+    if (!timer) timer = setTimeout(tick, 80);
+  }
+  return { kick: kick, reduced: REDUCED };
+})();
+
 function shapeThumb(sh) {
   return `<svg viewBox="0 0 100 100" width="22" height="22" aria-hidden="true" focusable="false"><g fill="currentColor">${SHAPE_SVG[sh] || SHAPE_SVG.circle}</g></svg>`;
 }
@@ -286,7 +377,7 @@ function svgAvatar(a, size) {
   const eyeStyle = eyesOf(a) || 'normal';
   const col = colorOf(a);
   const clip = 'avclip' + (++AV_SEQ);
-  return `<span class="av av-svg" style="width:${n}px;height:${n}px;background:transparent;box-shadow:none" title="${esc((a && a.name) || '')}">` +
+  return `<span class="av av-svg" data-eyes="${eyeStyle}" style="width:${n}px;height:${n}px;background:transparent;box-shadow:none" title="${esc((a && a.name) || '')}">` +
     `<svg viewBox="0 0 100 100" width="${n}" height="${n}" aria-hidden="true" focusable="false">` +
     `<clipPath id="${clip}">${sh}</clipPath>` +
     `<g fill="${esc(col)}">${sh}</g>` +
@@ -494,6 +585,7 @@ function render() {
   ps.innerHTML = S.projects.map(p => `<option value="${p.id}" ${p.id === S.cur ? 'selected' : ''}>${esc(p.name)}</option>`).join('') + '<option value="__new">+ مشروع جديد</option>';
   const v = { home: vHome, agents: vAgents, tasks: vTasks, log: vLog, settings: vSettings }[S.tab] || vHome;
   $('#view').innerHTML = v();
+  EYE_RIG.kick();   // العيون بتبدأ تتحرك في أي شاشة فيها أفاتار
 }
 
 function badge(s) { return `<span class="badge ${CLS[s]}">${LABEL[s]}</span>`; }
@@ -2072,6 +2164,7 @@ $('#themeBtn').addEventListener('click', () => {
 // مهام كانت "قيد التنفيذ" وقت إغلاق الصفحة تتعلّم كفاشلة بدل ما تفضل عالقة
 S.tasks.forEach(t => { if (t.status === 'running') { t.status = 'failed'; t.error = 'اتقطع التنفيذ (اتقفلت الصفحة). شغّلها تاني.'; } });
 save(); applyTheme(); render();
+EYE_RIG.kick();
 
 document.addEventListener('input', e => {
   if (e.target.id === 'fPitch') { const b = $('#fPitchVal'); if (b) b.textContent = Number(e.target.value).toFixed(2); }
