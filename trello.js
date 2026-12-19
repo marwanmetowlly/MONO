@@ -19,8 +19,25 @@ const T_ERR = {
 
 let tConn = null;
 
-function tLoad() { try { const s = JSON.parse(localStorage.getItem(T_STORE) || 'null'); if (s && s.key && s.token) return s; } catch (e) {} return null; }
-function tSave(c) { tConn = c; try { localStorage.setItem(T_STORE, JSON.stringify(c)); } catch (e) {} }
+function tLoad() {
+  try {
+    const s = JSON.parse(localStorage.getItem(T_STORE) || 'null');
+    if (!s) return null;
+    const key = tCleanSecret(s.key), token = tCleanSecret(s.token);
+    if (!key || !token) return null;
+    if (key !== s.key || token !== s.token) {
+      const clean = Object.assign({}, s, { key, token });
+      try { localStorage.setItem(T_STORE, JSON.stringify(clean)); } catch (e) {}
+      return clean;
+    }
+    return s;
+  } catch (e) { return null; }
+}
+function tSave(c) {
+  const clean = Object.assign({}, c || {}, { key: tCleanSecret(c && c.key), token: tCleanSecret(c && c.token) });
+  tConn = clean;
+  try { localStorage.setItem(T_STORE, JSON.stringify(clean)); } catch (e) {}
+}
 function tForget() { tConn = null; try { localStorage.removeItem(T_STORE); } catch (e) {} }
 function tReady() { if (!tConn) tConn = tLoad(); return !!(tConn && tConn.key && tConn.token); }
 function tCleanSecret(value) { return String(value || '').replace(/[\s\u200B-\u200D\uFEFF]/g, ''); }
