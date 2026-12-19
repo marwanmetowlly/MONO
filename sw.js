@@ -1,5 +1,9 @@
-const CACHE = 'mono-v2'; // غيّر الرقم مع كل تحديث للملفات
-const FILES = ['./', './index.html', './style.css', './app.js', './manifest.json', './icon.svg'];
+const CACHE = 'mono-v3'; // غيّر الرقم مع كل تحديث للملفات
+const FILES = ['./', './index.html', './style.css', './app.js', './manifest.json', './icon.svg',
+  './fonts/cairo-arabic.woff2', './fonts/cairo-latin.woff2',
+  './fonts/tajawal-arabic-400.woff2', './fonts/tajawal-arabic-700.woff2',
+  './fonts/tajawal-latin-400.woff2', './fonts/tajawal-latin-700.woff2',
+  './fonts/inter-latin.woff2'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));
