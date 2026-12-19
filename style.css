@@ -239,7 +239,7 @@ input[type=range]{accent-color:var(--blue)}
 /* ---------- حركة العيون (رمشة + نظرة) ----------
    .eye-ball بيتقفل في الرمشة حوالين مركز العين (y=45.85 في الـviewBox)،
    و.eye-pupil بيتحرك بـtranslate جوّه البياض. الأرقام دي نفس أرقام العين المقاسة، مش تغيير في الشكل. */
-.av-svg .eye-ball{transform-box:view-box;transform-origin:50px var(--eo,45.85px)}
+.av-svg .eye-ball{transform-box:view-box;transform-origin:50px var(--eo,45.75px)}
 .av-svg .eye-pupil{transform:translate(var(--gx,0px),var(--gy,0px));transition:transform var(--gd,500ms) cubic-bezier(.33,0,.25,1)}
 /* الوش بيلف الناحية التانية */
 .av-svg .eye-face{transform-box:view-box;transform-origin:50px 50px;transition:transform .6s cubic-bezier(.33,0,.25,1)}
