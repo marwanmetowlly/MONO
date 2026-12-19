@@ -124,7 +124,48 @@ async function callLLM(system, user) {
 
 const LOOKS = ['✍️', '🔍', '🛡️', '🧭', '🎨', '📊', '💡', '🎬', '📣', '🧩', '🧠', '📝'];
 const COLS = ['#3B82F6', '#8B5CF6', '#16A34A', '#D97706', '#DC2626', '#0891B2', '#DB2777', '#475569'];
-let formLook = { av: '', col: '' };
+let formLook = { av: '', col: '', shape: '', eyes: '' };
+
+/* شكل الوكيل: شكل + عينين + لون (زي Cue). الإيموجي باقي كبديل لأي وكيل قديم. */
+const SHAPES = [
+  ['circle', 'دايرة'], ['square', 'مربع'], ['drop', 'قطرة'], ['star', 'نجمة'], ['heart', 'قلب'],
+  ['triangle', 'مثلث'], ['briefcase', 'شنطة'], ['badge', 'بريزة'], ['flower', 'وردة']
+];
+const EYES = [['dot', 'نقط'], ['big', 'عيون'], ['glasses', 'نظارة'], ['smile', 'مبتسم'], ['line', 'خطين'], ['sleepy', 'نايم']];
+const SHAPE_SVG = {
+  circle: '<circle cx="50" cy="50" r="46"/>',
+  square: '<rect x="7" y="7" width="86" height="86" rx="20"/>',
+  drop: '<path d="M50 5C50 5 88 43 88 63a38 38 0 0 1-76 0C12 43 50 5 50 5Z"/>',
+  star: '<path d="M50 4l13.5 28.5L95 37 72 59.5 77.5 91 50 76.5 22.5 91 28 59.5 5 37l31.5-4.5Z"/>',
+  heart: '<path d="M50 91C21 69 6 53 6 34A24 24 0 0 1 50 21a24 24 0 0 1 44 13c0 19-15 35-44 57Z"/>',
+  triangle: '<path d="M50 8 96 90H4Z"/>',
+  briefcase: '<rect x="6" y="32" width="88" height="58" rx="12"/><rect x="33" y="14" width="34" height="20" rx="7"/>',
+  badge: '<path d="M50 4l40 25v42L50 96 10 71V29Z"/>',
+  flower: '<circle cx="50" cy="24" r="20"/><circle cx="76" cy="44" r="20"/><circle cx="66" cy="74" r="20"/><circle cx="34" cy="74" r="20"/><circle cx="24" cy="44" r="20"/><circle cx="50" cy="50" r="22"/>'
+};
+const EYE_SVG = {
+  dot: '<circle cx="37" cy="46" r="6.5"/><circle cx="63" cy="46" r="6.5"/>',
+  big: '<ellipse cx="37" cy="45" rx="9" ry="11"/><ellipse cx="63" cy="45" rx="9" ry="11"/>',
+  glasses: '<circle cx="37" cy="46" r="12" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="63" cy="46" r="12" fill="none" stroke="currentColor" stroke-width="5"/><rect x="48" y="44" width="4" height="4" rx="1"/>',
+  smile: '<path d="M29 44q8 9 16 0" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M55 44q8 9 16 0" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>',
+  line: '<rect x="28" y="43" width="18" height="5" rx="2.5"/><rect x="54" y="43" width="18" height="5" rx="2.5"/>',
+  sleepy: '<path d="M28 46h18" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M54 46h18" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M31 52l4 5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M65 52l4 5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'
+};
+function shapeThumb(sh) {
+  return `<svg viewBox="0 0 100 100" width="22" height="22" aria-hidden="true" focusable="false"><g fill="currentColor">${SHAPE_SVG[sh] || SHAPE_SVG.circle}</g></svg>`;
+}
+function shapeOf(a) { return (a && SHAPE_SVG[a.shape]) ? a.shape : ''; }
+function eyesOf(a) { return (a && EYE_SVG[a.eyes]) ? a.eyes : ''; }
+/* الأفاتار المركّب: SVG بلون الوكيل + عينين أبيض. لو الوكيل لسه على الإيموجي، بنرسمه زي الأول. */
+function svgAvatar(a, size) {
+  const n = size || 40;
+  const sh = SHAPE_SVG[shapeOf(a)] || SHAPE_SVG.circle;
+  const ey = EYE_SVG[eyesOf(a)] || EYE_SVG.dot;
+  const col = colorOf(a);
+  return `<span class="av av-svg" style="width:${n}px;height:${n}px;background:transparent;box-shadow:none" title="${esc((a && a.name) || '')}">` +
+    `<svg viewBox="0 0 100 100" width="${n}" height="${n}" aria-hidden="true" focusable="false">` +
+    `<g fill="${esc(col)}">${sh}</g><g fill="#fff" style="color:#fff">${ey}</g></svg></span>`;
+}
 
 function colorOf(a) {
   if (a && a.col) return a.col;
@@ -134,6 +175,7 @@ function colorOf(a) {
 }
 function avHTML(a, size) {
   const n = size || 40;
+  if (a && (shapeOf(a) || eyesOf(a))) return svgAvatar(a, n);
   const face = (a && a.av) ? a.av : ((a && a.name ? String(a.name).trim().charAt(0) : '؟') || '؟');
   return `<span class="av" style="width:${n}px;height:${n}px;font-size:${Math.round(n * 0.5)}px;background:${esc(colorOf(a))}">${esc(face)}</span>`;
 }
@@ -271,7 +313,7 @@ function watchVoices() {
 
 function paintAvPrev() {
   const el = $('#avPrev'); if (!el) return;
-  el.innerHTML = avHTML({ av: formLook.av, col: formLook.col, name: val('fName') || 'و' }, 48);
+  el.innerHTML = avHTML({ av: formLook.av, col: formLook.col, shape: formLook.shape, eyes: formLook.eyes, name: val('fName') || 'و' }, 56);
 }
 
 /* ---------- تشغيل المهام ---------- */
@@ -362,9 +404,9 @@ function vAgents() {
     <div class="card">
       <div class="row between" style="gap:10px;flex-wrap:nowrap;align-items:flex-start">
         <div class="row" style="gap:10px;flex-wrap:nowrap;min-width:0">
-          ${avHTML(a, 44)}
+          <button class="av-btn" data-act="profile" data-id="${a.id}" aria-label="ملف ${esc(a.name)}">${avHTML(a, 44)}</button>
           <div style="min-width:0">
-            <div class="name-row"><h3>${esc(a.name)}</h3><button class="call-btn" data-act="call" data-id="${a.id}" title="مكالمة صوتية مع ${esc(a.name)}" aria-label="مكالمة صوتية مع ${esc(a.name)}"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path fill="currentColor" d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1C10.4 21 3 13.6 3 4.5c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg></button></div>
+            <div class="name-row"><h3 data-act="profile" data-id="${a.id}" class="tap">${esc(a.name)}</h3><button class="call-btn" data-act="call" data-id="${a.id}" title="مكالمة صوتية مع ${esc(a.name)}" aria-label="مكالمة صوتية مع ${esc(a.name)}"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path fill="currentColor" d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1C10.4 21 3 13.6 3 4.5c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg></button></div>
             <span class="muted agent-meta">${esc(a.role || '')}</span><span class="muted agent-meta">🔊 ${esc(voiceLabel(a))}</span></div>
         </div>
         <div class="row" style="flex:0 0 auto"><button data-act="editAgent" data-id="${a.id}">تعديل</button><button data-act="newTaskFor" data-id="${a.id}">مهمة</button></div>
@@ -437,14 +479,19 @@ function vSettings() {
 /* ---------- نماذج ---------- */
 function agentForm(a) {
   a = a || { name: '', role: '', instructions: '' };
-  formLook = { av: a.av || LOOKS[0], col: colorOf(a) };
+  formLook = { av: a.av || '', col: colorOf(a), shape: shapeOf(a) || 'circle', eyes: eyesOf(a) || 'dot' };
   const pitch = a.pitch ? Number(a.pitch) : 1;
   openSheet(`<h2>${a.id ? 'تعديل وكيل' : 'وكيل جديد'}</h2>
-    <div class="row" style="gap:12px;margin:4px 0 2px"><span id="avPrev">${avHTML({ av: formLook.av, col: formLook.col, name: a.name || 'و' }, 48)}</span><span class="muted">الاسم + الشكل + الصوت + الدور = وكيل تعرفه من نظرة.</span></div>
+    <div class="row" style="gap:12px;margin:4px 0 2px"><span id="avPrev">${avHTML({ av: formLook.av, col: formLook.col, shape: formLook.shape, eyes: formLook.eyes, name: a.name || 'و' }, 56)}</span><span class="muted">الاسم + الشكل + العينين + اللون + الصوت + الدور = وكيل تعرفه من نظرة.</span></div>
     <label>الاسم</label><input id="fName" value="${esc(a.name)}" oninput="paintAvPrev()">
     <label>الشكل</label>
-    <div class="chips" id="fAv">${LOOKS.map(e => `<button type="button" class="chip av-chip${e === formLook.av ? ' on' : ''}" data-act="pickAv" data-v="${e}">${e}</button>`).join('')}</div>
-    <div class="chips" id="fCol" style="margin-top:8px">${COLS.map(c => `<button type="button" class="sw${c === formLook.col ? ' on' : ''}" data-act="pickCol" data-v="${c}" style="background:${c}" aria-label="لون ${c}"></button>`).join('')}</div>
+    <div class="chips" id="fShape" style="color:${esc(formLook.col)}">${SHAPES.map(x => `<button type="button" class="chip sh-chip${x[0] === formLook.shape ? ' on' : ''}" data-act="pickShape" data-v="${x[0]}" title="${esc(x[1])}" aria-label="${esc(x[1])}">${shapeThumb(x[0])}</button>`).join('')}</div>
+    <label>العينين</label>
+    <div class="chips" id="fEyes">${EYES.map(x => `<button type="button" class="chip ey-chip${x[0] === formLook.eyes ? ' on' : ''}" data-act="pickEyes" data-v="${x[0]}">${esc(x[1])}</button>`).join('')}</div>
+    <label>اللون</label>
+    <div class="chips" id="fCol">${COLS.map(c => `<button type="button" class="sw${c === formLook.col ? ' on' : ''}" data-act="pickCol" data-v="${c}" style="background:${c}" aria-label="لون ${c}"></button>`).join('')}</div>
+    <label>أو إيموجي بدل الشكل (اختياري)</label>
+    <div class="chips" id="fAv"><button type="button" class="chip av-chip${formLook.av === '' ? ' on' : ''}" data-act="pickAv" data-v="">بدون</button>${LOOKS.map(e => `<button type="button" class="chip av-chip${e === formLook.av ? ' on' : ''}" data-act="pickAv" data-v="${e}">${e}</button>`).join('')}</div>
     <label>التخصص</label><input id="fRole" value="${esc(a.role)}" placeholder="مثلاً: كتابة إعلانات">
     <label>الصوت (من أصوات جهازك — مجاني بالكامل)</label>
     <select id="fVoice">${voiceOptions(a.voice || '')}</select>
@@ -1788,13 +1835,15 @@ document.addEventListener('click', async e => {
     case 'newAgent': agentForm(); break;
     case 'editAgent': agentForm(agent(id)); break;
     case 'pickAv': { formLook.av = el.dataset.v; document.querySelectorAll('#fAv .av-chip').forEach(b => b.classList.toggle('on', b.dataset.v === formLook.av)); paintAvPrev(); break; }
-    case 'pickCol': { formLook.col = el.dataset.v; document.querySelectorAll('#fCol .sw').forEach(b => b.classList.toggle('on', b.dataset.v === formLook.col)); paintAvPrev(); break; }
+    case 'pickShape': { formLook.shape = el.dataset.v; document.querySelectorAll('#fShape .sh-chip').forEach(b => b.classList.toggle('on', b.dataset.v === formLook.shape)); paintAvPrev(); break; }
+    case 'pickEyes': { formLook.eyes = el.dataset.v; document.querySelectorAll('#fEyes .ey-chip').forEach(b => b.classList.toggle('on', b.dataset.v === formLook.eyes)); paintAvPrev(); break; }
+    case 'pickCol': { formLook.col = el.dataset.v; document.querySelectorAll('#fCol .sw').forEach(b => b.classList.toggle('on', b.dataset.v === formLook.col)); const sh = $('#fShape'); if (sh) sh.style.color = formLook.col; paintAvPrev(); break; }
     case 'tryVoice': previewVoice(); break;
     case 'addTpl': { const t = TEMPLATES[+el.dataset.i]; S.agents.push({ id: uid(), pid: proj().id, name: t.name, role: t.role, instructions: t.instructions, av: t.av || '', col: t.col || '', voice: '', pitch: 1 }); logEvt('إنشاء وكيل', t.name); save(); render(); toast('اتضاف ' + t.name); break; }
     case 'saveAgent': {
       const name = val('fName').trim(), ins = val('fIns').trim();
       if (!name || !ins) return toast('الاسم والتعليمات مطلوبين');
-      const look = { av: formLook.av || '', col: formLook.col || '', voice: val('fVoice') || '', pitch: Number(val('fPitch')) || 1 };
+      const look = { av: formLook.av || '', col: formLook.col || '', shape: formLook.shape || '', eyes: formLook.eyes || '', voice: val('fVoice') || '', pitch: Number(val('fPitch')) || 1 };
       if (id) { const a = agent(id); Object.assign(a, look, { name, role: val('fRole'), instructions: ins }); logEvt('تعديل وكيل', name); }
       else { S.agents.push(Object.assign({ id: uid(), pid: proj().id, name, role: val('fRole'), instructions: ins }, look)); logEvt('إنشاء وكيل', name); }
       save(); closeSheet(); render(); break;
@@ -1821,7 +1870,12 @@ document.addEventListener('click', async e => {
     case 'reject': { const t = task(id); t.status = 'proposed'; logEvt('رفض مخرج', t.title + ' — بواسطة: المستخدم', false, (agent(t.agentId) || {}).name); save(); closeSheet(); render(); break; }
     case 'copy': copyText(task(id).output); break;
     case 'speak': speakReply(id); break;
-    case 'call': callOpen(id); break;
+    case 'call': if ($('#modal') && !$('#modal').classList.contains('hidden')) closeSheet(); callOpen(id); break;
+    case 'profile': agentProfile(id); break;
+    case 'chat': closeSheet(); chatOpen(id); break;
+    case 'editGreet': greetForm(id); break;
+    case 'saveGreet': { const a = agent(id); if (!a) return; a.greet = val('gText').trim() || GREET_DEFAULT; save(); toast('اتحفظت التحية'); agentProfile(id); break; }
+    case 'sayGreet': sayGreet(id); break;
     case 'exportPdf': exportPDF(id); break;
     case 'exportWord': exportWord(id); break;
     case 'exportCsv': exportCSV(id); break;

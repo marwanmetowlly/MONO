@@ -55,7 +55,7 @@ function callOpen(agentId) {
   const a = agent(agentId);
   if (!a) return toast('اختار وكيل الأول');
   speakStop();
-  CL = { agentId: a.id, msgs: [], state: 'idle', rec: null, final: '', interim: '', err: '', empties: 0 };
+  CL = { agentId: a.id, msgs: [], state: 'idle', rec: null, final: '', interim: '', err: '', empties: 0, started: Date.now() };
   const el = callEl();
   el.innerHTML = callHTML(a);
   el.classList.remove('hidden');
@@ -68,11 +68,25 @@ function callOpen(agentId) {
     callStatus('دوس على المايك واتكلم — لما تسكت الوكيل هيرد عليك.');
   }
   if (!loadVoices().length) setTimeout(loadVoices, 400);
+  /* الوكيل بيسلّم عليك بصوته أول ما المكالمة تفتح */
+  const greet = (typeof greetOf === 'function') ? greetOf(a) : '';
+  if (greet) {
+    callSetState('speaking', 'بيسلم عليك…');
+    setTimeout(() => {
+      if (!CL) return;
+      try {
+        say(greet, a, () => { if (CL) callSetState('idle', callSupported() ? 'دوس على المايك واتكلم.' : 'اكتب رسالتك تحت.'); });
+      } catch (e) { if (CL) callSetState('idle'); }
+    }, 380);
+  }
 }
 
 function callClose() {
   speakStop();
   if (CL && CL.rec) { try { CL.rec.onend = null; CL.rec.onerror = null; CL.rec.abort(); } catch (e) {} }
+  if (CL && typeof chatPush === 'function' && (CL.msgs.length || Date.now() - (CL.started || Date.now()) > 4000)) {
+    chatPush(CL.agentId, { who: 'call', dur: fmtDur(Date.now() - (CL.started || Date.now())) });
+  }
   CL = null;
   const el = document.getElementById('call');
   if (el) { el.classList.add('hidden'); el.innerHTML = ''; }
@@ -216,6 +230,7 @@ async function callSend(text) {
   CL.empties = 0;
   CL.msgs.push({ who: 'me', text });
   callBubble('me', text);
+  if (typeof chatPush === 'function') chatPush(CL.agentId, { who: 'me', text });
   callSetState('thinking');
   const sys = callSystem(a), user = callUserText();
   let raw = '';
@@ -231,6 +246,7 @@ async function callSend(text) {
   if (!CL) return;
   CL.msgs.push({ who: 'ag', text: raw });
   callBubble('ag', raw);
+  if (typeof chatPush === 'function') chatPush(CL.agentId, { who: 'ag', text: raw });
   callSetState('speaking');
   const spoken = (typeof deckPlain === 'function' ? deckPlain(raw) : raw).trim() || raw;
   const after = () => {

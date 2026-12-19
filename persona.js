@@ -1,0 +1,199 @@
+'use strict';
+/* MONO — ملف الوكيل + المحادثة معاه (زي Cue): أفاتار كبير، صوت، تحية، وزرار مكالمة.
+   المحادثة بتتخزن على جهازك جوه نفس بيانات MONO، والمكالمة بتظهر فيها كفقاعة "مكالمة صوتية 3:45". */
+
+const GREET_DEFAULT = 'أزيك يا مارو ❤️ تحب أساعدك إزاي انهارده؟';
+const CHAT_MAX = 200;
+const PHONE_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path fill="currentColor" d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1C10.4 21 3 13.6 3 4.5c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg>';
+let CH = null;   // المحادثة المفتوحة حاليًا: { agentId, busy }
+
+function greetOf(a) { return (a && a.greet) ? a.greet : GREET_DEFAULT; }
+
+/* ---------- تخزين المحادثة ---------- */
+function chatOf(agentId) {
+  S.chats = S.chats || {};
+  if (!Array.isArray(S.chats[agentId])) S.chats[agentId] = [];
+  return S.chats[agentId];
+}
+function chatPush(agentId, entry) {
+  const list = chatOf(agentId);
+  list.push(Object.assign({ t: Date.now() }, entry));
+  if (list.length > CHAT_MAX) list.splice(0, list.length - CHAT_MAX);
+  save();
+}
+function fmtDur(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+
+/* ---------- فقاعات ---------- */
+function bubbleHTML(m, a) {
+  if (m.who === 'call') {
+    return `<div class="bub callb"><span class="callb-ico">${PHONE_ICON}</span><span>مكالمة صوتية ${esc(m.dur || '')}</span></div>`;
+  }
+  if (m.who === 'me') return `<div class="bub me">${esc(m.text).replace(/\n/g, '<br>')}</div>`;
+  return `<div class="bub ag">${replyToHTML(m.text)}</div>`;
+}
+
+/* ---------- ملف الوكيل ---------- */
+function agentProfile(id) {
+  const a = agent(id); if (!a) return;
+  const last = chatOf(id).slice(-3);
+  openSheet(`<div class="prof">
+    <div class="prof-top">
+      <span class="prof-av">${avHTML(a, 76)}</span>
+      <div style="min-width:0"><h2 style="margin:0">${esc(a.name)}</h2><span class="muted">${esc(a.role || '')}</span></div>
+      <button class="call-btn" data-act="call" data-id="${a.id}" title="مكالمة صوتية" aria-label="مكالمة صوتية">${PHONE_ICON}</button>
+    </div>
+    <div class="prof-row"><span class="muted">الصوت</span><b>${esc(voiceLabel(a))}</b><button data-act="sayGreet" data-id="${a.id}">🔊 جرّب</button></div>
+    <div class="prof-row"><span class="muted">التحية</span><span class="prof-greet">${esc(greetOf(a))}</span></div>
+    <div class="row" style="margin-top:8px"><button data-act="editGreet" data-id="${a.id}">تعديل التحية</button></div>
+    <div class="row" style="margin-top:14px">
+      <button class="primary" data-act="chat" data-id="${a.id}">محادثة</button>
+      <button data-act="call" data-id="${a.id}">${PHONE_ICON} مكالمة</button>
+      <button data-act="newTaskFor" data-id="${a.id}">مهمة</button>
+      <button data-act="editAgent" data-id="${a.id}">تعديل</button>
+      <button data-act="close">إغلاق</button>
+    </div>
+    ${last.length ? `<h3 style="margin:18px 0 8px">آخر الكلام</h3><div class="prof-last">${last.map(m => bubbleHTML(m, a)).join('')}</div>` : `<p class="muted" style="margin-top:16px">لسه مفيش كلام بينكم. افتح محادثة أو كلّمه بالصوت.</p>`}
+  </div>`);
+}
+
+function greetForm(id) {
+  const a = agent(id); if (!a) return;
+  openSheet(`<h2>تحية الوكيل</h2>
+    <p class="muted">أول سطر بيقوله لما تفتح مكالمة أو محادثة. خليه قصير وبصوتك المفهوم.</p>
+    <label>التحية</label><textarea id="gText" style="min-height:90px">${esc(greetOf(a))}</textarea>
+    <div class="row" style="margin-top:12px"><button class="primary" data-act="saveGreet" data-id="${a.id}">حفظ</button><button data-act="profile" data-id="${a.id}">إلغاء</button></div>`);
+}
+
+function sayGreet(id) {
+  const a = agent(id); if (!a) return;
+  if (ttsId || speechSynthesis.speaking || speechSynthesis.pending) { speakStop(); return; }
+  ttsId = 'greet';
+  say(greetOf(a), a, () => { ttsId = ''; });
+}
+
+/* ---------- المحادثة ---------- */
+function chatEl() {
+  let el = document.getElementById('chat');
+  if (!el) { el = document.createElement('div'); el.id = 'chat'; el.className = 'call hidden'; document.body.appendChild(el); }
+  return el;
+}
+
+function chatHTML(a) {
+  return `<div class="call-top">
+    <button class="icon-btn" data-cact="chatclose" aria-label="اقفل المحادثة">✕</button>
+    <div class="row" style="gap:10px;flex-wrap:nowrap;min-width:0">
+      ${avHTML(a, 38)}
+      <div style="min-width:0"><b style="display:block">${esc(a.name)}</b><span class="muted" style="font-size:12px">${esc(a.role || '')}</span></div>
+    </div>
+    <button class="call-btn" data-cact="chatcall" title="مكالمة صوتية" aria-label="مكالمة صوتية" style="margin-inline-start:auto">${PHONE_ICON}</button>
+  </div>
+  <div class="call-body" id="chatBody"></div>
+  <div class="call-type">
+    <div class="row" style="gap:8px;flex-wrap:nowrap">
+      <input id="chatInput" placeholder="اكتب للوكيل…" autocomplete="off" enterkeyhint="send">
+      <button class="primary" data-cact="chatsend">إرسال</button>
+    </div>
+  </div>`;
+}
+
+function chatOpen(agentId) {
+  const a = agent(agentId); if (!a) return toast('اختار وكيل الأول');
+  CH = { agentId: a.id, busy: false };
+  const el = chatEl();
+  el.innerHTML = chatHTML(a);
+  el.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  if (!chatOf(agentId).length) chatPush(agentId, { who: 'ag', text: greetOf(a) });
+  chatPaint();
+  setTimeout(() => { const i = document.getElementById('chatInput'); if (i) i.focus(); }, 150);
+}
+
+function chatClose() {
+  CH = null;
+  const el = document.getElementById('chat');
+  if (el) { el.classList.add('hidden'); el.innerHTML = ''; }
+  document.body.style.overflow = '';
+  if ($('#modal') && !$('#modal').classList.contains('hidden')) document.body.style.overflow = 'hidden';
+}
+
+function chatPaint() {
+  if (!CH) return;
+  const a = agent(CH.agentId); const body = document.getElementById('chatBody');
+  if (!body || !a) return;
+  body.innerHTML = chatOf(CH.agentId).map(m => bubbleHTML(m, a)).join('');
+  body.scrollTop = body.scrollHeight;
+}
+
+function chatSystem(a) {
+  const p = proj();
+  return (a.instructions || '') + '\n\nإنت بتتكلم مع المستخدم في شات جوه MONO. قواعد:\n' +
+    '- ردود قصيرة وواضحة: من جملة لـ٤ جمل، من غير حشو.\n' +
+    '- اتكلم مصري زي المستخدم.\n' +
+    '- لو الطلب محتاج شغل طويل أو مخرج مكتوب، قول إنك تجهزه كمهمة.\n' +
+    '- لو ناقصك حاجة، اسأل سؤال واحد بس.\n\n' +
+    'المشروع "' + p.name + '":\n' + (p.brief || '(مفيش brief)');
+}
+
+function chatContext(agentId) {
+  const list = chatOf(agentId).filter(m => m.who === 'me' || m.who === 'ag').slice(-12);
+  const last = list[list.length - 1];
+  if (list.length <= 1) return last ? last.text : '';
+  return 'المحادثة لحد دلوقتي:\n' + list.slice(0, -1).map(m => (m.who === 'me' ? 'أنا: ' : 'إنت: ') + m.text).join('\n') +
+    '\n\nأنا دلوقتي: ' + (last ? last.text : '');
+}
+
+async function chatSend(text) {
+  if (!CH) return;
+  text = String(text || '').trim();
+  if (!text) return;
+  if (CH.busy) return toast('استنى رد الوكيل');
+  const a = agent(CH.agentId); if (!a) return;
+  chatPush(CH.agentId, { who: 'me', text });
+  chatPaint();
+  CH.busy = true;
+  const typing = document.createElement('div');
+  typing.className = 'bub ag typing';
+  typing.innerHTML = '<span></span><span></span><span></span>';
+  const body = document.getElementById('chatBody');
+  if (body) { body.appendChild(typing); body.scrollTop = body.scrollHeight; }
+  try {
+    const raw = (await callLLM(chatSystem(a), chatContext(CH.agentId)) || '').trim();
+    if (!raw) throw new Error('رد فاضي');
+    chatPush(CH.agentId, { who: 'ag', text: raw });
+  } catch (e) {
+    if (typing.parentNode) typing.remove();
+    CH.busy = false;
+    if (!CH) return;
+    chatPush(CH.agentId, { who: 'ag', text: 'معلش، مردش عليك: ' + (e.message || 'خطأ') });
+  }
+  CH.busy = false;
+  chatPaint();
+}
+
+/* ---------- الأحداث ---------- */
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-cact]');
+  if (!el) return;
+  const act = el.dataset.cact;
+  if (act === 'chatclose') return chatClose();
+  if (act === 'chatcall') { const id = CH && CH.agentId; chatClose(); return callOpen(id); }
+  if (act === 'chatsend') {
+    const i = document.getElementById('chatInput');
+    const v = (i && i.value || '').trim();
+    if (!v) return;
+    i.value = '';
+    chatSend(v);
+  }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.target.id !== 'chatInput') return;
+  e.preventDefault();
+  const v = (e.target.value || '').trim();
+  if (!v) return;
+  e.target.value = '';
+  chatSend(v);
+});

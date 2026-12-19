@@ -198,8 +198,8 @@ input[type=range]{accent-color:var(--blue)}
 .call-status{text-align:center;color:var(--muted);font-size:13.5px;margin:8px 0 4px;min-height:22px}
 .call-body{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:6px 0}
 .bub{max-width:86%;padding:9px 12px;border-radius:14px;font-size:14.5px;line-height:1.65;overflow-wrap:anywhere}
-.bub.me{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-end-start-radius:5px}
-.bub.ag{align-self:flex-end;background:rgba(59,130,246,.10);border:1px solid var(--line);border-end-end-radius:5px}
+.bub.me{align-self:flex-start;background:rgba(59,130,246,.16);border:1px solid rgba(59,130,246,.38);border-end-start-radius:5px}
+.bub.ag{align-self:flex-end;background:var(--card);border:1px solid var(--line);border-end-end-radius:5px}
 .bub.bad{align-self:center;color:var(--bad);border:1px solid var(--bad);font-size:13px;max-width:94%;text-align:center}
 .bub.ag p{margin:0 0 6px}
 .bub.ag p:last-child{margin:0}
@@ -223,3 +223,34 @@ input[type=range]{accent-color:var(--blue)}
 .call-btn{flex:0 0 auto;width:30px;height:30px;padding:0;border:0;border-radius:50%;background:var(--grad);color:#fff;
   font-size:15px;line-height:1;display:grid;place-items:center;box-shadow:0 2px 8px rgba(59,130,246,.35)}
 .call-btn:active{transform:scale(.94)}
+
+/* ---------- أفاتار مركّب (شكل + عينين + لون) زي Cue ---------- */
+.av-svg{display:inline-grid;place-items:center;background:transparent!important;box-shadow:none!important;border-radius:0;overflow:visible}
+.av-svg svg{display:block}
+.av-btn{background:none;border:0;padding:0;line-height:0;border-radius:50%}
+.tap{cursor:pointer}
+.sh-chip{padding:5px 8px;line-height:0}
+.sh-chip svg{display:block}
+.sh-chip.on{border-style:solid;border-color:var(--blue);background:rgba(59,130,246,.12);color:var(--blue)}
+.ey-chip{font-size:12.5px}
+.ey-chip.on{border-style:solid;border-color:var(--blue);background:rgba(59,130,246,.12)}
+
+/* ---------- ملف الوكيل ---------- */
+.prof-top{display:flex;align-items:center;gap:12px}
+.prof-top .call-btn{margin-inline-start:auto;width:38px;height:38px}
+.prof-av{line-height:0}
+.prof-row{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:14px;flex-wrap:wrap}
+.prof-row .muted{min-width:52px}
+.prof-row button{font-size:12.5px;padding:5px 10px}
+.prof-greet{flex:1;min-width:0}
+.prof-last .bub{max-width:100%}
+
+/* ---------- فقاعة مكالمة في المحادثة ---------- */
+.callb{align-self:center;display:inline-flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);
+  color:var(--muted);font-size:13.5px;border-radius:99px;padding:6px 12px}
+.callb-ico{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--grad);color:#fff}
+.typing{display:inline-flex;gap:4px;align-items:center}
+.typing span{width:6px;height:6px;border-radius:50%;background:var(--muted);opacity:.4;animation:tw 1s infinite}
+.typing span:nth-child(2){animation-delay:.15s}
+.typing span:nth-child(3){animation-delay:.3s}
+@keyframes tw{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:.9;transform:translateY(-3px)}}
