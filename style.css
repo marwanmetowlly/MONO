@@ -350,3 +350,14 @@ button{touch-action:manipulation}
 .up-bar.hidden{display:none}
 .up-bar span{min-width:0}
 .up-bar button{flex:0 0 auto;background:#fff;color:#0F172A;border:0;border-radius:9px;padding:6px 14px;font-size:13px;font-weight:700}
+
+/* ---------- GitHub ---------- */
+.gh-list{margin-top:10px;border:1px solid var(--line);border-radius:12px;overflow:hidden;max-height:56vh;overflow-y:auto}
+.gh-row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:9px 12px;border-bottom:1px solid var(--line)}
+.gh-row:last-child{border-bottom:0}
+.gh-main{min-width:0}
+.gh-path{font-family:ui-monospace,monospace;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:52vw}
+.gh-msg{font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:56vw}
+.gh-sha{font-family:ui-monospace,monospace;font-size:11.5px;color:var(--muted);flex:0 0 auto}
+.gh-row button{padding:6px 12px;font-size:13px;flex:0 0 auto}
+.gh-code{direction:ltr;text-align:left;max-height:58vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;font-family:ui-monospace,monospace;font-size:12px;line-height:1.55;white-space:pre;margin:10px 0 0}
