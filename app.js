@@ -248,18 +248,25 @@ const SHAPE_SVG = {
 const EYE_WHITES = '<ellipse cx="33.16" cy="45.85" rx="12.44" ry="14.4"/><ellipse cx="62.44" cy="45.85" rx="12.44" ry="14.4"/>';
 const EYE_PUPILS = '<rect x="26.94" y="37.6" width="12.44" height="16.51" rx="6.22"/><rect x="56.22" y="37.6" width="12.44" height="16.51" rx="6.22"/>';
 const BROW_L = 'M21.5 26.9Q31.2 33.1 40.2 32.5', BROW_R = 'M56 24.4Q63.4 24 72.3 20.2';
+/* الحاجبين موجودين في كل الحالات زي Cue — مش في الغضب بس.
+   الحاجب الشمال هو نفسه اللي كان في b7ac4ca بالظبط (٢١.٥→٤٠.٢)، واليمين ٥٦→٧٢.٣.
+   الغضب بس بينزّل الحاجبين ~٢.٧ وحدة ويشدّهم لتحت شوية عشان يفضل مختلف عن العادي. */
+const BROW_L_HOT = 'M21.5 29.6Q31.2 35.8 40.2 35.2', BROW_R_HOT = 'M56 27.2Q63.4 26.8 72.3 23';
+const brows = (l, r) => `<path d="${l}${r}" fill="none" stroke="#0B1020" stroke-width="7.6" stroke-linecap="round"/>`;
+const BROWS = brows(BROW_L, BROW_R), BROWS_HOT = brows(BROW_L_HOT, BROW_R_HOT);
 const EYE_SVG = {
-  normal: { white: EYE_WHITES, pupils: EYE_PUPILS },
-  angry: { white: EYE_WHITES, pupils: EYE_PUPILS, accent: () => `<path d="${BROW_L}${BROW_R}" fill="none" stroke="#0B1020" stroke-width="7.6" stroke-linecap="round"/>` },
-  sleepy: { white: '<path d="M22.6 45.9h21.1M52 45.9h21.1" fill="none" stroke="#fff" stroke-width="6.2" stroke-linecap="round"/>', pupils: '' },
+  normal: { white: EYE_WHITES, pupils: EYE_PUPILS, accent: () => BROWS },
+  angry: { white: EYE_WHITES, pupils: EYE_PUPILS, accent: () => BROWS_HOT },
+  sleepy: { white: '<path d="M22.6 45.9h21.1M52 45.9h21.1" fill="none" stroke="#fff" stroke-width="6.2" stroke-linecap="round"/>', pupils: '', accent: () => BROWS },
   glasses: {
     white: EYE_WHITES, pupils: EYE_PUPILS,
     accent: () => '<g fill="none" stroke="#0B1020" stroke-width="3"><ellipse cx="33.16" cy="45.85" rx="14.3" ry="16.1"/><ellipse cx="62.44" cy="45.85" rx="14.3" ry="16.1"/><path d="M19.2 40.5 13.8 37.2M76.4 40.5 81.8 37.2" stroke-linecap="round"/></g>'
   },
-  smile: { white: EYE_WHITES, pupils: EYE_PUPILS, accent: () => '<path d="M41 66.5q6.8 6.2 13.6 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>' },
+  smile: { white: EYE_WHITES, pupils: EYE_PUPILS, accent: () => BROWS + '<path d="M41 66.5q6.8 6.2 13.6 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>' },
   dot: {
     white: '<circle cx="33.16" cy="45.85" r="8.3"/><circle cx="62.44" cy="45.85" r="8.3"/>',
-    pupils: '<circle cx="33.16" cy="45.85" r="4.5"/><circle cx="62.44" cy="45.85" r="4.5"/>'
+    pupils: '<circle cx="33.16" cy="45.85" r="4.5"/><circle cx="62.44" cy="45.85" r="4.5"/>',
+    accent: () => BROWS
   }
 };
 const LEGACY_EYES = { big: 'normal', line: 'sleepy' };
@@ -276,7 +283,7 @@ function eyeMarkup(name, faceCol) {
     `</g>` + (eyes.accent ? eyes.accent(esc(faceCol)) : '');
 }
 function eyeThumb(name) {
-  return `<svg class="eye-thumb" viewBox="17 16 66 52" width="34" height="28" aria-hidden="true" focusable="false"><rect x="0" y="0" width="100" height="100" rx="50" fill="#3B82F6"/>${eyeMarkup(name, '#3B82F6')}</svg>`;
+  return `<svg class="eye-thumb" viewBox="17 13.5 66 54.5" width="34" height="28" aria-hidden="true" focusable="false"><rect x="0" y="0" width="100" height="100" rx="50" fill="#3B82F6"/>${eyeMarkup(name, '#3B82F6')}</svg>`;
 }
 /* ---------- حركة العيون: رمشة + الحدقة بتلف + بصة على الجنب ----------
    مفيش مكتبة ولا صور متحركة: transform على الـSVG بس.
