@@ -371,3 +371,7 @@ button{touch-action:manipulation}
 .nb-chip b{color:var(--text);font-weight:700}
 .nb-card button{margin-top:8px;padding:6px 12px;font-size:13px}
 .nb-text{max-height:56vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;font-family:"Cairo",system-ui,sans-serif;font-size:13.5px;line-height:1.8;white-space:pre-wrap;margin:10px 0 0;text-align:start}
+
+/* ---------- الذاكرة السحابية ---------- */
+.mem-switch{display:flex;align-items:center;gap:8px;margin:14px 0 0;font-size:13.5px;color:var(--text)}
+.mem-switch input{width:auto!important;margin:0}

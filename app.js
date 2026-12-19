@@ -49,7 +49,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '65';
+const APP_V = '66';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -63,7 +63,17 @@ try {
   window.addEventListener('error', ev => { try { toast('حصل خطأ: ' + ((ev && ev.message) || 'حاول تاني')); } catch (e) {} });
   window.addEventListener('unhandledrejection', ev => { try { const r = ev && ev.reason; toast('حصل خطأ: ' + ((r && r.message) || 'حاول تاني')); } catch (e) {} });
 } catch (e) {}
-function save() { try { localStorage.setItem(ST, JSON.stringify(S)); } catch (e) { toast('تعذر الحفظ: المساحة ممتلئة'); } }
+function save() {
+  try {
+    /* updatedAt بيتغيّر بس لما المحتوى نفسه يتغيّر — مش مع كل حفظ، عشان مزامنة
+       درايف ماتفتكرش إن النسخة المحلية أحدث وهي ماهياش (مثلاً عند فتح التطبيق). */
+    let json = JSON.stringify(S);
+    if (save.__last === undefined) { save.__last = json; }
+    else if (json !== save.__last) { S.updatedAt = Date.now(); json = JSON.stringify(S); save.__last = json; }
+    localStorage.setItem(ST, json);
+  } catch (e) { toast('تعذر الحفظ: المساحة ممتلئة'); }
+  try { if (typeof memTouched === 'function') memTouched(); } catch (e) {}
+}
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const proj = () => S.projects.find(p => p.id === S.cur) || S.projects[0];
@@ -851,7 +861,8 @@ function vSettings() {
     <p class="muted">كل حاجة متخزنة على جهازك. خد نسخة احتياطية بشكل دوري، لأن مسح بيانات المتصفح بيمسحها.</p>
     <div class="row"><button data-act="export">تنزيل نسخة احتياطية</button><button data-act="import">استعادة نسخة</button><button class="danger" data-act="wipe">مسح كل البيانات</button></div>
     <input id="impFile" type="file" accept="application/json" style="display:none">
-  </div>`;
+  </div>
+  ${memoryCard()}`;
 }
 
 /* ---------- نماذج ---------- */

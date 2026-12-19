@@ -1,0 +1,382 @@
+'use strict';
+/* ---------- ذاكرة MONO السحابية على جوجل درايف (appDataFolder) ----------
+   الفكرة: حالة التطبيق (الوكلاء، المشاريع، المهام، السجل، الإعدادات) تتخزن في ملف واحد
+   mono-memory.json جوه مساحة appDataFolder المخفية الخاصة بالتطبيق في درايف مروان،
+   فتفضل موجودة على التليفون واللابتوب ومتضيعش لو اتمسحت بيانات المتصفح.
+   - القراءة أول ما التطبيق يفتح، والكتابة بعد أي تغيير بـdebounce ٤ ثواني.
+   - لو الجهازين اختلفوا: الأحدث (updatedAt) بيكسب.
+   - المفاتيح والأسرار في ملف تاني mono-keys.json، وسويتش «زامن المفاتيح» مقفول افتراضيًا.
+   - لو مفيش نت أو الدخول مش متاح: التطبيق شغال عادي من localStorage، وبنكتب
+     «آخر مزامنة فشلت» — ومابنمسحش أي حاجة محلية أبدًا.
+   - السكوب المطلوب: drive.appdata (مساحة التطبيق المخفية بس، مش باقي درايف). */
+
+const MEM_STORE = 'mono_mem_v1';
+const MEM_DEV_STORE = 'mono_device_v1';
+const MEM_KEYS_FLAG = 'mono_mem_keys';
+const MEM_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+const MEM_FILE = 'mono-memory.json';
+const MEM_KEYS_FILE = 'mono-keys.json';
+const MEM_DEBOUNCE = 4000;
+const MEM_KEYS = ['mono_secret_api_key', 'mono_eleven_v1', 'mono_trello_v1', 'mono_pixabay_v1', 'mono_github_v1', 'mono_notion_v1'];
+
+const MEM_ERR = {
+  off: 'المزامنة مقفولة — البيانات على الجهاز بس.',
+  needAuth: 'محتاج تدوس «تشغيل المزامنة» وتوافق على صلاحية درايف مرة واحدة.',
+  offline: 'مفيش نت — البيانات محفوظة على الجهاز، وهنحاول تاني.',
+  scope: 'صلاحية درايف للتطبيق مش كفاية. اقطع الربط واربط تاني ووافق على كل الصلاحيات.',
+  denied: 'جوجل ماأكملش الموافقة. لو ظهرت شاشة «التطبيق مش موثّق» اضغط Advanced ثم «الانتقال إلى MONO».'
+};
+
+let memTok = null;
+let memClient = null;
+let memWaiting = null;
+let memBusy = false;
+let memTimer = null;
+let memApplying = false;
+
+/* ---------- الحالة والتخزين ---------- */
+function memLoad() {
+  try {
+    const s = JSON.parse(localStorage.getItem(MEM_STORE) || 'null');
+    return s && typeof s === 'object' ? s : { on: false, files: {}, last: null };
+  } catch (e) { return { on: false, files: {}, last: null }; }
+}
+function memSaveState(patch) {
+  const s = Object.assign(memLoad(), patch || {});
+  try { localStorage.setItem(MEM_STORE, JSON.stringify(s)); } catch (e) {}
+  return s;
+}
+function memOn() { return !!memLoad().on; }
+function memKeysOn() { try { return localStorage.getItem(MEM_KEYS_FLAG) === '1'; } catch (e) { return false; } }
+function memSetKeysFlag(v) { try { v ? localStorage.setItem(MEM_KEYS_FLAG, '1') : localStorage.removeItem(MEM_KEYS_FLAG); } catch (e) {} }
+
+/* اسم الجهاز اللي بيظهر في سطر آخر مزامنة */
+function memDevice() {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(MEM_DEV_STORE) || 'null'); } catch (e) {}
+  if (d && d.id && d.label) return d;
+  const ua = String((typeof navigator !== 'undefined' && navigator.userAgent) || '');
+  let os = 'جهاز';
+  if (/Android/i.test(ua)) os = 'أندرويد';
+  else if (/iPhone|iPad|iPod/i.test(ua)) os = 'آيفون';
+  else if (/Windows/i.test(ua)) os = 'ويندوز';
+  else if (/Mac OS X/i.test(ua)) os = 'ماك';
+  else if (/Linux/i.test(ua)) os = 'لينكس';
+  let br = 'متصفح';
+  if (/Edg\//i.test(ua)) br = 'Edge';
+  else if (/OPR\//i.test(ua)) br = 'Opera';
+  else if (/Chrome\//i.test(ua)) br = 'Chrome';
+  else if (/Safari\//i.test(ua)) br = 'Safari';
+  else if (/Firefox\//i.test(ua)) br = 'Firefox';
+  d = { id: 'd' + Math.random().toString(36).slice(2, 10), label: os + ' · ' + br };
+  try { localStorage.setItem(MEM_DEV_STORE, JSON.stringify(d)); } catch (e) {}
+  return d;
+}
+
+function memStamp(ts) {
+  if (!ts) return '';
+  try {
+    const s = new Date(ts).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' });
+    return s;
+  } catch (e) { return new Date(ts).toISOString().slice(0, 16); }
+}
+
+/* ---------- توكن درايف (سكوب appdata لوحده) ---------- */
+function memLoadGis() {
+  if (typeof gLoadGis === 'function') return gLoadGis();
+  return new Promise((resolve, reject) => {
+    if (window.google && google.accounts && google.accounts.oauth2) return resolve();
+    const sc = document.createElement('script');
+    sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true;
+    sc.onload = () => (window.google && google.accounts) ? resolve() : reject(new Error(MEM_ERR.offline));
+    sc.onerror = () => reject(new Error(MEM_ERR.offline));
+    document.head.appendChild(sc);
+  });
+}
+
+function memClientInit() {
+  if (memClient) return memClient;
+  memClient = google.accounts.oauth2.initTokenClient({
+    client_id: G_CLIENT,
+    scope: MEM_SCOPE,
+    callback: r => { const w = memWaiting; if (w) w(r); },
+    error_callback: err => { const w = memWaiting; if (w) w({ error: (err && (err.type || err.message)) || 'popup' }); }
+  });
+  return memClient;
+}
+
+async function memToken(interactive) {
+  if (memTok && memTok.exp - 120000 > Date.now()) return memTok.access_token;
+  await memLoadGis();
+  const c = memClientInit();
+  const r = await new Promise(resolve => {
+    const done = v => { clearTimeout(to); memWaiting = null; resolve(v); };
+    const to = setTimeout(() => { if (memWaiting) { memWaiting = null; resolve({ error: 'timeout' }); } }, interactive ? 180000 : 15000);
+    memWaiting = done;
+    try { c.requestAccessToken({ prompt: interactive ? 'consent' : '' }); }
+    catch (e) { clearTimeout(to); memWaiting = null; resolve({ error: 'popup' }); }
+  });
+  if (!r || r.error || !r.access_token) {
+    memTok = null;
+    if (!interactive) return null;
+    const t = String((r && r.error) || '');
+    if (/popup|interaction|blocked|idpiframe|timeout/i.test(t)) throw new Error(MEM_ERR.denied);
+    throw new Error(MEM_ERR.denied + ' (' + t + ')');
+  }
+  memTok = { access_token: r.access_token, exp: Date.now() + ((r.expires_in || 3600) * 1000), scope: r.scope || MEM_SCOPE };
+  return memTok.access_token;
+}
+
+/* ---------- نداءات درايف ---------- */
+async function memFetch(path, opts) {
+  const tok = await memToken(false);
+  if (!tok) throw new Error(MEM_ERR.needAuth);
+  const o = Object.assign({}, opts || {});
+  o.headers = Object.assign({ Authorization: 'Bearer ' + tok }, o.headers || {});
+  let res;
+  try { res = await fetch('https://www.googleapis.com' + path, o); }
+  catch (e) { throw new Error(MEM_ERR.offline); }
+  if (res.status === 401) { memTok = null; throw new Error(MEM_ERR.needAuth); }
+  if (res.status === 403) {
+    let m = '';
+    try { const j = await res.json(); m = String((j && j.error && (j.error.message || j.error)) || ''); } catch (e) {}
+    if (/scope|permission|insufficient/i.test(m)) throw new Error(MEM_ERR.scope);
+    throw new Error('جوجل رفض الطلب (403). ' + m.slice(0, 120));
+  }
+  if (res.status === 404) { const e = new Error('الملف مش موجود في درايف (404).'); e.notFound = true; throw e; }
+  if (res.status === 429) throw new Error('طلبات كتير على درايف في وقت قصير — استنى دقيقة وجرب تاني.');
+  if (!res.ok) throw new Error('درايف رجّع خطأ (' + res.status + '). جرب تاني.');
+  return res;
+}
+
+async function memFind(name) {
+  const q = encodeURIComponent("name='" + name + "' and trashed=false");
+  const r = await memFetch('/drive/v3/files?spaces=appDataFolder&fields=files(id,name,modifiedTime)&q=' + q);
+  const d = await r.json().catch(() => null);
+  const f = d && d.files && d.files[0];
+  return f ? { id: f.id, name: f.name, modified: f.modifiedTime } : null;
+}
+
+async function memRead(id) {
+  const r = await memFetch('/drive/v3/files/' + encodeURIComponent(id) + '?alt=media');
+  const t = await r.text();
+  try { return JSON.parse(t); } catch (e) { return null; }
+}
+
+function memMultipart(meta, content) {
+  const b = 'mono' + Math.random().toString(36).slice(2);
+  const body = '--' + b + '\r\n' +
+    'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+    JSON.stringify(meta) + '\r\n' +
+    '--' + b + '\r\n' +
+    'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+    content + '\r\n' +
+    '--' + b + '--';
+  return { body: body, contentType: 'multipart/related; boundary=' + b };
+}
+
+async function memWrite(name, obj, existingId) {
+  const content = JSON.stringify(obj);
+  if (existingId) {
+    try {
+      const r = await memFetch('/upload/drive/v3/files/' + encodeURIComponent(existingId) + '?uploadType=media', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+        body: content
+      });
+      const d = await r.json().catch(() => null);
+      return (d && d.id) || existingId;
+    } catch (e) {
+      if (!e.notFound) throw e;
+      /* الملف اتشال من برّه — بنعمله من جديد */
+    }
+  }
+  const mp = memMultipart({ name: name, parents: ['appDataFolder'] }, content);
+  const r = await memFetch('/upload/drive/v3/files?uploadType=multipart&fields=id,name', {
+    method: 'POST',
+    headers: { 'Content-Type': mp.contentType },
+    body: mp.body
+  });
+  const d = await r.json().catch(() => null);
+  if (!d || !d.id) throw new Error('درايف مارجّعش رقم الملف بعد الإنشاء.');
+  return d.id;
+}
+
+/* ---------- بناء الحِزم ---------- */
+function memMemoryPayload() {
+  const dev = memDevice();
+  return {
+    v: 1,
+    app: 'MONO',
+    updatedAt: Number(S.updatedAt || Date.now()),
+    device: dev,
+    state: S
+  };
+}
+
+function memKeysPayload() {
+  const keys = {};
+  MEM_KEYS.forEach(k => {
+    try { const v = localStorage.getItem(k); if (v != null) keys[k] = v; } catch (e) {}
+  });
+  return { v: 1, app: 'MONO', updatedAt: Date.now(), device: memDevice(), keys: keys };
+}
+
+function memRecord(ok, extra) {
+  const st = memLoad();
+  st.last = Object.assign({ at: Date.now(), ok: !!ok, from: memDevice().label }, extra || {});
+  memSaveState({ last: st.last });
+  memRenderStatus();
+}
+
+/* ---------- المزامنة ---------- */
+async function memSync(opts) {
+  const o = opts || {};
+  if (!memOn() && !o.forceOn) return;
+  if (memBusy) return;
+  memBusy = true;
+  try {
+    const st = memLoad();
+    const files = st.files || {};
+    /* 1) الحالة (الوكلاء والمهام والإعدادات) */
+    let remote = null, remoteId = files.memory || null;
+    if (!remoteId) {
+      const f = await memFind(MEM_FILE);
+      if (f) { remoteId = f.id; }
+    }
+    if (remoteId) {
+      try { remote = await memRead(remoteId); }
+      catch (e) { if (!e.notFound) throw e; remoteId = null; remote = null; }
+    }
+    const localAt = Number(S.updatedAt || 0);
+    const remoteAt = Number((remote && remote.updatedAt) || 0);
+    let merged = false;
+    if (remote && remote.state && remoteAt > localAt + 1000) {
+      /* الأحدث هو الريموت: بنطبّقه محليًا من غير ما نعتبره تغيير محلي */
+      memApplying = true;
+      try {
+        S = migrate(Object.assign(fresh(), remote.state));
+        S.updatedAt = remoteAt;
+        save();
+      } finally { memApplying = false; }
+      merged = true;
+      try { render(); } catch (e) {}
+    }
+    const needPush = !merged && (!remote || localAt > remoteAt);
+    let memId = remoteId;
+    if (needPush || !remoteId) {
+      memId = await memWrite(MEM_FILE, memMemoryPayload(), remoteId);
+    }
+    /* 2) المفاتيح (اختياري — سويتش مقفول افتراضيًا) */
+    let keysId = files.keys || null;
+    if (memKeysOn()) {
+      if (!keysId) { const f2 = await memFind(MEM_KEYS_FILE); if (f2) keysId = f2.id; }
+      if (keysId) {
+        /* بنقرا مفاتيح الريموت بس لنملأ اللي ناقص محليًا — مابنكتبش فوق مفتاح موجود */
+        let kd = null;
+        try { kd = await memRead(keysId); } catch (e) { kd = null; }
+        if (kd && kd.keys) {
+          Object.keys(kd.keys).forEach(k => {
+            if (MEM_KEYS.indexOf(k) === -1) return;
+            try { if (localStorage.getItem(k) == null) localStorage.setItem(k, kd.keys[k]); } catch (e) {}
+          });
+        }
+      }
+      keysId = await memWrite(MEM_KEYS_FILE, memKeysPayload(), keysId);
+    }
+    memSaveState({ files: { memory: memId || null, keys: keysId || null } });
+    memRecord(true, { from: merged && remote && remote.device ? String(remote.device.label || '') : memDevice().label, merged: merged });
+  } catch (e) {
+    memRecord(false, { err: String((e && e.message) || e) });
+  } finally {
+    memBusy = false;
+  }
+}
+
+/* بيتنادى من save() بعد أي تغيير — كتابة مؤجلة ٤ ثواني */
+function memTouched() {
+  if (!memOn() || memApplying) return;
+  clearTimeout(memTimer);
+  memTimer = setTimeout(() => { memSync({}); }, MEM_DEBOUNCE);
+}
+
+/* ---------- التشغيل / الإيقاف ---------- */
+async function memEnable() {
+  try {
+    await memToken(true);
+  } catch (e) {
+    memRecord(false, { err: String((e && e.message) || e) });
+    return;
+  }
+  memSaveState({ on: true });
+  memRecord(true, { from: memDevice().label });
+  memRenderStatus();
+  if (typeof render === 'function' && S.tab === 'settings') render();
+  await memSync({});
+}
+
+function memDisable() {
+  memSaveState({ on: false });
+  clearTimeout(memTimer);
+  memTok = null;
+  if (typeof render === 'function' && S.tab === 'settings') render();
+  toast('وقفت المزامنة — البيانات محفوظة على الجهاز');
+}
+
+/* ---------- الكارت ---------- */
+function memStatusLine() {
+  const st = memLoad();
+  if (!st.on) return 'المزامنة مقفولة — البيانات على الجهاز بس.';
+  const l = st.last;
+  if (!l) return 'المزامنة شغالة — لسه ماحصلش تزامن.';
+  if (l.ok) return 'آخر مزامنة: ' + memStamp(l.at) + (l.from ? ' — من ' + l.from : '');
+  return 'آخر مزامنة فشلت: ' + memStamp(l.at) + ' — ' + String(l.err || '') + ' (البيانات محفوظة على الجهاز)';
+}
+
+function memRenderStatus() {
+  const el = document.getElementById('memStatus');
+  if (!el) return;
+  const st = memLoad();
+  const kind = st.on ? (st.last && st.last.ok === false ? 'error' : 'ok') : 'info';
+  el.className = 't-status t-status-' + kind;
+  el.innerHTML = '<p>' + esc(memStatusLine()) + '</p>';
+}
+
+function memoryCard() {
+  const st = memLoad();
+  const on = !!st.on;
+  return `<div class="card g-card">
+    <div class="row between"><h3>الذاكرة السحابية</h3><span class="g-dot${on ? ' on' : ''}"></span></div>
+    <p class="muted">بيانات MONO (الوكلاء، المشاريع، المهام، السجل، الإعدادات) تتخزن في ملف واحد جوه مساحة التطبيق المخفية في درايف (<b dir="ltr">appDataFolder</b>) — مش في مجلد ظاهر ومش بتزحم درايفك. تفضل موجودة على التليفون واللابتوب، ومتضيعش لو اتمسحت بيانات المتصفح. النسخة المحلية بتفضل زي ما هي دايمًا.</p>
+    <div class="row" style="margin-top:10px">
+      ${on ? `<button data-mact="memNow">مزامنة الآن</button><button class="danger" data-mact="memOff">إيقاف المزامنة</button>`
+           : `<button class="primary" data-mact="memOn">تشغيل المزامنة</button>`}
+    </div>
+    <div id="memStatus" class="t-status t-status-${on ? (st.last && st.last.ok === false ? 'error' : 'ok') : 'info'}"><p>${esc(memStatusLine())}</p></div>
+    <label class="mem-switch"><input type="checkbox" data-mact="memKeys" ${memKeysOn() ? 'checked' : ''} style="width:auto"> زامن المفاتيح (Gemini، ElevenLabs، Trello، Pixabay، GitHub، Notion)</label>
+    <p class="muted" style="margin:6px 0 0">مقفول افتراضيًا. لو شغّلته بيتخزنوا في ملف تاني <b dir="ltr">mono-keys.json</b> في نفس المساحة المخفية، والمزامنة بتملأ المفاتيح الناقصة على أي جهاز ومابتكتبش فوق مفتاح موجود عندك.</p>
+    <p class="muted" style="margin:8px 0 0">الصلاحية المطلوبة <b dir="ltr">drive.appdata</b> — مساحة التطبيق لوحده، مش باقي درايف. لو النت قطع أو الجلسة انتهت، التطبيق بيكمل من الجهاز وبيعلم «آخر مزامنة فشلت».</p>
+  </div>`;
+}
+
+/* ---------- الأحداث ---------- */
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-mact]');
+  if (!el) return;
+  const act = el.dataset.mact;
+  if (act === 'memOn') memEnable();
+  else if (act === 'memOff') memDisable();
+  else if (act === 'memNow') memSync({});
+});
+document.addEventListener('change', e => {
+  const el = e.target.closest('[data-mact="memKeys"]');
+  if (!el) return;
+  memSetKeysFlag(!!el.checked);
+  if (typeof render === 'function' && S.tab === 'settings') render();
+  if (memOn() && el.checked) memSync({});
+});
+
+/* أول ما التطبيق يفتح: بنقرا الريموت ونقارن — لو مقفولة مابنعملش حاجة */
+window.addEventListener('load', () => {
+  setTimeout(() => { if (memOn()) memSync({}); }, 1200);
+});
