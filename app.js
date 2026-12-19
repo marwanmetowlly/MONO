@@ -620,6 +620,7 @@ async function exportWord(id) {
   if (!(t.output || '').trim()) return toast('مفيش رد يتصدّر');
   const a = agent(t.agentId, t.pid);
   const name = exportName(t, 'docx');
+  if (!window.docx) toast('بجهّز ملف Word…');
   try {
     saveBlob(name, await buildDocxBlob(t, a));
     logEvt('تصدير Word', t.title, true, a ? a.name : '');
