@@ -151,18 +151,18 @@ const SHAPE_SVG = {
    العين مركزها ٣٣.١٦ و٦٢.٤٤ ونصف قطرها ١٢.٤٤×١٤.٤، والحدقة ١٢.٤٤×١٦.٥،
    والحاجب شريط ٧.٦ منحني بأطراف مدوّرة. اللي بيتغيّر من تعبير لتعبير هو ارتفاع الحاجب
    وزاويته والمسافة بينه وبين العين وشكل الفم — عشان كل واحد يقول شخصية، زي Cue بالظبط. */
-const EYE_WHITES = '<ellipse cx="33.16" cy="45.85" rx="12.2" ry="14.05"/><ellipse cx="62.44" cy="45.85" rx="12.2" ry="14.05"/>';
-const EYE_PUPILS = '<rect x="27.06" y="37.8" width="12.2" height="16.1" rx="6.1"/><rect x="56.34" y="37.8" width="12.2" height="16.1" rx="6.1"/>';
+const EYE_WHITES = '<ellipse cx="33.16" cy="47.7" rx="12.6" ry="14.4"/><ellipse cx="62.44" cy="47.7" rx="12.6" ry="14.4"/>';
+const EYE_PUPILS = '<rect x="27.06" y="39.6" width="12.6" height="17.2" rx="6.3"/><rect x="56.34" y="39.6" width="12.6" height="17.2" rx="6.3"/>';
 /* الودود عينه مرفوعة ~٣.٤ وحدة زي Cue */
 const EYE_WHITES_HI = '<ellipse cx="33.16" cy="42.45" rx="12.44" ry="14.4"/><ellipse cx="62.44" cy="42.45" rx="12.44" ry="14.4"/>';
 const EYE_PUPILS_HI = '<rect x="26.94" y="34.2" width="12.44" height="16.51" rx="6.22"/><rect x="56.22" y="34.2" width="12.44" height="16.51" rx="6.22"/>';
 /* الغمزة والمرح: عين شمال بس، والتانية شرطة/سهم */
-const EYE_L_WHITE = '<ellipse cx="33.16" cy="45.85" rx="12.2" ry="14.05"/>';
-const EYE_L_PUPIL = '<rect x="27.06" y="37.8" width="12.2" height="16.1" rx="6.1"/>';
+const EYE_L_WHITE = '<ellipse cx="33.16" cy="47.7" rx="12.6" ry="14.4"/>';
+const EYE_L_PUPIL = '<rect x="27.06" y="39.6" width="12.6" height="17.2" rx="6.3"/>';
 const BROW_W = 6.8;
 const brows = (d, w, cls) => `<g class="${cls === undefined ? 'eye-brow' : cls}"><path d="${d}" fill="none" stroke="#0B1020" stroke-width="${w || BROW_W}" stroke-linecap="round" stroke-linejoin="round"/></g>`;
 /* العين اليمين المخفية في الغمزة — بتفتح مكان الشرطة كل شوية */
-const WINK_ALT = '<g class="eye-alt"><g fill="#fff"><ellipse cx="62.44" cy="45.85" rx="12.2" ry="14.05"/></g><g fill="#0B1020"><rect x="56.34" y="37.8" width="12.2" height="16.1" rx="6.1"/></g></g>';
+const WINK_ALT = '<g class="eye-alt"><g fill="#fff"><ellipse cx="62.44" cy="47.7" rx="12.6" ry="14.4"/></g><g fill="#0B1020"><rect x="56.34" y="39.6" width="12.6" height="17.2" rx="6.3"/></g></g>';
 /* كل علامات الوش بيضا زي Cue بالظبط (الحواجب والفم والسهم) — الحدقة بس هي الغامقة. */
 const EYE_SVG = {
   /* ١) سادة: عينين وفم مفتوح، من غير حواجب (زي Cue) */
@@ -227,7 +227,7 @@ const EYE_SVG = {
   glasses: {
     white: EYE_WHITES, pupils: EYE_PUPILS,
     accent: () => brows('M27 25.2Q35 25.6 43.8 25.4') + brows('M52.2 34.6Q62 34.4 72.4 34.2') +
-      '<g fill="none" stroke="#0B1020" stroke-width="3"><ellipse cx="33.16" cy="45.85" rx="14.3" ry="16.1"/><ellipse cx="62.44" cy="45.85" rx="14.3" ry="16.1"/><path d="M19.2 40.5 13.8 37.2M76.4 40.5 81.8 37.2" stroke-linecap="round"/></g>'
+      '<g fill="none" stroke="#0B1020" stroke-width="3"><ellipse cx="33.16" cy="47.7" rx="14.3" ry="16.1"/><ellipse cx="62.44" cy="47.7" rx="14.3" ry="16.1"/><path d="M19.2 40.5 13.8 37.2M76.4 40.5 81.8 37.2" stroke-linecap="round"/></g>'
   }
 };
 /* مركز العين في كل تعبير — الرمشة بتقفل حواليه */
@@ -372,7 +372,7 @@ function svgAvatar(a, size) {
   const eyeStyle = eyesOf(a) || 'relaxed';
   const col = colorOf(a);
   const clip = 'avclip' + (++AV_SEQ);
-  return `<span class="av av-svg" data-eyes="${eyeStyle}" style="width:${n}px;height:${n}px;--eo:${(EYE_CY[eyeStyle] || 45.75)}px;background:transparent;box-shadow:none" title="${esc((a && a.name) || '')}">` +
+  return `<span class="av av-svg" data-eyes="${eyeStyle}" style="width:${n}px;height:${n}px;--eo:${(EYE_CY[eyeStyle] || 47.6)}px;background:transparent;box-shadow:none" title="${esc((a && a.name) || '')}">` +
     `<svg viewBox="0 0 100 100" width="${n}" height="${n}" aria-hidden="true" focusable="false">` +
     `<clipPath id="${clip}">${sh}</clipPath>` +
     `<g fill="${esc(col)}">${sh}</g>` +
