@@ -107,8 +107,13 @@ async function gApi(path, opts) {
   throw new Error('جوجل رجّع خطأ (' + res.status + ')' + (msg ? ': ' + msg : '') + '. جرب تاني.');
 }
 
+async function gJson(path, opts) {
+  const r = await gApi(path, opts);
+  try { return await r.json(); } catch (e) { return null; }
+}
+
 async function gWho() {
-  const r = await gApi('/drive/v3/about?fields=user(displayName,emailAddress)');
+  const r = await gJson('/drive/v3/about?fields=user(displayName,emailAddress)');
   const u = (r && r.user) || {};
   return { email: u.emailAddress || '', name: u.displayName || '' };
 }
