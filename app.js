@@ -21,7 +21,7 @@ function fresh() {
   const p = { id: uid(), name: 'مشروع تجريبي', brief: '' };
   return {
     agents: [], projects: [p], tasks: [], log: [], cur: p.id, tab: 'home',
-    settings: { provider: 'gemini', model: 'gemini-flash-latest', baseUrl: 'https://api.groq.com/openai/v1', theme: 'auto' }
+    settings: { provider: 'gemini', model: 'gemini-3.5-flash-lite', baseUrl: 'https://api.groq.com/openai/v1', theme: 'auto' }
   };
 }
 function migrate(s) {
