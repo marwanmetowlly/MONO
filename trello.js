@@ -9,7 +9,9 @@ const T_STATUS_STORE = 'mono_trello_status_v1';
 const T_API = 'https://api.trello.com/1';
 /* مفتاح تطبيق MONO المسجل في Power-Up Admin — مفتاح عام (Trello بيسمح إنه يبقى في الكود)،
    والسر مش موجود هنا خالص. الأصل المسجل في التطبيق هو https://marwanmetowlly.github.io */
-const T_APP_KEY = 'a6d8164249960a50904cd9a974854cb2';
+const T_APP_KEY = 'd3271ef3397faee7f007c734adb2572e';
+/* مفاتيح تطبيق MONO القديمة: أي ربط محفوظ بيها بقى لاغي، فبيتمسح لوحده عند الفتح */
+const T_RETIRED_KEYS = ['a6d8164249960a50904cd9a974854cb2'];
 const T_AUTH = 'https://trello.com/1/authorize';
 const T_RETURN = 'https://marwanmetowlly.github.io/MONO/';
 const T_ERR = {
@@ -34,6 +36,7 @@ function tLoad() {
     if (!s) return null;
     const key = tCleanSecret(s.key), token = tCleanSecret(s.token);
     if (!key || !token) return null;
+    if (T_RETIRED_KEYS.indexOf(key) !== -1) { try { localStorage.removeItem(T_STORE); } catch (e) {} return null; }
     if (key !== s.key || token !== s.token) {
       const clean = Object.assign({}, s, { key, token });
       try { localStorage.setItem(T_STORE, JSON.stringify(clean)); } catch (e) {}
