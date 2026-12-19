@@ -220,7 +220,7 @@ function browserSpeak(text, my, id, why) {
 
 async function speak(id) {
   const t = task(id); if (!t) return;
-  const text = (t.output || '').trim();
+  const text = deckPlain((t.output || '').trim());
   if (!text) return toast('مفيش رد يتقرأ');
   if (ttsId === id) { speakStop(); return; }   // دوسة تانية على نفس الرد = وقف
   speakStop();
@@ -430,7 +430,7 @@ function taskSheet(id) {
     <div class="muted">${a ? esc(a.name) : 'وكيل محذوف'}${t.target ? ' • الحساب: ' + esc(t.target) : ''}${t.when ? ' • الموعد: ' + esc(t.when) : ''}${t.att ? ' • 📎 ' + esc(t.att.name) : ''}</div>
     ${t.details ? `<p>${esc(t.details).replace(/\n/g, '<br>')}</p>` : ''}
     ${t.error ? `<div class="err">${esc(t.error)}</div>` : ''}
-    ${t.output ? `<div class="row between" style="margin-top:10px"><span class="muted">رد الوكيل</span><div class="row" style="gap:6px"><button data-act="speak" data-id="${t.id}" style="font-size:13px;padding:4px 10px">🔊 اسمع</button><span class="exp" role="group" aria-label="تصدير الرد"><button data-act="exportPdf" data-id="${t.id}" title="تصدير PDF">PDF</button><button data-act="exportWord" data-id="${t.id}" title="تصدير Word">Word</button><button data-act="exportCsv" data-id="${t.id}" class="${hasTable ? '' : 'off'}" aria-disabled="${hasTable ? 'false' : 'true'}" title="${hasTable ? 'تصدير الجدول كـCSV' : 'CSV محتاج جدول في الرد'}">CSV</button><button data-act="exportPptx" data-id="${t.id}" class="${hasHeads ? '' : 'off'}" aria-disabled="${hasHeads ? 'false' : 'true'}" title="${hasHeads ? 'تصدير PowerPoint' : 'PowerPoint محتاج عناوين في الرد'}">PowerPoint</button><button data-gact="gExport" data-id="${t.id}" title="تصدير لدرايف (Google Doc أو Sheet)">Drive</button></span></div></div><div class="output">${esc(t.output)}</div>` : ''}
+    ${t.output ? `<div class="row between" style="margin-top:10px"><span class="muted">رد الوكيل</span><div class="row" style="gap:6px"><button data-act="speak" data-id="${t.id}" style="font-size:13px;padding:4px 10px">🔊 اسمع</button><span class="exp" role="group" aria-label="تصدير الرد"><button data-act="exportPdf" data-id="${t.id}" title="تصدير PDF">PDF</button><button data-act="exportWord" data-id="${t.id}" title="تصدير Word">Word</button><button data-act="exportCsv" data-id="${t.id}" class="${hasTable ? '' : 'off'}" aria-disabled="${hasTable ? 'false' : 'true'}" title="${hasTable ? 'تصدير الجدول كـCSV' : 'CSV محتاج جدول في الرد'}">CSV</button><button data-act="exportPptx" data-id="${t.id}" class="${hasHeads ? '' : 'off'}" aria-disabled="${hasHeads ? 'false' : 'true'}" title="${hasHeads ? 'تصدير PowerPoint' : 'PowerPoint محتاج عناوين في الرد'}">PowerPoint</button><button data-gact="gExport" data-id="${t.id}" title="تصدير لدرايف (Google Doc أو Sheet)">Drive</button></span></div></div><div class="output md">${replyToHTML(t.output)}</div>` : ''}
     ${t.status === 'approval' ? `<div class="card" style="margin-top:12px"><h3>طلب موافقة</h3>
       <div class="muted">الوكيل: ${a ? esc(a.name) : '—'}<br>الفعل: اعتماد المخرج كحزمة نشر<br>الحساب المقصود: ${esc(t.target || 'غير محدد')}<br>الأثر: MONO مش بينشر حاجة بنفسه. الاعتماد بيجهّز حزمة تنزّلها وتنشرها يدوي.</div>
       <div class="row" style="margin-top:10px"><button class="ok" data-act="approve" data-id="${t.id}">موافقة</button><button class="danger" data-act="reject" data-id="${t.id}">رفض</button></div></div>` : ''}
@@ -492,37 +492,70 @@ function exportMeta(t, a) {
   return [a && a.name ? 'الوكيل: ' + a.name : '', p ? 'المشروع: ' + p.name : '', fmt(Date.now())].filter(Boolean).join(' • ');
 }
 
-/* النص العادي (سطور وماركداون بسيط) ← بلوكات: عنوان / فقرة / بند */
+/* ماركداون الرد ← بلوكات: عنوان / فقرة / بند / جدول / خط فاصل.
+   الموديلات بيكتبوا العناوين بطريقتين: # أو سطر كله عريض (**العنوان**)، والاتنين بيتعاملوا كعنوان
+   عشان العرض والتصدير يبقوا متسقين. */
+const MD_BOLD_HEAD = /^(?:\*\*|__)([^*_|]{1,90}?)(?:\*\*|__)[ \t]*[:：]?$/;
+function mdHeadLine(line) {
+  let m;
+  if ((m = line.match(/^(#{1,6})\s+(.+)$/))) return { level: Math.min(m[1].length, 3), text: m[2].trim() };
+  if ((m = line.match(MD_BOLD_HEAD))) {
+    const txt = m[1].trim().replace(/[:：]$/, '').trim();
+    if (txt) return { level: 3, text: txt };
+  }
+  return null;
+}
 function replyBlocks(text) {
   const blocks = [], lines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
   let para = [];
   const flush = () => { if (para.length) { blocks.push({ t: 'p', text: para.join('\n') }); para = []; } };
-  lines.forEach(raw => {
-    const line = raw.replace(/[ \t]+$/, '');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].replace(/[ \t]+$/, '');
     let m;
-    if ((m = line.match(/^(#{1,6})\s+(.+)$/))) { flush(); blocks.push({ t: 'h', level: Math.min(m[1].length, 3), text: m[2].trim() }); return; }
-    if ((m = line.match(/^[ \t]*[-*•][ \t]+(.+)$/))) { flush(); blocks.push({ t: 'li', text: m[1] }); return; }
-    if ((m = line.match(/^[ \t]*(\d{1,2})[.)][ \t]+(.+)$/))) { flush(); blocks.push({ t: 'li', mark: m[1] + '.\u200f', text: m[2] }); return; }
-    if (!line.trim()) { flush(); return; }
+    /* جدول ماركداون: سطر فيه | وخاناته 2 على الأقل، وبعده سطر فاصل */
+    if (line.indexOf('|') !== -1 && i + 1 < lines.length && mdSepLine(lines[i + 1])) {
+      const rows = [mdSplitRow(line)];
+      let j = i + 2;
+      while (j < lines.length && lines[j].indexOf('|') !== -1 && lines[j].trim()) { rows.push(mdSplitRow(lines[j])); j++; }
+      if (rows.length > 1 && rows[0].length > 1) { flush(); blocks.push({ t: 'table', rows }); i = j - 1; continue; }
+    }
+    if (/^[ \t]*([-*_])\1{2,}[ \t]*$/.test(line)) { flush(); blocks.push({ t: 'hr' }); continue; }
+    if ((m = mdHeadLine(line))) { flush(); blocks.push({ t: 'h', level: m.level, text: m.text }); continue; }
+    if ((m = line.match(/^[ \t]*[-*•+][ \t]+(.+)$/))) { flush(); blocks.push({ t: 'li', text: m[1] }); continue; }
+    if ((m = line.match(/^[ \t]*(\d{1,3})[.)][ \t]+(.+)$/))) { flush(); blocks.push({ t: 'li', num: true, mark: m[1] + '.', text: m[2] }); continue; }
+    if (!line.trim()) { flush(); continue; }
     para.push(line);
-  });
+  }
   flush();
   return blocks;
 }
+/* تنسيق جوه السطر: كود، عريض، شطب، مائل، لينك — وأي نجوم زيادة بتتشال عشان ما تظهرش في الرد */
 function inlineFmt(s) {
-  return esc(s).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  let out = esc(s);
+  out = out.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+  out = out.replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '<strong>$1</strong>');
+  out = out.replace(/(^|[\s(])__(?=\S)([\s\S]*?\S)__(?=$|[\s).،؛:!؟])/g, '$1<strong>$2</strong>');
+  out = out.replace(/~~(?=\S)([\s\S]*?\S)~~/g, '<del>$1</del>');
+  out = out.replace(/(^|[\s(«"\u060C])\*(?=\S)([^*\n]+?)\*(?=$|[\s)»"\u060C.:!?،؛])/g, '$1<em>$2</em>');
+  out = out.replace(/\[([^\]\n]{1,120})\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  out = out.replace(/\*\*/g, '').replace(/~~/g, '');
+  return out;
+}
+function mdTableHTML(rows) {
+  if (!rows || !rows.length) return '';
+  const head = rows[0], body = rows.slice(1);
+  return '<div class="md-tablewrap"><table><thead><tr>' + head.map(c => '<th>' + inlineFmt(c) + '</th>').join('') + '</tr></thead><tbody>'
+    + body.map(r => '<tr>' + r.map(c => '<td>' + inlineFmt(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
 }
 function replyToHTML(text) {
   let out = '', list = '';
-  const closeList = () => { if (list) { out += '</ul>'; list = ''; } };
+  const closeList = () => { if (list) { out += '</' + list + '>'; list = ''; } };
+  const openList = kind => { if (list !== kind) { closeList(); out += '<' + kind + '>'; list = kind; } };
   replyBlocks(text).forEach(b => {
-    if (b.t === 'h') { closeList(); out += '<h' + b.level + '>' + inlineFmt(b.text) + '</h' + b.level + '>'; return; }
-    if (b.t === 'li') {
-      if (b.mark) { closeList(); out += '<p class="num">' + inlineFmt(b.mark) + ' ' + inlineFmt(b.text) + '</p>'; return; }
-      if (!list) { out += '<ul>'; list = 'ul'; }
-      out += '<li>' + inlineFmt(b.text) + '</li>';
-      return;
-    }
+    if (b.t === 'h') { closeList(); const lv = Math.min(Math.max(b.level || 3, 1), 3); out += '<h' + lv + '>' + inlineFmt(b.text) + '</h' + lv + '>'; return; }
+    if (b.t === 'hr') { closeList(); out += '<hr>'; return; }
+    if (b.t === 'table') { closeList(); out += mdTableHTML(b.rows); return; }
+    if (b.t === 'li') { openList(b.num ? 'ol' : 'ul'); out += '<li>' + inlineFmt(b.text) + '</li>'; return; }
     closeList();
     out += '<p>' + b.text.split('\n').map(inlineFmt).join('<br>') + '</p>';
   });
@@ -569,10 +602,9 @@ ${replyToHTML(t.output)}
 </body></html>`;
 }
 
-function exportPDF(id) {
-  const t = task(id); if (!t) return;
-  if (!(t.output || '').trim()) return toast('مفيش رد يتصدّر');
-  const a = agent(t.agentId, t.pid);
+/* شكل الطباعة الاحتياطي: لو المكتبات مش راضية تتحمّل (نت واقف) بنفتح صفحة الطباعة زي الأول */
+function exportPDFPrint(t, a) {
+  if (!t) return;
   const w = window.open('', '_blank');
   if (!w) return toast('المتصفح منع فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة وجرب تاني.');
   try { w.document.open(); w.document.write(printDocHTML(t, a)); w.document.close(); }
@@ -581,7 +613,162 @@ function exportPDF(id) {
   if (w.document.fonts && w.document.fonts.ready) {
     w.document.fonts.ready.then(() => setTimeout(go, 150)).catch(() => setTimeout(go, 400));
   } else setTimeout(go, 600);
-  logEvt('تصدير PDF', t.title, true, a ? a.name : '');
+}
+
+/* PDF: ملف بينزل على الموبايل فعلاً.
+   Chrome على أندرويد ما بيفتحش نافذة طباعة (window.print مابيعملش حاجة)، فبنرسم الصفحة هنا
+   (html2canvas) ونجمّعها PDF (jsPDF). المكتبتين بيتحمّلوا وقت الضغط على الزرار بس. */
+const H2C_CDN = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';
+const JSPDF_CDN = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js';
+const PDF_W = 688;    /* عرض صفحة A4 بعد الهوامش: 182mm عند 96dpi */
+const PDF_H = 1016;   /* ارتفاع المحتوى: 269mm */
+const PDF_CSS = '.pdf-doc{width:' + PDF_W + 'px;background:#fff;color:#111827;direction:rtl;text-align:right;font-family:"Cairo","Tajawal",system-ui,Tahoma,Arial,sans-serif;font-size:15px;line-height:1.9;box-sizing:border-box}'
+  + '.pdf-doc *{box-sizing:border-box}'
+  + '.pdf-doc .pdf-head{border-bottom:1px solid #d8dee9;padding-bottom:10px;margin-bottom:14px}'
+  + '.pdf-doc .pdf-head .t{font-size:20px;font-weight:700;line-height:1.6}'
+  + '.pdf-doc .pdf-head .m{color:#64748b;font-size:12px;margin-top:4px}'
+  + '.pdf-doc h1{font-size:21px;margin:16px 0 8px;line-height:1.5}'
+  + '.pdf-doc h2{font-size:19px;margin:16px 0 8px;line-height:1.5}'
+  + '.pdf-doc h3{font-size:17px;margin:14px 0 6px;line-height:1.5}'
+  + '.pdf-doc p{margin:0 0 10px}'
+  + '.pdf-doc .pdf-list{margin:0 0 10px}'
+  + '.pdf-doc .pdf-li{display:flex;align-items:flex-start;margin:0 0 5px}'
+  + '.pdf-doc .pdf-mk{flex:0 0 20px;font-weight:700}'
+  + '.pdf-doc .pdf-tx{flex:1 1 auto;min-width:0}'
+  + '.pdf-doc table{width:100%;border-collapse:collapse;margin:10px 0;font-size:13px}'
+  + '.pdf-doc th,.pdf-doc td{border:1px solid #cbd5e1;padding:6px 8px;text-align:right}'
+  + '.pdf-doc th{background:#f1f5f9}'
+  + '.pdf-doc code{background:#f1f5f9;padding:0 4px;border-radius:4px}'
+  + '.pdf-doc hr{border:0;border-top:1px solid #d8dee9;margin:14px 0}'
+  + '.pdf-doc a{color:#1d4ed8;text-decoration:none}';
+let h2cLoad = null, jspdfLoad = null, pdfBusy = false;
+
+function loadHtml2Canvas() {
+  if (window.html2canvas) return Promise.resolve(window.html2canvas);
+  if (!h2cLoad) h2cLoad = loadScript(H2C_CDN, 20000)
+    .then(() => { if (!window.html2canvas) throw new Error('مكتبة PDF مش موجودة'); return window.html2canvas; })
+    .catch(e => { h2cLoad = null; throw e; });
+  return h2cLoad;
+}
+function loadJsPdf() {
+  const got = () => (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
+  if (got()) return Promise.resolve(got());
+  if (!jspdfLoad) jspdfLoad = loadScript(JSPDF_CDN, 20000)
+    .then(() => { if (!got()) throw new Error('مكتبة PDF مش موجودة'); return got(); })
+    .catch(e => { jspdfLoad = null; throw e; });
+  return jspdfLoad;
+}
+function pdfCss() {
+  if (document.getElementById('pdfDocCss')) return;
+  const st = document.createElement('style'); st.id = 'pdfDocCss'; st.textContent = PDF_CSS;
+  document.head.appendChild(st);
+}
+/* html2canvas مش بيرسم نقط/أرقام القوايم، فبنحوّل كل قايمة لسطور فيها العلامة مكتوبة كنص */
+function flattenPdfLists(root) {
+  Array.prototype.slice.call(root.querySelectorAll('ul,ol')).forEach(list => {
+    const ordered = list.tagName === 'OL';
+    let n = 0;
+    const box = document.createElement('div');
+    box.className = 'pdf-list';
+    Array.prototype.slice.call(list.children).forEach(li => {
+      const row = document.createElement('div');
+      row.className = 'pdf-li';
+      const mk = document.createElement('span');
+      mk.className = 'pdf-mk';
+      mk.textContent = ordered ? (++n) + '.' : '•';
+      const tx = document.createElement('span');
+      tx.className = 'pdf-tx';
+      tx.innerHTML = li.innerHTML;
+      row.appendChild(mk); row.appendChild(tx);
+      box.appendChild(row);
+    });
+    if (list.parentNode) list.parentNode.replaceChild(box, list);
+  });
+}
+/* بنقيس كل بلوك ونقطّع الصفحات على حدود البلوكات، عشان مفيش سطر بيتقطع نصين */
+function pdfPageNodes(t, a) {
+  pdfCss();
+  const holder = document.createElement('div');
+  holder.style.cssText = 'position:fixed;top:0;left:-12000px;width:' + PDF_W + 'px;background:#fff;z-index:-1';
+  const stage = document.createElement('div');
+  stage.className = 'pdf-doc';
+  stage.setAttribute('dir', 'rtl');
+  stage.innerHTML = '<div class="pdf-head"><div class="t">' + esc(t.title || 'رد الوكيل') + '</div><div class="m">'
+    + esc(exportMeta(t, a)) + '</div></div>' + replyToHTML(t.output);
+  flattenPdfLists(stage);
+  holder.appendChild(stage);
+  document.body.appendChild(holder);
+  const blocks = Array.prototype.slice.call(stage.children);
+  const heights = blocks.map(el => {
+    const cs = getComputedStyle(el);
+    return el.getBoundingClientRect().height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+  });
+  const groups = []; let cur = [], used = 0;
+  blocks.forEach((el, i) => {
+    const h = heights[i];
+    if (cur.length && used + h > PDF_H) {
+      /* عنوان آخر الصفحة بيفضل لوحده؟ بننقله هو واللي بعده للصفحة الجديدة */
+      const carry = [];
+      while (cur.length > 1 && /^H[1-6]$/.test(blocks[cur[cur.length - 1]].tagName)) carry.unshift(cur.pop());
+      if (cur.length) groups.push(cur);
+      cur = carry;
+      used = carry.reduce((t, k) => t + heights[k], 0);
+    }
+    cur.push(i); used += h;
+  });
+  if (cur.length) groups.push(cur);
+  holder.remove();
+  return groups.map(idx => {
+    const page = document.createElement('div');
+    page.className = 'pdf-doc';
+    page.setAttribute('dir', 'rtl');
+    page.style.background = '#fff';
+    idx.forEach(i => page.appendChild(blocks[i].cloneNode(true)));
+    return page;
+  });
+}
+async function buildPdfBlob(t, a) {
+  const html2canvas = await loadHtml2Canvas();
+  const JsPDF = await loadJsPdf();
+  if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch (e) {} }
+  const pages = pdfPageNodes(t, a);
+  if (!pages.length) throw new Error('مفيش محتوى');
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'position:fixed;top:0;left:-12000px;width:' + PDF_W + 'px;background:#fff;z-index:-1';
+  document.body.appendChild(wrap);
+  const pdf = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true });
+  try {
+    for (let i = 0; i < pages.length; i++) {
+      wrap.appendChild(pages[i]);
+      const canvas = await html2canvas(pages[i], { scale: 2, backgroundColor: '#ffffff', logging: false, useCORS: true });
+      const img = canvas.toDataURL('image/jpeg', 0.92);
+      const h = Math.min(269, 182 * (canvas.height / canvas.width));
+      if (i) pdf.addPage();
+      pdf.addImage(img, 'JPEG', 14, 14, 182, h);
+      pdf.setFontSize(8); pdf.setTextColor(120);
+      pdf.text('MONO  ' + (i + 1) + ' / ' + pages.length, 196, 289, { align: 'right' });
+      pages[i].remove();
+    }
+  } finally { wrap.remove(); }
+  return pdf.output('blob');
+}
+async function exportPDF(id) {
+  const t = task(id); if (!t) return;
+  if (!(t.output || '').trim()) return toast('مفيش رد يتصدّر');
+  if (pdfBusy) return toast('بجهّز ملف PDF… استنى ثانية');
+  const a = agent(t.agentId, t.pid);
+  pdfBusy = true;
+  toast('بجهّز ملف PDF…');
+  try {
+    saveBlob(exportName(t, 'pdf'), await buildPdfBlob(t, a));
+    toast('ملف PDF اتنزّل ✓');
+    logEvt('تصدير PDF', t.title, true, a ? a.name : '');
+  } catch (e) {
+    const why = (e && e.message) ? e.message : 'خطأ غير معروف';
+    toast('تعذر تجهيز PDF (' + why + ') — فتحت شكل الطباعة');
+    logEvt('تصدير PDF (طباعة)', t.title + ' — ' + why, false, a ? a.name : '');
+    exportPDFPrint(t, a);
+  } finally { pdfBusy = false; }
 }
 
 /* Word: docx حقيقي بـRTL وخط Cairo من مكتبة docx على CDN، ولو فشلت ← HTML .doc */
@@ -608,6 +795,11 @@ async function buildDocxBlob(t, a) {
     }
     if (b.t === 'li') {
       children.push(para((b.mark ? b.mark + ' ' : '• ') + plain(b.text), b.mark ? {} : {}));
+      return;
+    }
+    if (b.t === 'hr') return;
+    if (b.t === 'table') {
+      b.rows.forEach((r, ri) => children.push(para(r.map(c => plain(c)).join('  •  '), {}, ri === 0 ? { bold: true } : {})));
       return;
     }
     const runs = [];
@@ -692,8 +884,9 @@ function deckBlocks(text) {
       if (rows.length > 1 && rows[0].length > 1) out.push({ t: 'table', rows });
       continue;
     }
-    if ((m = line.match(/^(#{1,6})\s+(.+)$/))) { flush(); out.push({ t: 'h', level: Math.min(m[1].length, 3), text: m[2].trim() }); continue; }
-    if ((m = line.match(/^[ \t]*[-*•][ \t]+(.+)$/))) { flush(); out.push({ t: 'li', text: m[1] }); continue; }
+    if (/^[ \t]*([-*_])\1{2,}[ \t]*$/.test(line)) { flush(); continue; }
+    if ((m = mdHeadLine(line))) { flush(); out.push({ t: 'h', level: m.level, text: m.text }); continue; }
+    if ((m = line.match(/^[ \t]*[-*•+][ \t]+(.+)$/))) { flush(); out.push({ t: 'li', text: m[1] }); continue; }
     if ((m = line.match(/^[ \t]*(\d{1,2})[.)][ \t]+(.+)$/))) { flush(); out.push({ t: 'li', num: true, text: m[2] }); continue; }
     if (!line.trim()) { flush(); continue; }
     para.push(line);
@@ -706,9 +899,11 @@ function deckBlocks(text) {
 function deckPlain(s) {
   return String(s == null ? '' : s)
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1')
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, '')
+    .replace(/^[ \t]*[-*•+][ \t]+/gm, '')
     .replace(/`{1,3}/g, '')
-    .replace(/\*\*/g, '')
+    .replace(/\*\*|__|~~/g, '')
     .replace(/<br\s*\/?>/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
