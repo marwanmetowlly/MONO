@@ -1,11 +1,17 @@
 'use strict';
 /* ---------- ربط Trello داخل MONO ----------
-   بيدخل بالـAPI key + Token بتاع حساب Trello (مفيش سيرفر ولا client secret).
+   الربط الأساسي بضغطة واحدة (Trello 1/authorize → توكن في الـfragment)،
+   واللصق اليدوي لسه موجود كطريقة تانية (مفيش سيرفر ولا client secret).
    المفتاح والتوكن بيتخزنوا على الجهاز بس، ومش بيدخلوا في أي تصدير ولا نسخة احتياطية. */
 
 const T_STORE = 'mono_trello_v1';
 const T_STATUS_STORE = 'mono_trello_status_v1';
 const T_API = 'https://api.trello.com/1';
+/* مفتاح تطبيق MONO المسجل في Power-Up Admin — مفتاح عام (Trello بيسمح إنه يبقى في الكود)،
+   والسر مش موجود هنا خالص. الأصل المسجل في التطبيق هو https://marwanmetowlly.github.io */
+const T_APP_KEY = 'a6d8164249960a50904cd9a974854cb2';
+const T_AUTH = 'https://trello.com/1/authorize';
+const T_RETURN = 'https://marwanmetowlly.github.io/MONO/';
 const T_ERR = {
   offline: 'تعذر الاتصال بـTrello. اتأكد من النت أو جرّب بعد شوية.',
   auth: 'تريلو رفض الطلب (401/403). راجع إن الـAPI key والـToken في الخانتين الصح، وإن التوكن لسه ساري والحساب مسموح له.',
@@ -148,6 +154,53 @@ async function tCheckPerm() {
   } catch (e) { return null; }
 }
 
+/* ---------- ربط بضغطة واحدة ----------
+   الزرار بيوديك على صفحة تفويض Trello، وهناك تضغط Allow. تريلو بترجع للـreturn_url
+   والتوكن بيوصل في الـfragment (#token=...)، فالموقع بياخده ويخزنه لوحده — مفيش نسخ ولا لصق. */
+function tAuthorizeUrl() {
+  const u = new URL(T_AUTH);
+  u.searchParams.set('expiration', 'never');
+  u.searchParams.set('scope', 'read,write');
+  u.searchParams.set('response_type', 'token');
+  u.searchParams.set('callback_method', 'fragment');
+  u.searchParams.set('name', 'MONO');
+  u.searchParams.set('key', T_APP_KEY);
+  u.searchParams.set('return_url', T_RETURN);
+  return u.toString();
+}
+function tStartAuth() {
+  tSetStatus('بفتح صفحة تريلو… اضغط Allow وهترجع هنا لوحدك.', 'info');
+  location.href = tAuthorizeUrl();
+}
+async function tHandleAuthReturn() {
+  const h = String(location.hash || '');
+  if (!/(^|[#&])(token|error)=/.test(h)) return false;
+  const p = new URLSearchParams(h.slice(1));
+  const token = tCleanSecret(p.get('token') || '');
+  const err = p.get('error') || '';
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  if (!token) {
+    tSetStatus('الربط اتلغى من صفحة تريلو' + (err ? ' (' + err + ')' : '') + '. جرّب الزرار تاني.', 'error');
+    render();
+    return true;
+  }
+  tSave({ key: T_APP_KEY, token, username: '', name: '', connected: false });
+  try {
+    const me = await tApi('/members/me', { fields: 'fullName,username' }, null, { key: T_APP_KEY, token });
+    tSave({ key: T_APP_KEY, token, username: (me && me.username) || '', name: (me && me.fullName) || '', connected: true });
+    const write = await tCheckPerm();
+    tPendingCredentials = { key: '', token: '' };
+    tSetStatus('اتربط حساب تريلو' + ((me && me.username) ? ' @' + me.username : '') + ' ✓' + (write === false ? ' — قراءة بس، مش تعديل.' : ' — قراءة وتعديل.') + ' خلاص، مفيش حاجة تتعمل تاني.', write === false ? 'info' : 'ok');
+    logEvt('ربط Trello بضغطة', (me && me.username) || '', true);
+  } catch (e) {
+    tSave({ key: T_APP_KEY, token, username: '', name: '', connected: false });
+    tSetStatus('وصل التوكن بس Trello رفضه: ' + e.message, 'error');
+    logEvt('ربط Trello بضغطة', e.message, false);
+  }
+  render();
+  return true;
+}
+
 /* كارت Trello في الإعدادات */
 function trelloCard() {
   const on = tReady();
@@ -163,12 +216,15 @@ function trelloCard() {
   </div>`;
   return `<div class="card g-card">
     <div class="row between"><h3>Trello (بوردات المحتوى)</h3><span class="g-dot"></span></div>
-    <p class="muted">اربط Trello عشان تشوف بورداتك، وتفتح البورد تشوف القوايم والكروت، وتفتح كارت وتقرا محتواه كنص جوه التطبيق.</p>
-    <label>مفتاح API أو Token</label><input id="tCredentialPaste" type="password" dir="ltr" autocomplete="off" placeholder="الصق المفتاح أو التوكن هنا">
-    <p class="muted">الصق قيمة واحدة هنا، أو المفتاح والتوكن مع بعض وبينهم مسافة أو سطر جديد. لو كل واحد لوحده، الصقهم ورا بعض في نفس الخانة. المفتاح 32 خانة Hex، والتوكن أطول.</p>
-    ${tCredentialPreviewMarkup()}
-    <div class="row" style="margin-top:12px"><button class="primary" data-tact="tSave">حفظ وربط</button><button data-tact="tTest">اختبر الاتصال</button></div>
-    <p class="muted" style="margin:10px 0 0">هات المفتاح والتوكن من <b dir="ltr">trello.com/app-key</b>. القيم المحفوظة بتفضل على الجهاز ده بس، ومش بتدخل في الكود ولا في النسخة الاحتياطية.</p>
+    <p class="muted">اربط Trello بضغطة واحدة: الزرار هيوديك على صفحة تريلو، تضغط <b>Allow</b>، وترجع هنا لوحدك. مش هتنسخ ولا تلصق أي حاجة.</p>
+    <div class="row" style="margin-top:12px"><button class="primary" data-tact="tAuth">اربط تريلو بضغطة واحدة</button></div>
+    <p class="muted" style="margin:10px 0 0">لو تريلو طلب منك تسجل دخول، سجّل بحسابك العادي وبعدها اضغط Allow. الربط بيخلي MONO يقرا بورداتك وقوايمها وكروتها، والتوكن بيتخزن على الجهاز ده بس.</p>
+    <details class="t-fallback" style="margin-top:12px"><summary>طريقة تانية (لصق مفتاح وتوكن)</summary>
+      <label>مفتاح API أو Token</label><input id="tCredentialPaste" type="password" dir="ltr" autocomplete="off" placeholder="الصق المفتاح أو التوكن هنا">
+      <p class="muted">الصق قيمة واحدة هنا، أو المفتاح والتوكن مع بعض وبينهم مسافة أو سطر جديد. المفتاح 32 خانة Hex، والتوكن أطول.</p>
+      ${tCredentialPreviewMarkup()}
+      <div class="row" style="margin-top:12px"><button data-tact="tSave">حفظ وربط</button><button data-tact="tTest">اختبر الاتصال</button></div>
+    </details>
     <div id="tStatus">${tStatusMarkup()}</div>
   </div>`;
 }
@@ -242,6 +298,10 @@ function tDisconnect() {
   render(); toast('اتقطع الربط بـTrello');
 }
 
+/* بعد ما الصفحة تحمّل (app.js بيرسم في آخر ملفه) بنشوف لو راجعين من تريلو بتوكن */
+if (document.readyState === 'complete') setTimeout(tHandleAuthReturn, 0);
+else window.addEventListener('load', () => tHandleAuthReturn());
+
 document.addEventListener('input', e => {
   if (!e.target || e.target.id !== 'tCredentialPaste') return;
   const value = e.target.value;
@@ -261,7 +321,8 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-tact]');
   if (!el) return;
   const a = el.dataset.tact;
-  if (a === 'tSave') tConnect();
+  if (a === 'tAuth') tStartAuth();
+  else if (a === 'tSave') tConnect();
   else if (a === 'tTest') tTestConnection(el);
   else if (a === 'tDismissStatus') tClearStatus();
   else if (a === 'tOff') tDisconnect();

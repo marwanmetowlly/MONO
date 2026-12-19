@@ -171,3 +171,7 @@ a.g-link{display:inline-block;padding:9px 14px;border-radius:10px;background:var
 .t-status button{padding:5px 10px;font-size:13px}
 .t-credential-preview{margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:13px;overflow-wrap:anywhere}
 .t-credential-preview code{font-family:ui-monospace,monospace;direction:ltr;unicode-bidi:isolate}
+
+.t-fallback{margin-top:10px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.t-fallback summary{cursor:pointer;font-size:13px;color:var(--muted);padding:2px 0}
+.t-fallback[open] summary{margin-bottom:8px}
