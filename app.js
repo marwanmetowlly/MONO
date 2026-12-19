@@ -143,26 +143,22 @@ const SHAPE_SVG = {
   badge: '<path d="M50 4l40 25v42L50 96 10 71V29Z"/>',
   flower: '<circle cx="50" cy="24" r="20"/><circle cx="76" cy="44" r="20"/><circle cx="66" cy="74" r="20"/><circle cx="34" cy="74" r="20"/><circle cx="24" cy="44" r="20"/><circle cx="50" cy="50" r="22"/>'
 };
-const EYE_WHITES = '<ellipse cx="37" cy="46" rx="10.5" ry="13"/><ellipse cx="63" cy="46" rx="10.5" ry="13"/>';
-const EYE_PUPILS = '<ellipse cx="37" cy="47" rx="5" ry="8"/><ellipse cx="63" cy="47" rx="5" ry="8"/>';
+/* عيون Cue: دايرتين بيضا مستديرين بحدقة سودا كبيرة. النسب مأخوذة من أفاتار Cue نفسه:
+   عرض العين ٣٠٪ من عرض الشكل، الحدقة ٥٢٪ من عرض العين و٦٢٪ من طولها، والمسافة بين العينين ٣٥٪. */
+const EYE_WHITES = '<ellipse cx="36.6" cy="49" rx="11.45" ry="13.45"/><ellipse cx="63.4" cy="49" rx="11.45" ry="13.45"/>';
+const EYE_PUPILS = '<ellipse cx="36.6" cy="49" rx="5.95" ry="8.3"/><ellipse cx="63.4" cy="49" rx="5.95" ry="8.3"/>';
 const EYE_SVG = {
   normal: { white: EYE_WHITES, pupils: EYE_PUPILS },
-  angry: { white: EYE_WHITES, pupils: EYE_PUPILS, accent: () => '<path d="M25 27 47 33M53 33 75 27" fill="none" stroke="#0B1020" stroke-width="8" stroke-linecap="round"/>' },
-  sleepy: {
-    white: EYE_WHITES, pupils: '<ellipse cx="37" cy="50" rx="5" ry="7"/><ellipse cx="63" cy="50" rx="5" ry="7"/>',
-    accent: face => `<path d="M25 42Q37 37 49 42L49 48Q37 43 25 49ZM51 42Q63 37 75 42L75 49Q63 43 51 48Z" fill="${face}"/><path d="M25 42Q37 37 49 42M51 42Q63 37 75 42" fill="none" stroke="#0B1020" stroke-width="3.5" stroke-linecap="round"/>`
-  },
+  angry: { white: EYE_WHITES, pupils: EYE_PUPILS, accent: () => '<path d="M23.5 31.5 45.5 37M76.5 31.5 54.5 37" fill="none" stroke="#0B1020" stroke-width="7" stroke-linecap="round"/>' },
+  sleepy: { white: '<path d="M28 49h18M54 49h18" fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round"/>', pupils: '' },
   glasses: {
     white: EYE_WHITES, pupils: EYE_PUPILS,
-    accent: () => '<g fill="none" stroke="#0B1020" stroke-width="4.5"><ellipse cx="37" cy="46" rx="14" ry="16"/><ellipse cx="63" cy="46" rx="14" ry="16"/><path d="M51 44h-2" stroke-linecap="round"/></g>'
+    accent: () => '<g fill="none" stroke="#0B1020" stroke-width="3.4"><ellipse cx="36.6" cy="49" rx="13.6" ry="15.2"/><ellipse cx="63.4" cy="49" rx="13.6" ry="15.2"/><path d="M23 44 17.5 40.5M77 44 82.5 40.5" stroke-linecap="round"/></g>'
   },
-  smile: {
-    white: EYE_WHITES, pupils: '<ellipse cx="37" cy="46" rx="4.5" ry="7"/><ellipse cx="63" cy="46" rx="4.5" ry="7"/>',
-    accent: () => '<path d="M26 44Q37 34 48 44M52 44Q63 34 74 44" fill="none" stroke="#0B1020" stroke-width="3.5" stroke-linecap="round"/>'
-  },
+  smile: { white: EYE_WHITES, pupils: EYE_PUPILS, accent: () => '<path d="M43.5 65q6.5 6 13 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>' },
   dot: {
-    white: '<circle cx="37" cy="46" r="8.5"/><circle cx="63" cy="46" r="8.5"/>',
-    pupils: '<circle cx="37" cy="47" r="4.2"/><circle cx="63" cy="47" r="4.2"/>'
+    white: '<circle cx="36.6" cy="49" r="8"/><circle cx="63.4" cy="49" r="8"/>',
+    pupils: '<circle cx="36.6" cy="49" r="4.3"/><circle cx="63.4" cy="49" r="4.3"/>'
   }
 };
 const LEGACY_EYES = { big: 'normal', line: 'sleepy' };
@@ -182,14 +178,18 @@ function eyesOf(a) {
   return EYE_SVG[key] ? key : (LEGACY_EYES[key] || '');
 }
 /* الأفاتار المركّب: لون وشكل الوكيل، عينان بيضاوان بحدقتين داكنتين. الإيموجي بديل للوكلاء القدامى. */
+let AV_SEQ = 0;
 function svgAvatar(a, size) {
   const n = size || 40;
   const sh = SHAPE_SVG[shapeOf(a)] || SHAPE_SVG.circle;
   const eyeStyle = eyesOf(a) || 'normal';
   const col = colorOf(a);
+  const clip = 'avclip' + (++AV_SEQ);
   return `<span class="av av-svg" style="width:${n}px;height:${n}px;background:transparent;box-shadow:none" title="${esc((a && a.name) || '')}">` +
     `<svg viewBox="0 0 100 100" width="${n}" height="${n}" aria-hidden="true" focusable="false">` +
-    `<g fill="${esc(col)}">${sh}</g>${eyeMarkup(eyeStyle, col)}</svg></span>`;
+    `<clipPath id="${clip}">${sh}</clipPath>` +
+    `<g fill="${esc(col)}">${sh}</g>` +
+    `<g clip-path="url(#${clip})">${eyeMarkup(eyeStyle, col)}</g></svg></span>`;
 }
 
 
