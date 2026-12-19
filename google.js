@@ -48,8 +48,8 @@ function gClientInit() {
   gClient = google.accounts.oauth2.initTokenClient({
     client_id: G_CLIENT,
     scope: G_SCOPES,
-    callback: r => { const w = gWaiting; gWaiting = null; if (w) w(r); },
-    error_callback: err => { const w = gWaiting; gWaiting = null; if (w) w({ error: (err && (err.type || err.message)) || 'popup' }); }
+    callback: r => { const w = gWaiting; if (w) w(r); },
+    error_callback: err => { const w = gWaiting; if (w) w({ error: (err && (err.type || err.message)) || 'popup' }); }
   });
   return gClient;
 }
@@ -59,9 +59,11 @@ async function gRequest(interactive) {
   await gLoadGis();
   const c = gClientInit();
   const r = await new Promise(resolve => {
-    gWaiting = resolve;
+    const done = v => { clearTimeout(to); gWaiting = null; resolve(v); };
+    const to = setTimeout(() => { if (gWaiting) { gWaiting = null; resolve({ error: 'timeout' }); } }, interactive ? 180000 : 20000);
+    gWaiting = done;
     try { c.requestAccessToken({ prompt: interactive ? 'consent' : '' }); }
-    catch (e) { gWaiting = null; resolve({ error: 'popup' }); }
+    catch (e) { clearTimeout(to); gWaiting = null; resolve({ error: 'popup' }); }
   });
   if (!r || r.error || !r.access_token) {
     const t = (r && r.error) || '';
