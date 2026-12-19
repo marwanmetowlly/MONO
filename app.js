@@ -228,8 +228,13 @@ async function speak(id) {
   ttsId = id;
   speakLabel(id, '⏳ بجهّز…');
   let url = '';
-  try { url = await geminiAudio(text, localStorage.getItem(KEY)); }
-  catch (e) { if (my === ttsSeq) browserSpeak(text, my, id, e.message); return; }
+  if (typeof elevenSpeakUrl === 'function' && eReady()) {
+    try { url = (await elevenSpeakUrl(text)) || ''; } catch (e) { url = ''; }
+  }
+  if (!url) {
+    try { url = await geminiAudio(text, localStorage.getItem(KEY)); }
+    catch (e) { if (my === ttsSeq) browserSpeak(text, my, id, e.message); return; }
+  }
   if (my !== ttsSeq) { URL.revokeObjectURL(url); return; }
   const a = new Audio(url);
   ttsAudio = a;
@@ -356,6 +361,7 @@ function vSettings() {
   <h2>الإعدادات</h2>
   ${googleCard()}
   ${trelloCard()}
+  ${elevenCard()}
   <div class="card">
     <h3>مزود الذكاء الاصطناعي</h3>
     <p class="muted">التطبيق بيكلم المزود مباشرة من جهازك. المفتاح بيتخزن على الجهاز ده بس، ومش بيدخل في التصدير ولا في ذاكرة الوكلاء. حدود الاستخدام المجاني بتتغير عند المزود، فراجعها عنده.</p>
