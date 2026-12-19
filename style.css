@@ -332,3 +332,15 @@ input[type=range]{accent-color:var(--blue)}
 .vrow{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 button{touch-action:manipulation}
 .vlist{overscroll-behavior:contain}
+
+/* ---------- نتايج Pixabay ---------- */
+.pb-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:10px}
+.pb-item{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg)}
+.pb-thumb{position:relative;display:block;aspect-ratio:1/1;background:#0b1020;overflow:hidden}
+.pb-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.pb-body{display:flex;flex-direction:column;gap:6px;padding:8px}
+.pb-user{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pb-body button{width:100%;padding:6px 8px;font-size:13px}
+.pb-src{font-size:12px;color:var(--blue);text-decoration:none;text-align:center}
+.pb-badge{font-size:11.5px;padding:2px 8px;border:1px solid var(--line);border-radius:99px;color:var(--muted);white-space:nowrap}
+.pb-dur{position:absolute;inset-inline-end:6px;bottom:6px;background:rgba(0,0,0,.72);color:#fff;font-size:11px;padding:1px 6px;border-radius:6px}
