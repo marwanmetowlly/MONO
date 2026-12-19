@@ -698,7 +698,222 @@ function normalizeText(txt) {
   return s.replace(/[\u200B\uFEFF]/g, '').replace(/[ \t]+$/gm, '').replace(/\n{4,}/g, '\n\n\n').trim();
 }
 
-/* تجميع قطع نص PDF في سطور: كل سطر على حدة، والسطور من فوق لتحت */
+/* ---------- قراءة PDF: من ترتيب الرسم البصري لترتيب القراءة ----------
+   بعض ملفات PDF بتخزّن الحروف بترتيب الرسم (شمال ← يمين)، وpdf.js لما بيجمّع النص
+   بيعيد ترتيبه بخوارزمية الاتجاهين، وده اللي بيفصل شكل اللام-ألف لجرفين ويقلبهم
+   (مالحظات بدل ملاحظات). فبنقرا الحروف الخام من أوامر الرسم نفسها: كل جليف لوحده
+   ومتجمّع، ونرتبهم بالموقع، ونقلبهم كوحدات كاملة، وبعد كده نحوّل أشكال الحروف
+   العربية (Presentation Forms) لحروفها الأصلية. */
+const PDF_AR_LETTER = /[\u0621-\u063A\u0641-\u064A\u066E-\u06D3\u06FA-\u06FF\uFB50-\uFDFF\uFE70-\uFEF4\uFEF5-\uFEFF]/;
+const PDF_MARKS = /^[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06DC\u06DF-\u06E8\u06EA-\u06ED\u0300-\u036F]+$/;
+const PDF_CLEAN = /[\u200E\u200F\u202A-\u202E\u2066-\u2069\u200B\uFEFF\u061C\u00AD]/g;
+const PDF_CTRL = /[\u0000-\u0008\u000B-\u001F\u007F]/g;
+const PDF_IDENT = [1, 0, 0, 1, 0, 0];
+
+function pdfIsForm(cp) { return (cp >= 0xFB50 && cp <= 0xFDFF) || (cp >= 0xFE70 && cp <= 0xFEFF); }
+/* شكل الحرف (مفرد/أول/وسط/آخر) من نطاق Presentation Forms-B */
+function pdfFormClass(cp) {
+  if (cp >= 0xFE80 && cp <= 0xFEFC) return ['i', 'f', 'b', 'm'][(cp - 0xFE80) % 4];
+  return pdfIsForm(cp) ? 'i' : null;
+}
+/* جليف واحد ← حروفه الأصلية (اللام-ألف بتفضل وحدة واحدة بترتيبها الصح) */
+function pdfBase(ch) {
+  const cp = ch.codePointAt(0);
+  return pdfIsForm(cp) ? ch.normalize('NFKC') : ch;
+}
+function pdfBaseAll(s) { let o = ''; for (const ch of s) o += pdfBase(ch); return o; }
+function pdfCharDir(ch) {
+  if (PDF_AR_LETTER.test(ch)) return 'rtl';
+  if (/[A-Za-z\u00C0-\u024F0-9\u0660-\u0669\u06F0-\u06F9]/.test(ch)) return 'ltr';
+  return 'n';
+}
+function pdfStrDir(s) {
+  let r = 0, l = 0;
+  for (const ch of s) { const d = pdfCharDir(ch); if (d === 'rtl') r++; else if (d === 'ltr') l++; }
+  if (r && l) return r >= l ? 'rtl' : 'ltr';
+  return r ? 'rtl' : (l ? 'ltr' : 'n');
+}
+/* أصوات ترتيب الأشكال: زيادة للأمام = النص منطقي، وللعكس = النص بترتيب الرسم */
+function pdfFormVotes(s) {
+  const seq = [];
+  for (const ch of s) { const c = pdfFormClass(ch.codePointAt(0)); if (c) seq.push(c); }
+  let f = 0, b = 0;
+  for (let i = 0; i < seq.length - 1; i++) {
+    const a = seq[i], c = seq[i + 1];
+    if ((a === 'b' && (c === 'm' || c === 'f')) || (a === 'm' && (c === 'm' || c === 'f'))) f++;
+    if ((c === 'b' && (a === 'm' || a === 'f')) || (c === 'm' && (a === 'm' || a === 'f'))) b++;
+  }
+  return { fwd: f, bwd: b };
+}
+/* كلمات شائعة: بتفرّق بين النص السليم والنص المقلوب لما مفيش أشكال حروف */
+const PDF_COMMON = new Set(('من في على إلى الى أن ان إن التي الذي هذا هذه كان ما لا هو هي مع عن بعد قبل كل بين حتى ثم أو او قد لم لن كما لكن عند غير يوم تم ال هناك حيث ضمن خلال حول أي اي أكثر اكثر أقل اقل ذلك تلك وهو وهي به بها له لها عليه عليها منه منها اللي هما أنت انت نحن أنا انا').split(' '));
+function pdfWordScore(w) {
+  if (!w) return 0;
+  let s = 0;
+  if (PDF_COMMON.has(w)) s += 4;
+  if (PDF_COMMON.has([...w].reverse().join(''))) s -= 4;
+  if (w.length > 3 && w.startsWith('ال')) s += 2;
+  if (w.length > 3 && w.endsWith('لا')) s -= 2;
+  if (w.length > 2 && (w[0] === 'ة' || w[0] === 'ء')) s -= 2;
+  return s;
+}
+function pdfTextScore(s) {
+  const ws = String(s).replace(/[^\u0600-\u06FF\u0750-\u077FA-Za-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean);
+  let t = 0; for (const w of ws) t += pdfWordScore(w);
+  return t;
+}
+
+/* ضرب المصفوفات بتاعت PDF: [a b c d e f] */
+function pdfMul(m, n) {
+  return [m[0] * n[0] + m[1] * n[2], m[0] * n[1] + m[1] * n[3],
+          m[2] * n[0] + m[3] * n[2], m[2] * n[1] + m[3] * n[3],
+          m[4] * n[0] + m[5] * n[2] + n[4], m[4] * n[1] + m[5] * n[3] + n[5]];
+}
+function pdfApply(m, x, y) { return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]; }
+
+/* الحروف الخام بمواقعها من أوامر الرسم: ترتيب الرسم زي ما هو، والجليف المتعدد (لام-ألف) واحد */
+async function pdfPageGlyphs(page, OPS) {
+  const ol = await page.getOperatorList();
+  const fn = ol.fnArray, args = ol.argsArray;
+  let ctm = PDF_IDENT.slice(), ctmStack = [];
+  let tm = PDF_IDENT.slice(), tlm = PDF_IDENT.slice();
+  let fontSize = 0, charSpacing = 0, wordSpacing = 0, hScale = 1, leading = 0;
+  const out = [];
+  const move = (m, x, y) => { m[4] = m[0] * x + m[2] * y + m[4]; m[5] = m[1] * x + m[3] * y + m[5]; };
+  for (let i = 0; i < fn.length; i++) {
+    const op = fn[i], a = args[i];
+    if (op === OPS.save) ctmStack.push(ctm.slice());
+    else if (op === OPS.restore) { if (ctmStack.length) ctm = ctmStack.pop(); }
+    else if (op === OPS.transform) ctm = pdfMul(a, ctm);
+    else if (op === OPS.beginText) { tm = PDF_IDENT.slice(); tlm = PDF_IDENT.slice(); }
+    else if (op === OPS.setFont) fontSize = a[1];
+    else if (op === OPS.setCharSpacing) charSpacing = a[0];
+    else if (op === OPS.setWordSpacing) wordSpacing = a[0];
+    else if (op === OPS.setHScale) hScale = a[0] / 100;
+    else if (op === OPS.setLeading) leading = a[0];
+    else if (op === OPS.setTextMatrix) { tm = a.slice(0, 6); tlm = a.slice(0, 6); }
+    else if (op === OPS.moveText) { move(tlm, a[0], a[1]); tm = tlm.slice(); }
+    else if (op === OPS.nextLine) { move(tlm, 0, -leading); tm = tlm.slice(); }
+    else if (op === OPS.showText) {
+      const arr = a[0] || [];
+      for (let g = 0; g < arr.length; g++) {
+        const it = arr[g];
+        if (typeof it === 'number') { move(tm, (charSpacing - it * fontSize / 1000) * hScale, 0); continue; }
+        if (!it) continue;
+        const m = pdfMul(tm, ctm);
+        const p = pdfApply(m, 0, 0);
+        const adv = (it.width || 0) * 0.001 * fontSize + charSpacing + (it.unicode === ' ' ? wordSpacing : 0);
+        const p2 = pdfApply(m, adv * hScale, 0);
+        out.push({ u: it.unicode || '', x: p[0], y: p[1], w: Math.abs(p2[0] - p[0]),
+                   size: Math.abs(fontSize) * Math.hypot(tm[0], tm[1]) * Math.hypot(ctm[0], ctm[1]) || 10 });
+        move(tm, adv * hScale, 0);
+      }
+    }
+  }
+  return out;
+}
+
+/* الحروف ← ذرّات للسطر: التشكيل بيلزق بحرفه، والمسافات اللي مش باينة بتتشال */
+function pdfGlyphAtoms(gl) {
+  const out = [];
+  (gl || []).forEach(g => {
+    const u = String(g.u || '').replace(PDF_CLEAN, '').replace(PDF_CTRL, '');
+    if (!u) return;
+    const prev = out.length ? out[out.length - 1] : null;
+    if (PDF_MARKS.test(u) && prev && Math.abs(prev.y - g.y) < 1) { prev.s += u; return; }
+    out.push({ s: u, x: g.x, y: g.y, w: g.w || 0, size: g.size || 10, dir: pdfStrDir(u) });
+  });
+  return out;
+}
+
+/* سطر واحد: ترتيب الرسم ← ترتيب القراءة، مع الأرقام واللاتيني في مكانهم */
+function pdfBuildLine(atoms, mode) {
+  const seq = [];
+  atoms.forEach(a => {
+    if (seq.length) {
+      const prev = seq[seq.length - 1];
+      const gap = a.x - (prev.x + (prev.w || 0));
+      if (/^[\t]+$/.test(a.s) && gap < Math.max(0.5, 0.12 * (a.size || 10))) return;  // تاب تخطيط جوه الكلمة
+      if (gap > Math.max(1.2, 0.15 * (a.size || 10)) && !/\s$/.test(prev.s) && !/^\s/.test(a.s) &&
+          !/^[،؛:.!?»)\]]/.test(a.s) && !/[«(\[]$/.test(prev.s))
+        seq.push({ s: ' ', x: prev.x + (prev.w || 0) + gap / 2, w: 0, size: a.size, dir: 'n' });
+    }
+    seq.push(a);
+  });
+  const rev = seq.slice().reverse();
+  const parts = rev.map(a => ({
+    s: (mode === 'visual' && a.dir === 'rtl') ? [...a.s].reverse().map(pdfBase).join('') : pdfBaseAll(a.s),
+    dir: a.dir
+  }));
+  // المحايد اللي بين رقمين أو حرفين لاتينيين بيبقى جوه نفس المقطع
+  const inRun = parts.map(p => p.dir === 'ltr');
+  let again = true;
+  while (again) {
+    again = false;
+    for (let k = 1; k < parts.length - 1; k++) {
+      if (!inRun[k] && parts[k].dir === 'n' && inRun[k - 1] && inRun[k + 1]) { inRun[k] = true; again = true; }
+    }
+  }
+  let i = 0;
+  while (i < parts.length) {
+    if (!inRun[i]) { i++; continue; }
+    let j = i; while (j < parts.length && inRun[j]) j++;
+    const run = parts.slice(i, j).reverse();
+    for (let k = 0; k < run.length; k++) parts[i + k] = run[k];
+    i = j;
+  }
+  let out = parts.map(p => p.s).join('');
+  out = out.replace(/\)([^()]*?)\(/g, '($1)').replace(/\]([^\[\]]*?)\[/g, '[$1]');
+  out = out.replace(/»([^«»]*?)«/g, '«$1»');
+  return out;
+}
+
+function pdfLineText(atoms) {
+  if (!atoms.length) return '';
+  let fwd = 0, bwd = 0;
+  atoms.forEach(a => { if (a.dir === 'rtl') { const v = pdfFormVotes(a.s); fwd += v.fwd; bwd += v.bwd; } });
+  let mode;
+  if (fwd !== bwd) mode = fwd > bwd ? 'logical' : 'visual';
+  else {
+    const a = pdfTextScore(pdfBuildLine(atoms, 'logical')), b = pdfTextScore(pdfBuildLine(atoms, 'visual'));
+    mode = b > a ? 'visual' : 'logical';
+  }
+  return pdfBuildLine(atoms, mode);
+}
+
+/* تجميع الحروف في سطور بالسطر الأفقي، والسطور من فوق لتحت */
+function pdfAtomsToText(atoms) {
+  if (!atoms.length) return '';
+  const sorted = atoms.slice().sort((a, b) => (b.y - a.y) || (a.x - b.x));
+  const lines = []; let cur = [], curY = null;
+  for (const a of sorted) {
+    const tol = Math.max(2, 0.45 * (a.size || 10));
+    if (curY != null && Math.abs(a.y - curY) > tol) { lines.push(cur); cur = []; curY = null; }
+    if (curY == null) curY = a.y;
+    cur.push(a);
+  }
+  if (cur.length) lines.push(cur);
+  return lines.map(l => pdfLineText(l).replace(/[ \t]+/g, ' ').trim()).filter(Boolean).join('\n').replace(/\n{3,}/g, '\n\n');
+}
+
+/* تنضيف نهائي: أشكال الحروف، ترتيب اللام-ألف في الملفات المكسورة، المسافات والعلامات */
+function pdfCleanText(s) {
+  let t = String(s == null ? '' : s).replace(/\r\n?/g, '\n').replace(PDF_CLEAN, '').replace(PDF_CTRL, '');
+  t = pdfBaseAll(t);
+  try { t = t.normalize('NFKC'); } catch (e) {}
+  t = t.replace(/\u0627([\u0622\u0623\u0625])\u0644/g, '\u0627\u0644$1');
+  t = t.replace(/%([0-9\u0660-\u0669][0-9.,\u0660-\u0669]*)/g, '$1%');
+  t = t.replace(/(^|\n)([0-9\u0660-\u0669][0-9.,\u0660-\u0669]*)\+/g, '$1+$2');
+  t = t.replace(/([\u0621-\u063A\u0641-\u064A])([0-9\u0660-\u0669])/g, '$1 $2');
+  t = t.replace(/([0-9\u0660-\u0669])([\u0621-\u063A\u0641-\u064A])/g, '$1 $2');
+  t = t.replace(/([\u0621-\u063A\u0641-\u064A])[\t]+([\u0621-\u063A\u0641-\u064A])/g, '$1$2');
+  t = t.replace(/([\u0600-\u06FF])([،؛]) ?([0-9\u0660-\u0669][0-9.,\u0660-\u0669]*%?)/g, '$1 $3$2');
+  t = t.replace(/\s+([،؛:.!?])/g, '$1').replace(/([،؛])(?=[^\s])/g, '$1 ');
+  t = t.replace(/[ \t]+/g, ' ').replace(/[ \t]+$/gm, '');
+  return t.replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/* خطة احتياطية: لو أوامر الرسم ما نفعتش، نرجع لطريقة getTextContent القديمة */
 function pdfItemsToText(items) {
   const lines = []; let cur = null, curY = null;
   const flush = () => { if (cur && cur.parts.length) lines.push(cur); cur = null; };
@@ -719,25 +934,40 @@ function pdfItemsToText(items) {
   return lines.map(l => l.parts.join('').replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/* بعض ملفات PDF بتطلع لام-ألف كجليف واحد وبترجّعه معكوس (األول بدل الأول). بنصلّح حالة \"ال\" + همزة، وهي الأشهر والأكيد. */
-function fixPdfArabic(s) {
-  return String(s == null ? '' : s)
-    .replace(/\u0627([\u0622\u0623\u0625])\u0644/g, '\u0627\u0644$1')
-    .replace(/ ([\u064B-\u0652])/g, '$1');
-}
+const PDF_MAX_PAGES = 80;        // أقصى عدد صفحات بنقراها (الباقي مش محتاجينه للموديل)
+const PDF_MAX_CHARS = 150000;    // أقصى عدد حروف بنجمعها قبل ما نوقف
 
 async function pdfText(file) {
   const lib = await loadPdfJs();
   const buf = await file.arrayBuffer();
   const doc = await lib.getDocument({ data: new Uint8Array(buf) }).promise;
-  const pages = [];
+  const OPS = lib.OPS || {};
+  let out = '';
   for (let i = 1; i <= doc.numPages; i++) {
-    const page = await doc.getPage(i);
-    const tc = await page.getTextContent();
-    pages.push(pdfItemsToText(tc.items));
+    let pageText = '';
+    let page = null;
+    try { page = await doc.getPage(i); } catch (e) { continue; }
+    try {
+      if (OPS.showText != null) pageText = pdfAtomsToText(pdfGlyphAtoms(await pdfPageGlyphs(page, OPS)));
+    } catch (e) { pageText = ''; }
+    if (!pageText) {
+      try {
+        const tc = await page.getTextContent({ disableNormalization: true });
+        const gl = (tc.items || []).map(it => {
+          const tr = it.transform || [1, 0, 0, 1, 0, 0];
+          return { u: it.str, x: tr[4], y: tr[5], w: it.width || 0, size: Math.hypot(tr[2], tr[3]) || 10 };
+        });
+        pageText = pdfAtomsToText(pdfGlyphAtoms(gl));
+      } catch (e) { pageText = ''; }
+    }
+    if (!pageText) {
+      try { pageText = pdfItemsToText((await page.getTextContent()).items); } catch (e) { pageText = ''; }
+    }
+    if (pageText) out += (out ? '\n\n' : '') + pageText;
+    if (out.length >= PDF_MAX_CHARS || i >= PDF_MAX_PAGES) break;
   }
   try { doc.destroy(); } catch (e) {}
-  return fixPdfArabic(normalizeText(pages.filter(Boolean).join('\n\n')));
+  return pdfCleanText(out);
 }
 
 async function docxText(file) {
