@@ -6,6 +6,7 @@
    الأصوات المصرية بتتجاب من مكتبة أصوات جوجل بفلتر ar-EG وبتتكاش على الجهاز. */
 
 const GM_AG_VOICES_STORE = 'mono_gm_ag_voices_v1';
+const GM_AG_VOICES_TS = 'mono_gm_ag_voices_t';   // وقت آخر تحديث للقايمة (12 ساعة)
 let gmAudioEl = null, gmSeq = 0;
 
 function gmAgentVoices() {
@@ -27,9 +28,16 @@ function gmAgentVoiceName(id) {
   return id;
 }
 
-async function gmLoadAgentVoices() {
+function gmVoicesFresh() {
+  try { return Date.now() - (+localStorage.getItem(GM_AG_VOICES_TS) || 0) < 12 * 3600 * 1000; } catch (e) { return false; }
+}
+
+/* بيجيب أصوات المكتبة المصرية من جوجل مرة كل 12 ساعة، وبعدها بيقرا من الكاش */
+async function gmLoadAgentVoices(force) {
   const key = localStorage.getItem(KEY) || '';
   if (!key) return [];
+  const cached = gmAgentVoices();
+  if (!force && cached && gmVoicesFresh()) return cached;
   try {
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/voices?language_code=ar-EG&page_size=100', { headers: { 'x-goog-api-key': key } });
     if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -40,7 +48,7 @@ async function gmLoadAgentVoices() {
       accent: v.accent || '',
       gender: v.gender || ''
     })).filter(v => v.id);
-    if (list.length) { try { localStorage.setItem(GM_AG_VOICES_STORE, JSON.stringify(list)); } catch (e) {} }
+    if (list.length) { try { localStorage.setItem(GM_AG_VOICES_STORE, JSON.stringify(list)); localStorage.setItem(GM_AG_VOICES_TS, String(Date.now())); } catch (e) {} }
     return list;
   } catch (e) {
     return [];
@@ -65,6 +73,7 @@ async function gmSay(text, a, onDone) {
     let blob;
     try { blob = await gmTts(parts[i], key, model, voice); }
     catch (e) { toast(e.message || 'Gemini TTS فشل'); if (onDone) onDone(); return; }
+    if (i === 0 && typeof gmVoiceFellBack !== 'undefined' && gmVoiceFellBack) toast('الصوت ده مش متاح على الموديل — اتقرا بالصوت الافتراضي');
     if (my !== gmSeq) return;
     const url = URL.createObjectURL(blob);
     const au = new Audio(url);

@@ -416,18 +416,26 @@ function voiceLabel(a) {
 }
 function voiceOptions(sel) {
   const list = arFirst(loadVoices());
-  if (!list.length) return '<option value="">أصوات الجهاز لسه بتحمّل… اقفل النافذة وافتحها تاني</option>';
   const ar = list.filter(v => /^ar/i.test(v.lang)), other = list.filter(v => !/^ar/i.test(v.lang));
   const opt = v => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === sel ? 'selected' : ''}>${esc(v.name)} — ${esc(v.lang)}</option>`;
+  const hasGmKey = !!(localStorage.getItem(KEY) || '');
   const libVoices = (typeof gmAgentVoices === 'function' ? (gmAgentVoices() || []) : []);
   const pre = (typeof GM_VOICES !== 'undefined' ? GM_VOICES : []);
-  const gmList = libVoices.map(v => ({ id: v.id, name: v.name + (v.accent ? ' — ' + v.accent : '') }))
-    .concat(pre.map(v => ({ id: v[0], name: v[0] + ' — ' + v[1] })));
-  const gmOpt = v => `<option value="gm:${esc(v.id)}" ${('gm:' + v.id) === sel ? 'selected' : ''}>${esc(v.name)}</option>`;
-  return `<option value="" ${sel ? '' : 'selected'}>تلقائي — أحسن صوت عربي على الجهاز</option>` +
-    (gmList.length ? `<optgroup label="Gemini — أصوات جوجل (مصري)">${gmList.map(gmOpt).join('')}</optgroup>` : '') +
-    (ar.length ? `<optgroup label="أصوات عربية">${ar.map(opt).join('')}</optgroup>` : '') +
+  const gmOpt = (id, name) => `<option value="gm:${esc(id)}" ${('gm:' + id) === sel ? 'selected' : ''}>${esc(name)}</option>`;
+  let gmGroup = '';
+  if (hasGmKey) {
+    if (libVoices.length) {
+      gmGroup = `<optgroup label="Gemini — أصوات مصرية (ar-EG)">` +
+        libVoices.map(v => gmOpt(v.id, v.name + (v.accent ? ' — ' + v.accent : ''))).join('') + `</optgroup>`;
+    } else {
+      gmGroup = `<optgroup label="Gemini — أصوات عامة (مش مصرية)">` +
+        pre.map(v => gmOpt(v[0], v[0] + ' — ' + v[1])).join('') + `</optgroup>`;
+    }
+  }
+  const devPart = (ar.length ? `<optgroup label="أصوات عربية">${ar.map(opt).join('')}</optgroup>` : '') +
     (other.length ? `<optgroup label="أصوات تانية">${other.map(opt).join('')}</optgroup>` : '');
+  if (!list.length && !gmGroup) return '<option value="">أصوات الجهاز لسه بتحمّل… اقفل النافذة وافتحها تاني</option>';
+  return `<option value="" ${sel ? '' : 'selected'}>تلقائي — أحسن صوت عربي على الجهاز</option>` + gmGroup + devPart;
 }
 function voiceNote() {
   const list = loadVoices(), ar = list.filter(v => /^ar/i.test(v.lang)).length;

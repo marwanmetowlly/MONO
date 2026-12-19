@@ -21,7 +21,8 @@ const GM_VOICES = [
 ];
 const GM_FALLBACK_MODELS = ['gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts'];
 
-let gmLast = null;   // آخر ملف صوت اتولّد (للتزيل)
+let gmLast = null;
+let gmVoiceFellBack = false;   // اتحاول بصوت معيّن ورفضه الموديل؟   // آخر ملف صوت اتولّد (للتزيل)
 
 function voSrc() { return localStorage.getItem(VO_SRC) === 'gm' ? 'gm' : 'el'; }
 function gmKey() { return localStorage.getItem(KEY) || ''; }
@@ -141,8 +142,9 @@ async function gmTts(text, key, model, voice) {
     let data = null; try { data = JSON.parse(raw); } catch (e) {}
     return { ok: res.ok, status: res.status, data, raw };
   };
+  gmVoiceFellBack = false;
   let r = await send(voice);
-  if (!r.ok) r = await send('');   // لو الموديل مش بيقبل الصوت المحدد، جرّب الصوت الافتراضي
+  if (!r.ok) { gmVoiceFellBack = !!voice; r = await send(''); }   // لو الموديل مش بيقبل الصوت المحدد، جرّب الصوت الافتراضي
   if (!r.ok) {
     const m = (r.data && r.data.error && (r.data.error.message || r.data.error)) || r.raw.slice(0, 160);
     throw new Error('Gemini TTS فشل (' + r.status + '): ' + String(m).slice(0, 160));
