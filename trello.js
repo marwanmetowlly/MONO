@@ -13,12 +13,14 @@ const T_ERR = {
   gone: 'الحاجة دي مش موجودة في Trello — ممكن اتشالت أو الحساب مالوش صلاحية عليها.',
   empty: 'لسه مش متظبط: اكتب المفتاح والتوكن الأول.',
   emptyKey: 'خانة API key فاضية. الصق المفتاح فيها الأول.',
-  emptyToken: 'خانة Token فاضية. الصق التوكن فيها الأول.',
+  emptyToken: 'خانة Token فاضية. الصق التوكن في خانة اللصق نفسها.',
+  detect: 'ماقدرتش أتعرف على API key. الصق المفتاح والتوكن في خانة واحدة وبينهم مسافة أو سطر جديد، أو الصق كل قيمة لوحدها.',
   reject: 'Trello رفض التعديل. اتأكد من البيانات المطلوبة، وإن التوكن صلاحيته تعديل مش قراءة بس.',
   readonly: 'التوكن اللي مربوط صلاحيته قراءة بس، فالتعديل مش هيشتغل. اعمل توكن جديد من trello.com/app-key بصلاحية Read and Write والصقه في الإعدادات.'
 };
 
 let tConn = null;
+let tPendingCredentials = { key: '', token: '' };
 
 function tLoad() {
   try {
@@ -40,7 +42,7 @@ function tSave(c) {
   try { localStorage.setItem(T_STORE, JSON.stringify(clean)); } catch (e) {}
 }
 function tForget() { tConn = null; try { localStorage.removeItem(T_STORE); } catch (e) {} }
-function tReady() { if (!tConn) tConn = tLoad(); return !!(tConn && tConn.key && tConn.token); }
+function tReady() { if (!tConn) tConn = tLoad(); return !!(tConn && tConn.key && tConn.token && tConn.connected !== false); }
 function tCleanSecret(value) { return String(value || '').replace(/[\s\u200B-\u200D\uFEFF]/g, ''); }
 function tLoadStatus() {
   try {
@@ -66,6 +68,45 @@ function tClearStatus() {
   try { localStorage.removeItem(T_STATUS_STORE); } catch (e) {}
   const el = $('#tStatus');
   if (el) el.innerHTML = '';
+}
+function tMaskSecret(value) {
+  const s = tCleanSecret(value);
+  return !s ? 'لسه مش موجود' : s.length <= 8 ? '••••••••' : s.slice(0, 4) + '…' + s.slice(-4);
+}
+function tCredentialPreviewMarkup() {
+  const saved = tLoad();
+  const hasDraft = !!(tPendingCredentials.key || tPendingCredentials.token);
+  const key = hasDraft ? tPendingCredentials.key : (saved && saved.key);
+  const token = hasDraft ? tPendingCredentials.token : (saved && saved.token);
+  if (!key && !token) return '<p class="muted" id="tCredentialPreview">الصق المفتاح أو التوكن هنا، وهقولك إيه اللي اتعرف.</p>';
+  const label = hasDraft ? 'القيم اللي اتعرفت، لسه مش محفوظة:' : 'القيم المحفوظة على الجهاز:';
+  return `<div class="t-credential-preview" id="tCredentialPreview"><p class="muted">${label}</p><p>API key: <code dir="ltr">${esc(tMaskSecret(key))}</code></p><p>Token: <code dir="ltr">${esc(tMaskSecret(token))}</code></p></div>`;
+}
+function tStorePastedValues(text) {
+  const parts = String(text || '').trim().split(/\s+/).map(tCleanSecret).filter(Boolean);
+  if (!parts.length) return;
+  const keyIndex = parts.findIndex(v => /^[a-f0-9]{32}$/i.test(v));
+  if (keyIndex >= 0) {
+    tPendingCredentials.key = parts[keyIndex];
+    const otherParts = parts.filter((_, i) => i !== keyIndex);
+    if (otherParts.length) tPendingCredentials.token = otherParts.join('');
+  } else if (parts.length === 1) {
+    tPendingCredentials.token = parts[0];
+  } else {
+    tSetStatus(T_ERR.detect, 'error');
+    return;
+  }
+  const el = $('#tCredentialPreview');
+  if (el) el.outerHTML = tCredentialPreviewMarkup();
+  const pasteInput = $('#tCredentialPaste');
+  if (pasteInput) pasteInput.value = '';
+}
+function tDraftCredentials() {
+  const saved = tLoad();
+  return {
+    key: tCleanSecret(tPendingCredentials.key || (saved && saved.key)),
+    token: tCleanSecret(tPendingCredentials.token || (saved && saved.token))
+  };
 }
 function tUser() { const c = tConn || tLoad(); return (c && c.username) || ''; }
 /* صلاحية التعديل: بنعرفها من Trello نفسه وقت الربط، ولو لسه مش معروفة بنفترض إنها موجودة */
@@ -117,39 +158,39 @@ function trelloCard() {
     <p class="muted">متصل${u ? ' بحساب <b dir="ltr">@' + esc(u) + '</b>' : ''}. MONO بيقرا بورداتك وقوايمها وكروتها، والمفتاح والتوكن متخزنين على الجهاز ده بس.</p>
     <div class="row"><button class="primary" data-tact="tBoards">افتح بورداتي</button><button data-tact="tTest">اختبر الاتصال</button><button data-tact="tEdit">تغيير المفتاح</button><button class="danger" data-tact="tOff">قطع الربط</button></div>
     <p class="muted" style="margin:10px 0 0">${perm && perm.write === false ? 'التوكن ده صلاحيته <b>قراءة بس</b>، فالتعديل متوقف لحد ما تربط توكن فيه Read and Write.' : 'الصلاحية: <b>قراءة وتعديل</b> — تعدّل نص الكارت، تنقله لقايمة، وتضيف كارت جديد. المسح مش موجود.'}${perm && perm.dateExpires ? ' التوكن بينتهي ' + tDate(perm.dateExpires) + '.' : ''}</p>
+    <div class="t-credential-preview"><p class="muted">القيم المحفوظة على الجهاز:</p><p>API key: <code dir="ltr">${esc(tMaskSecret(tConn.key))}</code></p><p>Token: <code dir="ltr">${esc(tMaskSecret(tConn.token))}</code></p></div>
     <div id="tStatus">${tStatusMarkup()}</div>
   </div>`;
   return `<div class="card g-card">
     <div class="row between"><h3>Trello (بوردات المحتوى)</h3><span class="g-dot"></span></div>
     <p class="muted">اربط Trello عشان تشوف بورداتك، وتفتح البورد تشوف القوايم والكروت، وتفتح كارت وتقرا محتواه كنص جوه التطبيق.</p>
-    <label>API key</label><input id="tKey" dir="ltr" autocomplete="off" placeholder="من trello.com/app-key">
-    <label>Token</label><input id="tToken" type="password" dir="ltr" autocomplete="off" placeholder="التوكن اللي بيطلع تحت المفتاح">
+    <label>مفتاح API أو Token</label><input id="tCredentialPaste" type="password" dir="ltr" autocomplete="off" placeholder="الصق المفتاح أو التوكن هنا">
+    <p class="muted">الصق قيمة واحدة هنا، أو المفتاح والتوكن مع بعض وبينهم مسافة أو سطر جديد. لو كل واحد لوحده، الصقهم ورا بعض في نفس الخانة. المفتاح 32 خانة Hex، والتوكن أطول.</p>
+    ${tCredentialPreviewMarkup()}
     <div class="row" style="margin-top:12px"><button class="primary" data-tact="tSave">حفظ وربط</button><button data-tact="tTest">اختبر الاتصال</button></div>
-    <p class="muted" style="margin:10px 0 0">هات المفتاح والتوكن من <b dir="ltr">trello.com/app-key</b>. الاتنين بيتخزنوا على الجهاز ده بس، ومش بيدخلوا في الكود ولا في النسخة الاحتياطية.</p>
+    <p class="muted" style="margin:10px 0 0">هات المفتاح والتوكن من <b dir="ltr">trello.com/app-key</b>. القيم المحفوظة بتفضل على الجهاز ده بس، ومش بتدخل في الكود ولا في النسخة الاحتياطية.</p>
     <div id="tStatus">${tStatusMarkup()}</div>
   </div>`;
 }
 
 async function tConnect() {
-  const key = tCleanSecret(val('tKey'));
-  const token = tCleanSecret(val('tToken'));
-  if ($('#tKey')) $('#tKey').value = key;
-  if ($('#tToken')) $('#tToken').value = token;
+  const { key, token } = tDraftCredentials();
   if (!key) return tSetStatus(T_ERR.emptyKey, 'error');
   if (!token) return tSetStatus(T_ERR.emptyToken, 'error');
   toast('بتأكد من الحساب…');
-  const prev = tConn || tLoad();
+  tSave({ key, token, username: '', name: '', connected: false });
   try {
     const me = await tApi('/members/me', { fields: 'fullName,username' }, null, { key, token });
-    tSave({ key, token, username: (me && me.username) || '', name: (me && me.fullName) || '' });
+    tSave({ key, token, username: (me && me.username) || '', name: (me && me.fullName) || '', connected: true });
     const write = await tCheckPerm();
     const status = write === false ? 'اتصال Trello شغال، لكن التوكن قراءة بس. التعديل متوقف لحد ما تربط توكن بصلاحية Read and Write.' : 'الاتصال بـTrello شغال ✓ — قراءة وتعديل.';
+    tPendingCredentials = { key: '', token: '' };
     tSetStatus(status, write === false ? 'info' : 'ok');
     logEvt('ربط Trello', ((me && me.username) || '') + (write === false ? ' — قراءة بس' : ''), true);
     render();
   } catch (e) {
-    tConn = prev || null;
-    if (prev) tSave(prev); else tForget();
+    tSave({ key, token, username: '', name: '', connected: false });
+    tPendingCredentials = { key: '', token: '' };
     tSetStatus(e.message, 'error');
     logEvt('ربط Trello', e.message, false);
     render();
@@ -159,12 +200,8 @@ async function tConnect() {
 let tTestBusy = false;
 async function tTestConnection(button) {
   if (tTestBusy) return;
-  const keyInput = $('#tKey'), tokenInput = $('#tToken');
   const stored = tLoad();
-  const key = tCleanSecret(keyInput ? keyInput.value : (stored && stored.key));
-  const token = tCleanSecret(tokenInput ? tokenInput.value : (stored && stored.token));
-  if (keyInput) keyInput.value = key;
-  if (tokenInput) tokenInput.value = token;
+  const { key, token } = tDraftCredentials();
   if (!key) return tSetStatus(T_ERR.emptyKey, 'error');
   if (!token) return tSetStatus(T_ERR.emptyToken, 'error');
 
@@ -173,14 +210,21 @@ async function tTestConnection(button) {
   try {
     const me = await tApi('/members/me', { fields: 'fullName,username' }, null, { key, token });
     const username = (me && me.username) ? ' @' + me.username : '';
-    tSetStatus('الاتصال بـTrello شغال ✓' + username, 'ok');
+    const matchesSaved = !!(stored && key === stored.key && token === stored.token);
+    const status = matchesSaved ? 'الاتصال بـTrello شغال ✓' + username : 'الاتصال بالقيم اللي لصقتها شغال ✓' + username + '. لسه مش محفوظة، اضغط «حفظ وربط».';
+    tSetStatus(status, 'ok');
     logEvt('اختبار اتصال Trello', (me && me.username) || 'الاتصال شغال', true);
-    if (!keyInput && stored) {
-      tSave(Object.assign({}, stored, { username: (me && me.username) || '', name: (me && me.fullName) || '' }));
+    if (stored && key === stored.key && token === stored.token) {
+      tSave(Object.assign({}, stored, { username: (me && me.username) || '', name: (me && me.fullName) || '', connected: true }));
       await tCheckPerm();
+      tPendingCredentials = { key: '', token: '' };
       render();
     }
   } catch (e) {
+    if (stored && key === stored.key && token === stored.token && (e.message === T_ERR.auth || e.message === T_ERR.gone)) {
+      tSave(Object.assign({}, stored, { connected: false }));
+      render();
+    }
     tSetStatus(e.message, 'error');
     logEvt('اختبار اتصال Trello', e.message, false);
   } finally {
@@ -192,33 +236,25 @@ async function tTestConnection(button) {
 function tDisconnect() {
   if (!confirm('قطع الربط بـTrello؟ MONO مش هيقرا بورداتك لحد ما تربط تاني.')) return;
   const was = tUser();
+  tPendingCredentials = { key: '', token: '' };
   tForget();
   logEvt('قطع ربط Trello', was, true);
   render(); toast('اتقطع الربط بـTrello');
 }
 
 document.addEventListener('input', e => {
-  if (!e.target || !['tKey', 'tToken'].includes(e.target.id)) return;
-  const raw = e.target.value;
-  const caret = e.target.selectionStart == null ? raw.length : e.target.selectionStart;
-  const clean = tCleanSecret(raw);
-  if (clean === raw) return;
-  const cleanCaret = tCleanSecret(raw.slice(0, caret)).length;
-  e.target.value = clean;
-  try { e.target.setSelectionRange(cleanCaret, cleanCaret); } catch (err) {}
+  if (!e.target || e.target.id !== 'tCredentialPaste') return;
+  const value = e.target.value;
+  e.target.value = '';
+  tStorePastedValues(value);
 });
 
 document.addEventListener('paste', e => {
   const input = e.target;
-  if (!input || !['tKey', 'tToken'].includes(input.id)) return;
+  if (!input || input.id !== 'tCredentialPaste') return;
   e.preventDefault();
   const clip = e.clipboardData || window.clipboardData;
-  const clean = tCleanSecret(clip ? clip.getData('text') : '');
-  const start = input.selectionStart == null ? input.value.length : input.selectionStart;
-  const end = input.selectionEnd == null ? start : input.selectionEnd;
-  if (typeof input.setRangeText === 'function') input.setRangeText(clean, start, end, 'end');
-  else input.value = input.value.slice(0, start) + clean + input.value.slice(end);
-  input.dispatchEvent(new Event('input', { bubbles: true }));
+  tStorePastedValues(clip ? clip.getData('text') : '');
 });
 
 document.addEventListener('click', e => {
@@ -229,7 +265,12 @@ document.addEventListener('click', e => {
   else if (a === 'tTest') tTestConnection(el);
   else if (a === 'tDismissStatus') tClearStatus();
   else if (a === 'tOff') tDisconnect();
-  else if (a === 'tEdit') { tForget(); render(); }
+  else if (a === 'tEdit') {
+    const current = tLoad();
+    tPendingCredentials = { key: (current && current.key) || '', token: (current && current.token) || '' };
+    tForget();
+    render();
+  }
   else if (a === 'tBoards') tBoardsSheet();
   else if (a === 'tBackCard') tCardSheet();
   else if (a === 'tCardEdit') tCardEditSheet();
