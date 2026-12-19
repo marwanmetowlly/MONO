@@ -190,3 +190,36 @@ input[type=range]{accent-color:var(--blue)}
 .seg button{flex:1;border:0;border-radius:0;background:var(--card);padding:9px 8px;font-size:13.5px;color:var(--muted)}
 .seg button+button{border-inline-start:1px solid var(--line)}
 .seg button.on{background:var(--grad);color:#fff;font-weight:700}
+
+/* ---------- مكالمة صوتية مع وكيل (زرار تكلم) ---------- */
+.call{position:fixed;inset:0;z-index:25;background:var(--bg);display:flex;flex-direction:column;
+  padding:12px 14px calc(12px + env(safe-area-inset-bottom));padding-top:calc(12px + env(safe-area-inset-top))}
+.call-top{display:flex;align-items:center;gap:10px}
+.call-status{text-align:center;color:var(--muted);font-size:13.5px;margin:8px 0 4px;min-height:22px}
+.call-body{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:6px 0}
+.bub{max-width:86%;padding:9px 12px;border-radius:14px;font-size:14.5px;line-height:1.65;overflow-wrap:anywhere}
+.bub.me{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-end-start-radius:5px}
+.bub.ag{align-self:flex-end;background:rgba(59,130,246,.10);border:1px solid var(--line);border-end-end-radius:5px}
+.bub.bad{align-self:center;color:var(--bad);border:1px solid var(--bad);font-size:13px;max-width:94%;text-align:center}
+.bub.ag p{margin:0 0 6px}
+.bub.ag p:last-child{margin:0}
+.bub.ag table{font-size:12.5px}
+.call-live{margin-top:6px;padding:8px 12px;border:1px dashed var(--line);border-radius:12px;font-size:14px;background:var(--card)}
+.call-live.hidden{display:none}
+.call-type{margin-top:8px}
+.call-bar{display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:10px}
+.call-mic{width:78px;height:78px;border-radius:50%;border:0;background:var(--grad);color:#fff;font-size:30px;
+  display:grid;place-items:center;box-shadow:0 8px 24px rgba(59,130,246,.35)}
+.call-mic.on{animation:callpulse 1.2s infinite}
+.call-mic.think{opacity:.55}
+@keyframes callpulse{0%{box-shadow:0 0 0 0 rgba(220,38,38,.35)}70%{box-shadow:0 0 0 14px rgba(220,38,38,0)}100%{box-shadow:0 0 0 0 rgba(220,38,38,0)}}
+.call-mini{font-size:12.5px;padding:6px 10px;border-radius:99px}
+.call-mini.on{border-color:var(--blue);color:var(--blue);background:rgba(59,130,246,.10)}
+.chip .av{vertical-align:-4px;margin-inline-end:2px}
+
+/* ---------- زرار المكالمة جنب اسم الوكيل ---------- */
+.name-row{display:flex;align-items:center;gap:8px;flex-wrap:nowrap}
+.name-row h3{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.call-btn{flex:0 0 auto;width:30px;height:30px;padding:0;border:0;border-radius:50%;background:var(--grad);color:#fff;
+  font-size:15px;line-height:1;display:grid;place-items:center;box-shadow:0 2px 8px rgba(59,130,246,.35)}
+.call-btn:active{transform:scale(.94)}

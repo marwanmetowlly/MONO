@@ -220,10 +220,12 @@ function say(text, a, onDone) {
     if (my !== ttsSeq) return;
     if (i >= parts.length) { if (onDone) onDone(); return; }
     const u = new SpeechSynthesisUtterance(parts[i++]);
-    if (chosen) { u.voice = chosen; u.lang = chosen.lang; }
-    else if (v && /^ar/i.test(v.lang)) { u.voice = v; u.lang = v.lang; }
-    else u.lang = arabic ? 'ar' : (v ? v.lang : 'ar-EG');
-    if (pitch && pitch !== 1) u.pitch = Math.max(0.1, Math.min(2, pitch));
+    try {
+      if (chosen) { u.voice = chosen; u.lang = chosen.lang; }
+      else if (v && /^ar/i.test(v.lang)) { u.voice = v; u.lang = v.lang; }
+      else u.lang = arabic ? 'ar' : (v ? v.lang : 'ar-EG');
+      if (pitch && pitch !== 1) u.pitch = Math.max(0.1, Math.min(2, pitch));
+    } catch (e) {}   /* صوت مش سليم على الجهاز: نكمل بالافتراضي بدل ما نقف */
     u.onend = next;
     u.onerror = () => { if (my === ttsSeq && onDone) onDone(); };
     try { speechSynthesis.speak(u); } catch (e) { if (onDone) onDone(); }
@@ -344,6 +346,11 @@ function vHome() {
     <div class="card stat"><b>${cnt('done')}</b><span class="muted">اكتمل</span></div>
     <div class="card stat"><b>${cnt('failed')}</b><span class="muted">فشل</span></div>
   </div>
+  ${pagents().length ? `<div class="card">
+    <div class="row between"><h3>🎙 اتكلم مع وكيل</h3><span class="badge">صوت</span></div>
+    <p class="muted">دوس، اتكلم، والوكيل يرد عليك بصوته. الأصوات من جهازك — من غير رصيد ولا مفتاح صوت.</p>
+    <div class="chips">${pagents().map(a => `<button class="chip" data-act="call" data-id="${a.id}"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false"><path fill="currentColor" d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1C10.4 21 3 13.6 3 4.5c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg> ${avHTML(a, 18)} ${esc(a.name)}</button>`).join('')}</div>
+  </div>` : ''}
   ${wait.length ? `<div class="card"><h3>في انتظار موافقتك (${wait.length})</h3>${wait.map(t => `<div class="row between" style="margin-top:8px"><span>${esc(t.title)}</span><button data-act="task" data-id="${t.id}">راجع</button></div>`).join('')}</div>` : ''}
   ${!pagents().length ? `<div class="card"><h3>ابدأ بوكيل</h3><p class="muted">أضف وكيل من القوالب أو اصنع واحد بنفسك.</p><button class="primary" data-act="tab" data-v="agents">الوكلاء</button></div>` : ''}`;
 }
@@ -356,7 +363,9 @@ function vAgents() {
       <div class="row between" style="gap:10px;flex-wrap:nowrap;align-items:flex-start">
         <div class="row" style="gap:10px;flex-wrap:nowrap;min-width:0">
           ${avHTML(a, 44)}
-          <div style="min-width:0"><h3>${esc(a.name)}</h3><span class="muted agent-meta">${esc(a.role || '')}</span><span class="muted agent-meta">🔊 ${esc(voiceLabel(a))}</span></div>
+          <div style="min-width:0">
+            <div class="name-row"><h3>${esc(a.name)}</h3><button class="call-btn" data-act="call" data-id="${a.id}" title="مكالمة صوتية مع ${esc(a.name)}" aria-label="مكالمة صوتية مع ${esc(a.name)}"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path fill="currentColor" d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1C10.4 21 3 13.6 3 4.5c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg></button></div>
+            <span class="muted agent-meta">${esc(a.role || '')}</span><span class="muted agent-meta">🔊 ${esc(voiceLabel(a))}</span></div>
         </div>
         <div class="row" style="flex:0 0 auto"><button data-act="editAgent" data-id="${a.id}">تعديل</button><button data-act="newTaskFor" data-id="${a.id}">مهمة</button></div>
       </div>
@@ -1812,6 +1821,7 @@ document.addEventListener('click', async e => {
     case 'reject': { const t = task(id); t.status = 'proposed'; logEvt('رفض مخرج', t.title + ' — بواسطة: المستخدم', false, (agent(t.agentId) || {}).name); save(); closeSheet(); render(); break; }
     case 'copy': copyText(task(id).output); break;
     case 'speak': speakReply(id); break;
+    case 'call': callOpen(id); break;
     case 'exportPdf': exportPDF(id); break;
     case 'exportWord': exportWord(id); break;
     case 'exportCsv': exportCSV(id); break;
