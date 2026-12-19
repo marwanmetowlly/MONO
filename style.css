@@ -117,3 +117,13 @@ button:disabled{opacity:.5;cursor:default}
 .g-card .g-dot{width:10px;height:10px;border-radius:50%;background:var(--muted);display:inline-block}
 .g-card .g-dot.on{background:var(--ok);box-shadow:0 0 0 4px rgba(22,163,74,.15)}
 .g-card b{font-weight:700}
+
+/* ---------- قائمة درايف ---------- */
+.g-list{margin-top:6px;max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:12px}
+.g-row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid var(--line)}
+.g-row:last-child{border-bottom:0}
+.g-main{min-width:0}
+.g-name{font-size:14px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46vw}
+.g-row button{padding:6px 12px;font-size:13px}
+.g-no{font-size:12px}
+.hidden{display:none}

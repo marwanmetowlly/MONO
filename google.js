@@ -132,6 +132,11 @@ async function gConnect() {
   }
 }
 
+async function gOpenDrive() {
+  if (!gTok && !gLoadState()) return toast('اربط حساب جوجل الأول');
+  driveSheet();
+}
+
 function gDisconnect() {
   if (!confirm('قطع الربط بجوجل؟ MONO مش هيقدر يقرا درايف لحد ما تربط تاني.')) return;
   try { if (window.google && google.accounts && google.accounts.oauth2 && gTok) google.accounts.oauth2.revoke(gTok.access_token, () => {}); } catch (e) {}
@@ -149,7 +154,7 @@ function googleCard() {
   return `<div class="card g-card">
     <div class="row between"><h3>جوجل (درايف ودوكس وشيتس)</h3><span class="g-dot ${on ? 'on' : ''}"></span></div>
     ${on ? `<p class="muted">متصل${mail ? ' بحساب <b dir="ltr">' + esc(mail) + '</b>' : ''}. MONO بيقرا ملفاتك ويكتب ملفات جديدة لما تطلب، والتوكن متخزن على الجهاز ده بس.</p>
-      <div class="row"><button data-gact="gReconnect">تحديث الصلاحية</button><button class="danger" data-gact="gOff">قطع الربط</button></div>`
+      <div class="row"><button data-gact="gDrive">تصفح درايف</button><button data-gact="gReconnect">تحديث الصلاحية</button><button class="danger" data-gact="gOff">قطع الربط</button></div>`
     : `<p class="muted">اربط حساب جوجل عشان تتصفح درايف، تفتح Google Doc أو Sheet وتقراه، وتصدّر رد الوكيل كملف جديد في درايف. الدخول بيحصل في المتصفح عند جوجل، ومفيش client secret في التطبيق.</p>
       <button class="primary" data-gact="gOn">ربط حساب جوجل</button>`}
     <p class="muted" style="margin:10px 0 0">الصلاحيات المطلوبة: قراءة ملفات درايف، وإنشاء ملفات جديدة، وشيتس. مش بيتمسح حاجة، ومفيش قراءة لبريد أو كالندر في المرحلة دي.</p>
@@ -163,4 +168,103 @@ document.addEventListener('click', e => {
   if (a === 'gOn') gConnect();
   else if (a === 'gOff') gDisconnect();
   else if (a === 'gReconnect') gConnect();
+  else if (a === 'gDrive') gOpenDrive();
+  else if (a === 'gMore') gLoadPage(false);
+  else if (a === 'gClose') closeSheet();
 });
+
+/* ---------- تصفح درايف ---------- */
+const G_DOC = 'application/vnd.google-apps.document';
+const G_SHEET = 'application/vnd.google-apps.spreadsheet';
+const G_FOLDER = 'application/vnd.google-apps.folder';
+const G_DRIVE_FIELDS = 'nextPageToken,files(id,name,mimeType,modifiedTime,size,owners(displayName))';
+let gDrv = { q: '', files: [], next: null, busy: false, req: 0 };
+
+function gTypeLabel(mime) {
+  if (mime === G_DOC) return 'مستند';
+  if (mime === G_SHEET) return 'جدول';
+  if (mime === G_FOLDER) return 'فولدر';
+  if (mime === 'application/pdf') return 'PDF';
+  if (/presentation/.test(mime)) return 'عرض';
+  if (/image\//.test(mime)) return 'صورة';
+  if (/wordprocessing|msword/.test(mime)) return 'Word';
+  if (/spreadsheet|ms-excel|csv/.test(mime)) return 'Excel';
+  return 'ملف';
+}
+function gCanOpen(mime) { return mime === G_DOC || mime === G_SHEET; }
+function gDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso); if (isNaN(d)) return '';
+  return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+function gSize(n) {
+  const b = Number(n || 0); if (!b) return '';
+  if (b < 1024) return b + ' بايت';
+  if (b < 1048576) return Math.round(b / 1024) + ' ك.ب';
+  return (b / 1048576).toFixed(1) + ' م.ب';
+}
+
+async function gList(q, pageToken) {
+  const p = new URLSearchParams({
+    pageSize: '30',
+    fields: G_DRIVE_FIELDS,
+    orderBy: 'modifiedTime desc',
+    q: q ? "name contains '" + q.replace(/'/g, "\\'") + "' and trashed = false" : 'trashed = false'
+  });
+  if (pageToken) p.set('pageToken', pageToken);
+  const r = await gJson('/drive/v3/files?' + p.toString());
+  return { files: (r && r.files) || [], next: (r && r.nextPageToken) || null };
+}
+
+function driveSheet() {
+  gDrv = { q: '', files: [], next: null, busy: false, req: 0 };
+  openSheet(`<div class="row between"><h2>درايف</h2><span class="muted g-acct" dir="ltr">${esc(gEmail())}</span></div>
+    <input id="gSearch" type="search" placeholder="دوّر باسم الملف…" autocomplete="off" dir="auto">
+    <div class="muted" style="margin:8px 0 4px">المستندات والجداول بتتفتح وتتقري كنص. غير كده بيتعرض نوعه بس.</div>
+    <div id="gList" class="g-list"><div class="empty">بجيب ملفاتك…</div></div>
+    <div class="row" style="margin-top:12px"><button data-gact="gMore" id="gMore" class="hidden">عرض المزيد</button><button data-gact="gClose">إغلاق</button></div>`);
+  gLoadPage(true);
+}
+
+function gRowsHTML() {
+  if (!gDrv.files.length) return '<div class="empty">' + (gDrv.q ? 'مفيش ملفات بالاسم ده.' : 'مفيش ملفات في درايف.') + '</div>';
+  return gDrv.files.map((f, i) => `<div class="g-row">
+      <div class="g-main"><div class="g-name">${esc(f.name)}</div>
+        <div class="muted">${gTypeLabel(f.mimeType)}${f.modifiedTime ? ' • ' + gDate(f.modifiedTime) : ''}${f.size ? ' • ' + gSize(f.size) : ''}</div></div>
+      ${gCanOpen(f.mimeType) ? `<button data-gact="gOpen" data-i="${i}">فتح</button>` : '<span class="muted g-no">—</span>'}
+    </div>`).join('');
+}
+
+function gPaint() {
+  const el = $('#gList'); if (!el) return;
+  el.innerHTML = gRowsHTML();
+  const more = $('#gMore'); if (more) more.classList.toggle('hidden', !gDrv.next);
+}
+
+async function gLoadPage(reset) {
+  if (gDrv.busy) return;
+  const my = ++gDrv.req;
+  gDrv.busy = true;
+  const el = $('#gList');
+  if (el && reset) el.innerHTML = '<div class="empty">بجيب ملفاتك…</div>';
+  try {
+    const r = await gList(gDrv.q, reset ? null : gDrv.next);
+    if (my !== gDrv.req) return;
+    gDrv.files = reset ? r.files : gDrv.files.concat(r.files);
+    gDrv.next = r.next;
+    gDrv.busy = false;
+    gPaint();
+  } catch (e) {
+    gDrv.busy = false;
+    if (el) el.innerHTML = '<div class="err">' + esc(e.message) + '</div>';
+  }
+}
+
+let gSearchTimer;
+function gSearchInput(v) {
+  gDrv.q = String(v || '').trim();
+  clearTimeout(gSearchTimer);
+  gSearchTimer = setTimeout(() => gLoadPage(true), 420);
+}
+
+document.addEventListener('input', e => { if (e.target && e.target.id === 'gSearch') gSearchInput(e.target.value); });
