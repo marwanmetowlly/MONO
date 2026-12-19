@@ -101,3 +101,14 @@ button:disabled{opacity:.5;cursor:default}
 .exp button{border:0;border-radius:0;background:transparent;padding:4px 12px;font-size:13px}
 .exp button+button{border-inline-start:1px solid var(--line)}
 .exp button:active{background:var(--bg)}
+
+/* ---------- إرفاق ملف في المهمة (📎) ---------- */
+.attach-row{display:flex;gap:8px;align-items:flex-start}
+.attach-row textarea{flex:1 1 auto;min-width:0}
+.attach-btn{flex:0 0 auto;padding:10px 12px;font-size:18px;line-height:1.2}
+.file-chip{display:inline-flex;align-items:center;gap:8px;max-width:100%;margin-top:8px;padding:6px 10px;border:1px solid var(--line);border-radius:99px;background:var(--bg);font-size:13px}
+.file-chip.hidden{display:none}
+.file-chip .fname{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file-chip .fsize{color:var(--muted);font-size:12px;white-space:nowrap}
+.file-chip .chip-x{border:0;background:none;padding:0 2px;font-size:17px;line-height:1;color:var(--bad);cursor:pointer}
+.exp button.off{opacity:.4}

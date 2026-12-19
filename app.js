@@ -240,6 +240,20 @@ async function speak(id) {
 }
 
 /* ---------- تشغيل المهام ---------- */
+/* نص المهمة اللي بيروح للموديل: التفاصيل + الملف المرفق (لو فيه) داخل علامات واضحة */
+function userPrompt(t, ctx) {
+  let u = 'المهمة: ' + t.title + '\n' + (t.details || '');
+  const att = t.att;
+  if (att && att.text) {
+    const nm = att.name || 'ملف';
+    u += '\n\nالملف المرفق: "' + nm + '" — ده نص مستخرج من ملف اتبعت مع المهمة.' +
+      '\n<<<بداية الملف: ' + nm + '>>>\n' + att.text + '\n<<<نهاية الملف: ' + nm + '>>>' +
+      (att.truncated ? '\n(ملاحظة: نص الملف أطول من الحد، فاتقطع عند ' + String(att.text.length) + ' حرف. لو محتاج الباقي اطلبه.)' : '');
+  }
+  if (ctx) u += '\n\nسياق من مهام سابقة في نفس المشروع:\n' + ctx;
+  return u;
+}
+
 const running = new Set();
 async function runTask(id) {
   const t = task(id); if (!t || running.has(id)) return false;
@@ -249,7 +263,7 @@ async function runTask(id) {
   const ctx = S.tasks.filter(x => x.pid === t.pid && x.id !== t.id && x.status === 'done' && x.output).slice(-3)
     .map(x => `--- مخرج مهمة "${x.title}" ---\n${x.output.slice(0, 1500)}`).join('\n\n');
   const system = GREETING + '\n\nابدأ كل رد بالسطر الأول حرفيًا على سطر منفصل، ثم نفّذ المهمة.\n\n' + a.instructions + '\n\nقواعد ثابتة:\n- اشتغل داخل نص الرد فقط. ما تدّعيش إنك نفذت حاجة خارجه (نشر، إرسال، حجز...).\n- لو ناقصك معلومة قول كده صراحة بدل التخمين.\n- الرد بنفس لغة المهمة.\n\nبيانات المشروع "' + p.name + '":\n' + (p.brief || '(مفيش brief)');
-  const user = 'المهمة: ' + t.title + '\n' + (t.details || '') + (ctx ? '\n\nسياق من مهام سابقة في نفس المشروع:\n' + ctx : '');
+  const user = userPrompt(t, ctx);
   running.add(id); t.status = 'running'; t.error = ''; save(); render();
   try {
     t.output = await callLLM(system, user);
@@ -382,14 +396,21 @@ function agentForm(a) {
 function taskForm(t, agentId) {
   if (!pagents().length) return toast('أضف وكيل الأول');
   t = t || { title: '', details: '', agentId: agentId || pagents()[0].id, needsApproval: false, target: '', when: '' };
+  attState = t.att && t.att.text ? { name: t.att.name, text: t.att.text, chars: t.att.chars || t.att.text.length, truncated: !!t.att.truncated } : null;
+  attBusy = false;
   openSheet(`<h2>${t.id ? 'تعديل مهمة' : 'مهمة جديدة'}</h2>
     <label>العنوان</label><input id="tTitle" value="${esc(t.title)}">
-    <label>التفاصيل</label><textarea id="tDet">${esc(t.details)}</textarea>
+    <label>التفاصيل</label>
+    <div class="attach-row"><textarea id="tDet">${esc(t.details)}</textarea><button type="button" class="attach-btn" data-act="pickFile" title="إرفاق ملف (PDF / Word / TXT / CSV / MD)" aria-label="إرفاق ملف">📎</button></div>
+    <input id="tFile" type="file" accept=".pdf,.docx,.txt,.csv,.md" style="display:none">
+    <div id="tChip" class="file-chip hidden"></div>
+    <p class="muted" style="margin:6px 0 0">ملف واحد: PDF أو Word (docx) أو TXT أو CSV أو MD — بيتقرأ على جهازك وبيتبعت مع المهمة.</p>
     <label>الوكيل</label><select id="tAgent">${pagents().map(a => `<option value="${a.id}" ${a.id === t.agentId ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>
     <label><input type="checkbox" id="tAppr" style="width:auto" ${t.needsApproval ? 'checked' : ''}> مخرج حساس (حزمة نشر): يحتاج موافقتي قبل الاعتماد</label>
     <label>الحساب المقصود (اختياري)</label><input id="tTarget" value="${esc(t.target || '')}" placeholder="مثلاً: صفحة فيسبوك سوشي أول مرة">
     <label>الموعد المقترح (اختياري)</label><input id="tWhen" value="${esc(t.when || '')}" placeholder="مثلاً: الخميس 8 مساءً">
     <div class="row" style="margin-top:14px"><button class="primary" data-act="saveTask" data-id="${t.id || ''}">حفظ</button><button data-act="close">إلغاء</button></div>`);
+  renderAttChip();
 }
 function projectForm(p) {
   p = p || { name: '', brief: '' };
@@ -402,11 +423,12 @@ function projectForm(p) {
 function taskSheet(id) {
   const t = task(id); if (!t) return;
   const a = agent(t.agentId, t.pid);
+  const hasTable = mdTables(t.output || '').length > 0;
   openSheet(`<div class="row between"><h2>${esc(t.title)}</h2>${badge(t.status)}</div>
-    <div class="muted">${a ? esc(a.name) : 'وكيل محذوف'}${t.target ? ' • الحساب: ' + esc(t.target) : ''}${t.when ? ' • الموعد: ' + esc(t.when) : ''}</div>
+    <div class="muted">${a ? esc(a.name) : 'وكيل محذوف'}${t.target ? ' • الحساب: ' + esc(t.target) : ''}${t.when ? ' • الموعد: ' + esc(t.when) : ''}${t.att ? ' • 📎 ' + esc(t.att.name) : ''}</div>
     ${t.details ? `<p>${esc(t.details).replace(/\n/g, '<br>')}</p>` : ''}
     ${t.error ? `<div class="err">${esc(t.error)}</div>` : ''}
-    ${t.output ? `<div class="row between" style="margin-top:10px"><span class="muted">رد الوكيل</span><div class="row" style="gap:6px"><button data-act="speak" data-id="${t.id}" style="font-size:13px;padding:4px 10px">🔊 اسمع</button><span class="exp" role="group" aria-label="تصدير الرد"><button data-act="exportPdf" data-id="${t.id}" title="تصدير PDF">PDF</button><button data-act="exportWord" data-id="${t.id}" title="تصدير Word">Word</button></span></div></div><div class="output">${esc(t.output)}</div>` : ''}
+    ${t.output ? `<div class="row between" style="margin-top:10px"><span class="muted">رد الوكيل</span><div class="row" style="gap:6px"><button data-act="speak" data-id="${t.id}" style="font-size:13px;padding:4px 10px">🔊 اسمع</button><span class="exp" role="group" aria-label="تصدير الرد"><button data-act="exportPdf" data-id="${t.id}" title="تصدير PDF">PDF</button><button data-act="exportWord" data-id="${t.id}" title="تصدير Word">Word</button><button data-act="exportCsv" data-id="${t.id}" class="${hasTable ? '' : 'off'}" aria-disabled="${hasTable ? 'false' : 'true'}" title="${hasTable ? 'تصدير الجدول كـCSV' : 'CSV محتاج جدول في الرد'}">CSV</button></span></div></div><div class="output">${esc(t.output)}</div>` : ''}
     ${t.status === 'approval' ? `<div class="card" style="margin-top:12px"><h3>طلب موافقة</h3>
       <div class="muted">الوكيل: ${a ? esc(a.name) : '—'}<br>الفعل: اعتماد المخرج كحزمة نشر<br>الحساب المقصود: ${esc(t.target || 'غير محدد')}<br>الأثر: MONO مش بينشر حاجة بنفسه. الاعتماد بيجهّز حزمة تنزّلها وتنشرها يدوي.</div>
       <div class="row" style="margin-top:10px"><button class="ok" data-act="approve" data-id="${t.id}">موافقة</button><button class="danger" data-act="reject" data-id="${t.id}">رفض</button></div></div>` : ''}
@@ -631,6 +653,206 @@ async function exportWord(id) {
   }
 }
 
+/* ---------- استيراد ملف للمهمة: PDF / Word / TXT / CSV / MD ---------- */
+const FILE_LIMIT = 20000;   // أقصى عدد حروف بتتبعت للموديل من الملف
+const ATT_EXT = ['pdf', 'docx', 'txt', 'csv', 'md'];
+const PDFJS_CDN = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
+const PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+const MAMMOTH_CDN = 'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js';
+let attState = null, attBusy = false;
+
+/* تحميل مكتبة من CDN وقت الحاجة بس (زي مكتبة Word) */
+function loadScript(src, ms) {
+  return new Promise((resolve, reject) => {
+    const sc = document.createElement('script');
+    sc.src = src; sc.async = true;
+    sc.onload = () => resolve(true);
+    sc.onerror = () => reject(new Error('تعذر تحميل المكتبة من النت'));
+    document.head.appendChild(sc);
+    setTimeout(() => reject(new Error('المكتبة اتأخرت في التحميل')), ms || 15000);
+  });
+}
+let pdfLib = null, mammothLib = null;
+function loadPdfJs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  if (!pdfLib) pdfLib = loadScript(PDFJS_CDN).then(() => {
+    if (!window.pdfjsLib) throw new Error('مكتبة PDF مش موجودة');
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+    return window.pdfjsLib;
+  }).catch(e => { pdfLib = null; throw e; });
+  return pdfLib;
+}
+function loadMammoth() {
+  if (window.mammoth) return Promise.resolve(window.mammoth);
+  if (!mammothLib) mammothLib = loadScript(MAMMOTH_CDN).then(() => {
+    if (!window.mammoth) throw new Error('مكتبة Word مش موجودة');
+    return window.mammoth;
+  }).catch(e => { mammothLib = null; throw e; });
+  return mammothLib;
+}
+
+/* توحيد النص: أشكال الحروف العربية (Presentation Forms) بترجع حروف عادية، وتنضيف المسافات */
+function normalizeText(txt) {
+  let s = String(txt == null ? '' : txt).replace(/\r\n?/g, '\n').replace(/\u0000/g, '');
+  try { s = s.normalize('NFKC'); } catch (e) {}
+  return s.replace(/[\u200B\uFEFF]/g, '').replace(/[ \t]+$/gm, '').replace(/\n{4,}/g, '\n\n\n').trim();
+}
+
+/* تجميع قطع نص PDF في سطور: كل سطر على حدة، والسطور من فوق لتحت */
+function pdfItemsToText(items) {
+  const lines = []; let cur = null, curY = null;
+  const flush = () => { if (cur && cur.parts.length) lines.push(cur); cur = null; };
+  (items || []).forEach(it => {
+    if (!it || typeof it.str !== 'string' || !it.str) return;
+    const tr = it.transform || [1, 0, 0, 1, 0, 0];
+    const y = tr[5];
+    if (cur && Math.abs(y - curY) > 2.5) flush();
+    if (!cur) { cur = { y: y, parts: [], endX: null }; curY = y; }
+    const x = tr[4];
+    if (cur.endX != null && it.width != null && Math.abs(x - cur.endX) > 1.2 && !/[\s]$/.test(cur.parts.join('')) && !/^[\s،؛:.,!?]/.test(it.str)) cur.parts.push(' ');
+    cur.parts.push(it.str);
+    cur.endX = x + (it.width || 0);
+    if (it.hasEOL) flush();
+  });
+  flush();
+  lines.sort((a, b) => b.y - a.y);
+  return lines.map(l => l.parts.join('').replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/* بعض ملفات PDF بتطلع لام-ألف كجليف واحد وبترجّعه معكوس (األول بدل الأول). بنصلّح حالة \"ال\" + همزة، وهي الأشهر والأكيد. */
+function fixPdfArabic(s) {
+  return String(s == null ? '' : s)
+    .replace(/\u0627([\u0622\u0623\u0625])\u0644/g, '\u0627\u0644$1')
+    .replace(/ ([\u064B-\u0652])/g, '$1');
+}
+
+async function pdfText(file) {
+  const lib = await loadPdfJs();
+  const buf = await file.arrayBuffer();
+  const doc = await lib.getDocument({ data: new Uint8Array(buf) }).promise;
+  const pages = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i);
+    const tc = await page.getTextContent();
+    pages.push(pdfItemsToText(tc.items));
+  }
+  try { doc.destroy(); } catch (e) {}
+  return fixPdfArabic(normalizeText(pages.filter(Boolean).join('\n\n')));
+}
+
+async function docxText(file) {
+  const lib = await loadMammoth();
+  const out = await lib.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+  return (out && out.value) || '';
+}
+
+async function extractFileText(file, ext) {
+  if (ext === 'pdf') return pdfText(file);
+  if (ext === 'docx') return docxText(file);
+  return await file.text();   // txt / csv / md — UTF-8
+}
+
+function renderAttChip() {
+  const box = $('#tChip'); if (!box) return;
+  if (attBusy) { box.classList.remove('hidden'); box.innerHTML = '<span class="fname">⏳ بقرأ الملف…</span>'; return; }
+  if (!attState) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  box.classList.remove('hidden');
+  box.innerHTML = '<span class="fname" title="' + esc(attState.name) + '">📄 ' + esc(attState.name) + '</span>' +
+    '<span class="fsize">' + String(attState.chars) + ' حرف' + (attState.truncated ? ' • النص اتقطع' : '') + '</span>' +
+    '<button type="button" class="chip-x" data-act="dropFile" aria-label="إزالة الملف" title="إزالة الملف">×</button>';
+}
+
+/* قراءة الملف: لو فشلت بنقول للمستخدم بصراحة وبنسيبه يبعت من غير ملف */
+async function handleFilePick(file, input) {
+  if (!file) return;
+  const ext = String(file.name || '').split('.').pop().toLowerCase();
+  if (ATT_EXT.indexOf(ext) === -1) {
+    if (input) input.value = '';
+    return toast('نوع الملف مش مدعوم — المسموح: PDF، Word (docx)، TXT، CSV، MD');
+  }
+  attBusy = true; renderAttChip();
+  try {
+    const raw = await extractFileText(file, ext);
+    const text = normalizeText(raw);
+    if (!text) throw new Error('الملف مفيهوش نص مقروء');
+    const full = text.length;
+    attState = { name: file.name, text: text.slice(0, FILE_LIMIT), chars: Math.min(full, FILE_LIMIT), truncated: full > FILE_LIMIT };
+    toast(attState.truncated ? 'الملف اتقرأ — النص أطول من الحد فاتقطع' : 'الملف اتقرأ ✓');
+  } catch (err) {
+    attState = null;
+    const why = String((err && err.message) || err).slice(0, 90);
+    toast('تعذر قراءة الملف: ' + why + ' — تقدر تبعت المهمة من غيره');
+  } finally {
+    attBusy = false;
+    if (input) input.value = '';
+    renderAttChip();
+  }
+}
+
+/* ---------- تصدير CSV: جدول ماركداون ← ملف CSV بـUTF-8 BOM (عشان إكسل يفتح العربي صح) ---------- */
+function mdSplitRow(line) {
+  let s = String(line).trim();
+  if (s.charAt(0) === '|') s = s.slice(1);
+  if (s.charAt(s.length - 1) === '|' && s.charAt(s.length - 2) !== '\\') s = s.slice(0, -1);
+  const cells = []; let buf = '';
+  for (let i = 0; i < s.length; i++) {
+    const ch = s.charAt(i);
+    if (ch === '\\' && s.charAt(i + 1) === '|') { buf += '|'; i++; continue; }
+    if (ch === '|') { cells.push(buf.trim()); buf = ''; continue; }
+    buf += ch;
+  }
+  cells.push(buf.trim());
+  return cells;
+}
+function mdSepLine(line) {
+  return /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/.test(String(line).trim());
+}
+/* كل جدول = مصفوفة صفوف؛ الصف الأول هو العناوين. الجداول اللي صف واحد بس (عنوان من غير بيانات) مش جدول. */
+function mdTables(text) {
+  const lines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
+  const out = []; let cur = null;
+  lines.forEach(line => {
+    if (line.indexOf('|') === -1) { cur = null; return; }
+    if (mdSepLine(line)) return;
+    const cells = mdSplitRow(line);
+    if (cells.length < 2) { cur = null; return; }
+    if (!cur) { cur = []; out.push(cur); }
+    cur.push(cells);
+  });
+  return out.filter(rows => rows.length >= 2);
+}
+function csvCell(v) {
+  const s = String(v == null ? '' : v).replace(/<br\s*\/?>/gi, '\n').replace(/\*\*(.+?)\*\*/g, '$1').replace(/`/g, '').trim();
+  if (/[",\r\n]/.test(s) || /^\s|\s$/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+function tableToCSV(rows) {
+  const width = rows.reduce((m, r) => Math.max(m, r.length), 0);
+  const lines = rows.map(r => {
+    const cells = [];
+    for (let i = 0; i < width; i++) cells.push(csvCell(r[i]));
+    return cells.join(',');
+  });
+  return '\uFEFF' + lines.join('\r\n') + '\r\n';
+}
+function csvFiles(t) {
+  const tables = mdTables((t && t.output) || '');
+  const base = exportName(t, 'csv').replace(/\.csv$/i, '');
+  return tables.map((rows, i) => ({
+    name: tables.length > 1 ? base + '-' + (i + 1) + '.csv' : base + '.csv',
+    blob: new Blob([tableToCSV(rows)], { type: 'text/csv;charset=utf-8' })
+  }));
+}
+function exportCSV(id) {
+  const t = task(id); if (!t) return;
+  const files = csvFiles(t);
+  if (!files.length) return toast('CSV محتاج جدول في الرد — الرد ده مفيهوش جدول');
+  files.forEach(f => saveBlob(f.name, f.blob));
+  const a = agent(t.agentId, t.pid);
+  logEvt('تصدير CSV', t.title + ' — ' + files.length + ' جدول', true, a ? a.name : '');
+  toast(files.length > 1 ? 'اتصدّر ' + files.length + ' ملف CSV' : 'اتصدّر CSV ✓');
+}
+
 /* ---------- الأحداث ---------- */
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]');
@@ -669,7 +891,7 @@ document.addEventListener('click', async e => {
     case 'editTask': taskForm(task(id)); break;
     case 'saveTask': {
       const title = val('tTitle').trim(); if (!title) return toast('اكتب عنوان المهمة');
-      const d = { title, details: val('tDet'), agentId: val('tAgent'), needsApproval: $('#tAppr').checked, target: val('tTarget'), when: val('tWhen') };
+      const d = { title, details: val('tDet'), agentId: val('tAgent'), needsApproval: $('#tAppr').checked, target: val('tTarget'), when: val('tWhen'), att: attState ? { name: attState.name, text: attState.text, chars: attState.chars, truncated: !!attState.truncated } : null };
       if (id) Object.assign(task(id), d);
       else { S.tasks.push({ id: uid(), pid: proj().id, status: 'proposed', output: '', error: '', ...d }); logEvt('إنشاء مهمة', title); }
       save(); closeSheet(); S.tab = 'tasks'; render(); break;
@@ -684,6 +906,9 @@ document.addEventListener('click', async e => {
     case 'speak': speak(id); break;
     case 'exportPdf': exportPDF(id); break;
     case 'exportWord': exportWord(id); break;
+    case 'exportCsv': exportCSV(id); break;
+    case 'pickFile': { const f = $('#tFile'); if (f) f.click(); break; }
+    case 'dropFile': attState = null; attBusy = false; renderAttChip(); toast('اتشال الملف'); break;
     case 'pkg': {
       const t = task(id), a = agent(t.agentId) || {};
       const md = `# حزمة نشر يدوي\n\n- المشروع: ${proj().name}\n- العنوان: ${t.title}\n- الحساب المقصود: ${t.target || '—'}\n- الموعد المقترح: ${t.when || '—'}\n- الوكيل: ${a.name || '—'}\n- وافق عليه المستخدم: ${t.approved ? 'نعم' : 'لا'}\n\n---\n\n${t.output}\n`;
@@ -717,6 +942,7 @@ function saveAI() {
 document.addEventListener('change', e => {
   if (e.target.id === 'sProvider') { $('#compatBox').style.display = e.target.value === 'openai' ? '' : 'none'; }
   if (e.target.id === 'sTheme') { S.settings.theme = e.target.value; save(); applyTheme(); }
+  if (e.target.id === 'tFile') { handleFilePick(e.target.files && e.target.files[0], e.target); return; }
   if (e.target.id === 'impFile') {
     const f = e.target.files[0]; if (!f) return;
     const r = new FileReader();
