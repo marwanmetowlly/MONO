@@ -417,19 +417,23 @@ function voiceLabel(a) {
 function voiceOptions(sel) {
   const list = arFirst(loadVoices());
   const ar = list.filter(v => /^ar/i.test(v.lang)), other = list.filter(v => !/^ar/i.test(v.lang));
-  const opt = v => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === sel ? 'selected' : ''}>${esc(v.name)} — ${esc(v.lang)}</option>`;
+  /* أصوات الجهاز مفيش فيها بيانات جنس — بناخد بس اللي اسمه بيقولها صريح */
+  const devG = n => (/\bfemale\b/i.test(n) ? 'بنت' : (/\bmale\b/i.test(n) ? 'راجل' : ''));
+  const opt = v => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === sel ? 'selected' : ''}>${esc(v.name)} — ${esc(v.lang)}${devG(v.name) ? ' — ' + devG(v.name) : ''}</option>`;
   const hasGmKey = !!(localStorage.getItem(KEY) || '');
   const libVoices = (typeof gmAgentVoices === 'function' ? (gmAgentVoices() || []) : []);
   const pre = (typeof GM_VOICES !== 'undefined' ? GM_VOICES : []);
-  const gmOpt = (id, name) => `<option value="gm:${esc(id)}" ${('gm:' + id) === sel ? 'selected' : ''}>${esc(name)}</option>`;
+  const gLabel = (typeof gmGenderLabel === 'function' ? gmGenderLabel : () => '');
+  const preGender = (typeof gmPreGender === 'function' ? gmPreGender() : {});
+  const gmOpt = (id, name, g) => `<option value="gm:${esc(id)}" ${('gm:' + id) === sel ? 'selected' : ''}>${esc(name + (g ? ' — ' + g : ''))}</option>`;
   let gmGroup = '';
   if (hasGmKey) {
     if (libVoices.length) {
       gmGroup = `<optgroup label="Gemini — أصوات مصرية (ar-EG)">` +
-        libVoices.map(v => gmOpt(v.id, v.name + (v.accent ? ' — ' + v.accent : ''))).join('') + `</optgroup>`;
+        libVoices.map(v => gmOpt(v.id, v.name + (v.accent ? ' — ' + v.accent : ''), gLabel(v.gender))).join('') + `</optgroup>`;
     } else {
       gmGroup = `<optgroup label="Gemini — أصوات عامة (مش مصرية)">` +
-        pre.map(v => gmOpt(v[0], v[0] + ' — ' + v[1])).join('') + `</optgroup>`;
+        pre.map(v => gmOpt(v[0], v[0] + ' — ' + v[1], preGender[v[0]] || '')).join('') + `</optgroup>`;
     }
   }
   const devPart = (ar.length ? `<optgroup label="أصوات عربية">${ar.map(opt).join('')}</optgroup>` : '') +
@@ -439,8 +443,12 @@ function voiceOptions(sel) {
 }
 function voiceNote() {
   const list = loadVoices(), ar = list.filter(v => /^ar/i.test(v.lang)).length;
-  if (!list.length) return 'بنجهّز قايمة أصوات جهازك… لو فضلت فاضية اقفل النافذة وافتحها تاني.';
-  return 'على جهازك ' + list.length + ' صوت، منهم ' + ar + ' عربي. الأصوات دي مجانية وبتشتغل من غير رصيد.';
+  const hasGm = !!(localStorage.getItem(KEY) || '');
+  const gmBit = hasGm
+    ? ' ومجموعة Gemini من جوجل فوق — دي اللي فيها أصوات مصري حقيقية (بتستهلك رصيد جوجل).'
+    : ' (أصوات Gemini بتظهر هنا بعد ما تحط مفتاح Gemini في الإعدادات).';
+  if (!list.length) return 'بنجهّز قايمة أصوات جهازك…' + gmBit;
+  return 'على جهازك ' + list.length + ' صوت، منهم ' + ar + ' عربي — مجانية ومن غير رصيد.' + gmBit;
 }
 
 function speakLabel(id, label) {
@@ -543,6 +551,10 @@ function previewVoice() {
 
 /* لو الأصوات لسه بتحمّل وقت فتح النافذة، بنحدّث القايمة أول ما توصل */
 function watchVoices() {
+  if (typeof gmLoadAgentModels === 'function' && (localStorage.getItem(KEY) || '')) gmLoadAgentModels().catch(() => {});
+  if (typeof gmLoadPrebuiltGenders === 'function' && (localStorage.getItem(KEY) || '')) {
+    gmLoadPrebuiltGenders().then(m => { const sel = $('#fVoice'); if (sel && m && Object.keys(m).length) sel.innerHTML = voiceOptions(sel.value); }).catch(() => {});
+  }
   if (typeof gmLoadAgentVoices === 'function' && (localStorage.getItem(KEY) || '')) {
     gmLoadAgentVoices().then(list => {
       const sel = $('#fVoice');
@@ -747,7 +759,7 @@ function agentForm(a) {
     <label>أو إيموجي بدل الشكل (اختياري)</label>
     <div class="chips" id="fAv"><button type="button" class="chip av-chip${formLook.av === '' ? ' on' : ''}" data-act="pickAv" data-v="">بدون</button>${LOOKS.map(e => `<button type="button" class="chip av-chip${e === formLook.av ? ' on' : ''}" data-act="pickAv" data-v="${e}">${e}</button>`).join('')}</div>
     <label>التخصص</label><input id="fRole" value="${esc(a.role)}" placeholder="مثلاً: كتابة إعلانات">
-    <label>الصوت (من أصوات جهازك — مجاني بالكامل)</label>
+    <label>الصوت (أصوات جهازك المجانية، أو أصوات Gemini من جوجل)</label>
     <select id="fVoice">${voiceOptions(a.voice || '')}</select>
     <p class="muted" id="fVoiceNote" style="margin:6px 0 0">${voiceNote()}</p>
     <label>نبرة الصوت: <b id="fPitchVal">${pitch.toFixed(2)}</b></label>
