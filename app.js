@@ -49,7 +49,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '58';
+const APP_V = '59';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -463,6 +463,8 @@ function vMeta(gender, lang) {
   return [vG(gender), lang].filter(Boolean).join(' · ');
 }
 
+let vFilter = 'all';   // all | gm | dev
+
 function voiceRows(sel) {
   const list = arFirst(loadVoices());
   const ar = list.filter(v => /^ar/i.test(v.lang)), other = list.filter(v => !/^ar/i.test(v.lang));
@@ -480,7 +482,7 @@ function voiceRows(sel) {
   const sub = t => `<div class="vsub">${esc(t)}</div>`;
 
   let work = '';
-  if (elVoices.length) {
+  if (elVoices.length && vFilter !== 'dev') {
     work = head('أصوات الشغل');
     work += elVoices.map(v => {
       const bits = String(v.name || '').split(' — ');
@@ -489,14 +491,14 @@ function voiceRows(sel) {
   }
 
   let agents = head('أصوات الوكلاء');
-  if (hasGmKey) {
+  if (hasGmKey && vFilter !== 'dev') {
     if (libVoices.length) {
       agents += libVoices.map(v => row('gm:' + v.id, v.name, vMeta(v.gender, vLang(v.lang || 'ar-EG')), ('gm:' + v.id) === sel)).join('');
     } else {
       agents += pre.map(v => row('gm:' + v[0], v[0], vMeta(preG[v[0]], 'متعدد اللغات'), ('gm:' + v[0]) === sel)).join('');
     }
   }
-  if (ar.length || other.length) {
+  if ((ar.length || other.length) && vFilter !== 'gm') {
     agents += sub('من المتصفح — مجاني وشغال دايماً');
     agents += ar.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel)).join('');
     agents += other.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel)).join('');
@@ -510,6 +512,7 @@ function voiceRows(sel) {
 function paintVoiceList() {
   const box = $('#fVoiceList'), inp = $('#fVoice');
   if (box && inp) box.innerHTML = voiceRows(inp.value || '');
+  const note = $('#fVoiceNote'); if (note) note.textContent = voiceNote();
 }
 
 function voiceOptions(sel) {
@@ -542,11 +545,18 @@ function voiceOptions(sel) {
 function voiceNote() {
   const list = loadVoices(), ar = list.filter(v => /^ar/i.test(v.lang)).length;
   const hasGm = !!(localStorage.getItem(KEY) || '');
-  const gmBit = hasGm
-    ? ' ومجموعة Gemini من جوجل فوق — دي اللي فيها أصوات مصري حقيقية (بتستهلك رصيد جوجل).'
-    : ' (أصوات Gemini بتظهر هنا بعد ما تحط مفتاح Gemini في الإعدادات).';
-  if (!list.length) return 'بنجهّز قايمة أصوات جهازك…' + gmBit;
-  return 'على جهازك ' + list.length + ' صوت، منهم ' + ar + ' عربي — مجانية ومن غير رصيد.' + gmBit;
+  const lib = (typeof gmAgentVoices === 'function' ? (gmAgentVoices() || []) : []);
+  const diag = (typeof gmVoicesDiag === 'function' ? gmVoicesDiag() : null);
+  const parts = [];
+  parts.push(list.length ? 'على جهازك ' + list.length + ' صوت، منهم ' + ar + ' عربي — مجاني.' : 'بنجهّز قايمة أصوات جهازك…');
+  if (hasGm) {
+    if (lib.length) parts.push('Gemini: ' + lib.length + ' صوت مصري.');
+    else if (diag && diag.tries && diag.tries.length) parts.push('Gemini رجّع ' + (diag.tries[0].status || 'خطأ') + ' — مفيش أصوات مصرية، فبنعرض الأصوات العامة.');
+    else parts.push('بجيب أصوات Gemini…');
+  } else {
+    parts.push('أصوات Gemini بتظهر بعد ما تحط مفتاحها في الإعدادات.');
+  }
+  return parts.join(' ');
 }
 
 function speakLabel(id, label) {
@@ -860,6 +870,11 @@ function agentForm(a) {
     <label>التخصص</label><input id="fRole" value="${esc(a.role)}" placeholder="مثلاً: كتابة إعلانات">
     <label>الصوت (أصوات جهازك المجانية، أو أصوات Gemini من جوجل)</label>
     <input id="fVoice" type="hidden" value="${esc(a.voice || '')}">
+    <div class="chips" id="fVSrc" style="margin-bottom:8px">
+      <button type="button" class="chip${vFilter === 'all' ? ' on' : ''}" data-act="pickVSrc" data-v="all">الكل</button>
+      <button type="button" class="chip${vFilter === 'gm' ? ' on' : ''}" data-act="pickVSrc" data-v="gm">Gemini</button>
+      <button type="button" class="chip${vFilter === 'dev' ? ' on' : ''}" data-act="pickVSrc" data-v="dev">المتصفح</button>
+    </div>
     <div id="fVoiceList" class="vlist">${voiceRows(a.voice || '')}</div>
     <p class="muted" id="fVoiceNote" style="margin:6px 0 0">${voiceNote()}</p>
     <label>نبرة الصوت: <b id="fPitchVal">${pitch.toFixed(2)}</b></label>
@@ -867,7 +882,7 @@ function agentForm(a) {
     <div class="row" style="margin-top:10px"><button type="button" data-act="tryVoice">🔊 جرّب الصوت</button></div>
     <label>التعليمات (الدور)</label><textarea id="fIns" style="min-height:150px" placeholder="إنت مين، بتشتغل إزاي، إيه الممنوع، شكل المخرج...">${esc(a.instructions)}</textarea>
     <div class="row" style="margin-top:14px"><button class="primary" data-act="saveAgent" data-id="${a.id || ''}">حفظ</button><button data-act="close">إلغاء</button>${a.id ? '<button class="danger" data-act="delAgent" data-id="' + a.id + '">حذف</button>' : ''}</div>`);
-  if (!loadVoices().length) watchVoices();
+  watchVoices();   /* دايماً: لازم نجيب أصوات Gemini حتى لو أصوات الجهاز موجودة */
 }
 function taskForm(t, agentId) {
   if (!pagents().length) return toast('أضف وكيل الأول');
@@ -2209,6 +2224,7 @@ document.addEventListener('click', async e => {
       document.querySelectorAll('#fVoiceList .vrow').forEach(r => r.classList.toggle('on', r.dataset.v === (el.dataset.v || '')));
       break;
     }
+    case 'pickVSrc': { vFilter = el.dataset.v || 'all'; document.querySelectorAll('#fVSrc .chip').forEach(b => b.classList.toggle('on', b.dataset.v === vFilter)); paintVoiceList(); break; }
     case 'tryVoice': previewVoice(); break;
     case 'addTpl': { const t = TEMPLATES[+el.dataset.i]; S.agents.push({ id: uid(), pid: proj().id, name: t.name, role: t.role, instructions: t.instructions, av: t.av || '', col: t.col || '', voice: '', pitch: 1 }); logEvt('إنشاء وكيل', t.name); save(); render(); toast('اتضاف ' + t.name); break; }
     case 'saveAgent': {

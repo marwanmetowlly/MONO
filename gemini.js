@@ -38,27 +38,63 @@ function gmVoicesFresh() {
 }
 
 /* بيجيب أصوات المكتبة المصرية من جوجل مرة كل 12 ساعة، وبعدها بيقرا من الكاش */
+/* ---------- مكتبة أصوات جوجل المصرية ---------- */
+const GM_VOICES_DIAG = 'mono_gm_voices_diag_v1';
+
+function gmVoicesDiag() {
+  try { return JSON.parse(localStorage.getItem(GM_VOICES_DIAG) || 'null') || null; } catch (e) { return null; }
+}
+
+function gmMapVoice(v) {
+  return {
+    id: String(v.id || v.name || '').replace(/^voices\//, ''),
+    name: v.display_name || v.displayName || v.id || v.name,
+    accent: v.accent || '',
+    lang: v.language_code || v.languageCode || '',
+    gender: v.gender || ''
+  };
+}
+
+/* بيسأل مكتبة الأصوات بأكتر من طريقة: الهيدر، ثم ?key=، ثم من غير page_size،
+   ولو ar-EG رجّع صفر بيوسّع لـ ar وبعدين بيفلتر بنفسه على أي حاجة مصرية.
+   وكل محاولة بتتسجل في diag عشان نعرف على جهازه جوجل ردّت بإيه بالظبط. */
 async function gmLoadAgentVoices(force) {
   const key = localStorage.getItem(KEY) || '';
   if (!key) return [];
   const cached = gmAgentVoices();
   if (!force && cached && gmVoicesFresh()) return cached;
-  try {
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/voices?language_code=ar-EG&page_size=100', { headers: { 'x-goog-api-key': key } });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const d = await r.json();
-    const list = ((d && d.voices) || []).map(v => ({
-      id: String(v.id || v.name || '').replace(/^voices\//, ''),
-      name: v.display_name || v.displayName || v.id || v.name,
-      accent: v.accent || '',
-      lang: v.language_code || v.languageCode || '',
-      gender: v.gender || ''
-    })).filter(v => v.id);
-    if (list.length) { try { localStorage.setItem(GM_AG_VOICES_STORE, JSON.stringify(list)); localStorage.setItem(GM_AG_VOICES_TS, String(Date.now())); } catch (e) {} }
-    return list;
-  } catch (e) {
-    return [];
+  const base = 'https://generativelanguage.googleapis.com/v1beta/voices';
+  const tries = [
+    { label: 'header/ar-EG', url: base + '?language_code=ar-EG&page_size=100', opts: { headers: { 'x-goog-api-key': key } } },
+    { label: 'key-param/ar-EG', url: base + '?language_code=ar-EG&page_size=100&key=' + encodeURIComponent(key) },
+    { label: 'header/ar-EG/nopage', url: base + '?language_code=ar-EG', opts: { headers: { 'x-goog-api-key': key } } },
+    { label: 'header/ar', url: base + '?language_code=ar&page_size=100', opts: { headers: { 'x-goog-api-key': key } } },
+    { label: 'header/all', url: base + '?page_size=1000', opts: { headers: { 'x-goog-api-key': key } } }
+  ];
+  const diag = { at: new Date().toISOString(), tries: [] };
+  let list = [];
+  for (const t of tries) {
+    try {
+      const r = await fetch(t.url, t.opts || {});
+      const txt = await r.text();
+      let d = null; try { d = JSON.parse(txt); } catch (e) {}
+      const raw = (d && d.voices) || [];
+      let mapped = raw.map(gmMapVoice).filter(v => v.id);
+      if (t.label === 'header/ar' || t.label === 'header/all') {
+        mapped = mapped.filter(v => /ar/i.test(v.lang || '') || /egypt|مصر/i.test(v.accent || '') || /egypt|مصر/i.test(v.name || ''));
+      }
+      diag.tries.push({ label: t.label, status: r.status, count: mapped.length, msg: r.ok ? '' : String((d && d.error && d.error.message) || txt).slice(0, 120) });
+      if (mapped.length) { list = mapped; break; }
+    } catch (e) {
+      diag.tries.push({ label: t.label, status: 0, count: 0, msg: (e && e.message ? e.message : String(e)).slice(0, 120) });
+    }
   }
+  diag.final = list.length;
+  try { localStorage.setItem(GM_VOICES_DIAG, JSON.stringify(diag)); } catch (e) {}
+  if (list.length) {
+    try { localStorage.setItem(GM_AG_VOICES_STORE, JSON.stringify(list)); localStorage.setItem(GM_AG_VOICES_TS, String(Date.now())); } catch (e) {}
+  }
+  return list;
 }
 
 function gmAgentModels() {
@@ -121,46 +157,33 @@ async function gmLoadPrebuiltGenders(force) {
   let fresh = false;
   try { fresh = Date.now() - (+localStorage.getItem(GM_PRE_GENDER_TS) || 0) < 12 * 3600 * 1000; } catch (e) {}
   if (!force && fresh && Object.keys(gmPreGender()).length) return gmPreGender();
-  try {
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/voices?type=prebuilt&page_size=1000', { headers: { 'x-goog-api-key': key } });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const d = await r.json();
-    const map = {};
-    ((d && d.voices) || []).forEach(v => {
-      const g = gmGenderLabel(v.gender);
-      if (!g) return;
-      const id = String(v.id || v.name || '').replace(/^voices\//, '');
-      if (id) map[id] = g;
-      if (v.display_name) map[v.display_name] = g;
-    });
-    if (Object.keys(map).length) {
-      try { localStorage.setItem(GM_PRE_GENDER_STORE, JSON.stringify(map)); localStorage.setItem(GM_PRE_GENDER_TS, String(Date.now())); } catch (e) {}
-      return map;
-    }
-    return gmPreGender();
-  } catch (e) {
-    return gmPreGender();
+  const base = 'https://generativelanguage.googleapis.com/v1beta/voices';
+  const grab = async url => {
+    try {
+      const r = await fetch(url, { headers: { 'x-goog-api-key': key } });
+      if (!r.ok) return [];
+      const d = await r.json();
+      return (d && d.voices) || [];
+    } catch (e) { return []; }
+  };
+  const map = {};
+  const put = (v, g) => {
+    if (!g) return;
+    const id = String(v.id || v.name || '').replace(/^voices\//, '');
+    if (id) map[id] = g;
+    if (v.display_name) map[v.display_name] = g;
+  };
+  (await grab(base + '?type=prebuilt&page_size=1000')).forEach(v => put(v, gmGenderLabel(v.gender)));
+  /* لو المكتبة مش راجعة بجنس، بنسألها مرتين: رجالة وستات، والفرق بينهم هو الخريطة */
+  if (!Object.keys(map).length) {
+    (await grab(base + '?type=prebuilt&gender=male&page_size=1000')).forEach(v => put(v, 'ذكر'));
+    (await grab(base + '?type=prebuilt&gender=female&page_size=1000')).forEach(v => put(v, 'أنثى'));
   }
-}
-
-let gmAudioEl = null;
-const gmCache = new Map();   // نص+صوت -> {blob, model} عشان الدوسة التانية متحرقش رصيد
-const GM_SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
-
-function gmAudio() {
-  if (!gmAudioEl) { try { gmAudioEl = new Audio(); gmAudioEl.preload = 'auto'; } catch (e) { gmAudioEl = null; } }
-  return gmAudioEl;
-}
-
-/* بتتنفذ جوه دوسة الزرار نفسها: بتفتح عنصر الصوت مرة واحدة
-   عشان المتصفح يسمح بالتشغيل بعد ما الصوت يتولّد (وإلا بيحجب التشغيل بصمت) */
-function gmUnlock() {
-  const a = gmAudio(); if (!a) return;
-  try {
-    a.src = GM_SILENT;
-    const p = a.play();
-    if (p && p.catch) p.catch(() => {});
-  } catch (e) {}
+  if (Object.keys(map).length) {
+    try { localStorage.setItem(GM_PRE_GENDER_STORE, JSON.stringify(map)); localStorage.setItem(GM_PRE_GENDER_TS, String(Date.now())); } catch (e) {}
+    return map;
+  }
+  return gmPreGender();
 }
 
 function gmStop() { gmSeq++; if (gmAudioEl) { try { gmAudioEl.pause(); } catch (e) {} } }
