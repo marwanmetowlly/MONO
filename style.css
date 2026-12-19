@@ -127,3 +127,4 @@ button:disabled{opacity:.5;cursor:default}
 .g-row button{padding:6px 12px;font-size:13px}
 .g-no{font-size:12px}
 .hidden{display:none}
+.g-read{max-height:46vh;margin-top:10px}

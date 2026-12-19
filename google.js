@@ -171,6 +171,10 @@ document.addEventListener('click', e => {
   else if (a === 'gDrive') gOpenDrive();
   else if (a === 'gMore') gLoadPage(false);
   else if (a === 'gClose') closeSheet();
+  else if (a === 'gOpen') gOpenFile(+el.dataset.i);
+  else if (a === 'gBack') driveSheet();
+  else if (a === 'gAttach') gAttachToTask();
+  else if (a === 'gCopy') { if (gCur) copyText(gCur.text); }
 });
 
 /* ---------- تصفح درايف ---------- */
@@ -268,3 +272,59 @@ function gSearchInput(v) {
 }
 
 document.addEventListener('input', e => { if (e.target && e.target.id === 'gSearch') gSearchInput(e.target.value); });
+
+/* ---------- فتح مستند/جدول وقراءته كنص ---------- */
+let gCur = null;
+
+async function gReadText(f) {
+  const mime = f.mimeType === G_DOC ? 'text/plain' : 'text/csv';
+  const res = await gApi('/drive/v3/files/' + encodeURIComponent(f.id) + '/export?mimeType=' + encodeURIComponent(mime));
+  let txt = '';
+  try { txt = await res.text(); } catch (e) { throw new Error('تعذر قراءة محتوى الملف من جوجل.'); }
+  txt = (typeof normalizeText === 'function' ? normalizeText(txt) : txt).trim();
+  if (!txt) throw new Error('الملف فاضي — مفيش نص يتقرا.');
+  return txt;
+}
+
+async function gOpenFile(i) {
+  const f = gDrv.files[i]; if (!f) return;
+  openSheet(`<div class="row between"><h2>${esc(f.name)}</h2></div><div class="empty">بقرا الملف…</div>`);
+  try {
+    const txt = await gReadText(f);
+    gCur = { file: f, text: txt };
+    gFileSheet();
+    logEvt('فتح ملف من درايف', f.name + ' — ' + txt.length + ' حرف', true);
+  } catch (e) {
+    openSheet(`<div class="row between"><h2>${esc(f.name)}</h2></div>
+      <div class="err">${esc(e.message)}</div>
+      <div class="row" style="margin-top:12px"><button data-gact="gBack">رجوع للدرايف</button><button data-gact="gClose">إغلاق</button></div>`);
+    logEvt('فتح ملف من درايف', f.name + ' — ' + e.message, false);
+  }
+}
+
+function gFileSheet() {
+  const f = gCur.file, txt = gCur.text, cut = txt.length > FILE_LIMIT;
+  const shown = cut ? txt.slice(0, FILE_LIMIT) : txt;
+  openSheet(`<div class="row between"><h2>${esc(f.name)}</h2><span class="muted">${gTypeLabel(f.mimeType)}</span></div>
+    <div class="muted">${esc(txt.length.toLocaleString('ar-EG'))} حرف${cut ? ' — بمعرض أول ' + FILE_LIMIT.toLocaleString('ar-EG') + ' حرف' : ''}</div>
+    <div class="output g-read">${esc(shown)}</div>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" data-gact="gAttach">إرفاق بمهمة</button>
+      <button data-gact="gCopy">نسخ النص</button>
+      <button data-gact="gBack">رجوع للدرايف</button>
+      <button data-gact="gClose">إغلاق</button>
+    </div>
+    <p class="muted" style="margin:10px 0 0">الإرفاق بيحط نص الملف في المهمة، فالوكيل يقراه ويشتغل عليه.</p>`);
+}
+
+function gAttachToTask() {
+  if (!gCur) return;
+  if (!pagents().length) return toast('أضف وكيل الأول من تبويب الوكلاء');
+  const f = gCur.file, txt = gCur.text;
+  taskForm();
+  attState = { name: f.name, text: txt.slice(0, FILE_LIMIT), chars: txt.length, truncated: txt.length > FILE_LIMIT };
+  attBusy = false;
+  if ($('#tTitle') && !$('#tTitle').value) $('#tTitle').value = f.name.slice(0, 80);
+  renderAttChip();
+  toast('الملف اترفق بالمهمة — اكتب المطلوب واحفظ');
+}
