@@ -78,8 +78,8 @@ async function gRequest(interactive) {
 
 /* توكن صالح للاستخدام — بيجدد بصمت الأول قبل ما يقول للمستخدم يربط تاني */
 async function gToken() {
-  if (gAlive()) return gTok.access_token;
   if (!gTok) gTok = gLoadState();
+  if (gAlive()) return gTok.access_token;
   if (!gTok) throw new Error(G_ERR.expired);
   const t = await gRequest(false);
   if (!t) { gForget(); if (S && S.tab) render(); throw new Error(G_ERR.expired); }
