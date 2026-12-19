@@ -164,8 +164,10 @@ a.g-link{display:inline-block;padding:9px 14px;border-radius:10px;background:var
 
 /* ---------- حالة اتصال Trello: تظل ظاهرة لحد ما المستخدم يخفيها ---------- */
 .t-status{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:14px;line-height:1.6;overflow-wrap:anywhere}
-.t-status p{margin:0}
+.t-status p,.t-credential-preview p{margin:0}
 .t-status-error{border-color:var(--bad);color:var(--bad)}
 .t-status-info{border-color:var(--warn);color:var(--text)}
 .t-status-ok{border-color:var(--ok);color:var(--ok)}
 .t-status button{padding:5px 10px;font-size:13px}
+.t-credential-preview{margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:13px;overflow-wrap:anywhere}
+.t-credential-preview code{font-family:ui-monospace,monospace;direction:ltr;unicode-bidi:isolate}
