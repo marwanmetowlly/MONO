@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MONO</title>
+<meta name="theme-color" content="#0B1020">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">M</span><b>MONO</b></div>
+  <div class="top-actions">
+    <select id="projectSelect" aria-label="المشروع"></select>
+    <button id="themeBtn" class="icon-btn" title="تبديل الوضع">◐</button>
+  </div>
+</header>
+
+<main id="view"></main>
+
+<nav class="tabs">
+  <button data-tab="home">الرئيسية</button>
+  <button data-tab="agents">الوكلاء</button>
+  <button data-tab="tasks">المهام</button>
+  <button data-tab="log">السجل</button>
+  <button data-tab="settings">الإعدادات</button>
+</nav>
+
+<div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
+<div id="toast" class="toast hidden"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

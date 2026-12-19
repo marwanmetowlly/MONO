@@ -1,0 +1,60 @@
+:root{
+  --blue:#3B82F6; --purple:#8B5CF6; --navy:#0B1020; --ink:#0F172A;
+  --bg:#F8FAFC; --card:#FFFFFF; --text:#0F172A; --muted:#64748B; --line:#E2E8F0;
+  --ok:#16A34A; --warn:#D97706; --bad:#DC2626;
+  --grad:linear-gradient(135deg,#3B82F6,#8B5CF6);
+}
+:root[data-theme="dark"]{
+  --bg:#0A1020; --card:#131B30; --text:#F1F5F9; --muted:#94A3B8; --line:#243049;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){--bg:#0A1020;--card:#131B30;--text:#F1F5F9;--muted:#94A3B8;--line:#243049}
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;line-height:1.6;padding-bottom:76px;-webkit-text-size-adjust:100%}
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:var(--card);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:8px;font-size:18px}
+.logo{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--grad);color:#fff;font-weight:700}
+.top-actions{display:flex;gap:6px;align-items:center}
+select,input,textarea,button{font:inherit;color:inherit}
+select,input,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.top select{width:auto;max-width:150px;padding:6px 8px}
+textarea{min-height:90px;resize:vertical}
+label{display:block;margin:12px 0 4px;font-size:14px;color:var(--muted)}
+main{padding:14px;max-width:760px;margin:0 auto}
+h2{margin:6px 0 12px;font-size:20px}
+h3{margin:0 0 4px;font-size:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.between{justify-content:space-between}
+.muted{color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.stat{text-align:center}
+.stat b{display:block;font-size:26px}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);padding:8px 14px;border-radius:10px}
+button.primary{background:var(--grad);color:#fff;border:0}
+button.danger{color:var(--bad)}
+button.ok{background:var(--ok);color:#fff;border:0}
+button:disabled{opacity:.5;cursor:default}
+.icon-btn{padding:6px 10px}
+.tabs{position:fixed;bottom:0;inset-inline:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabs button{flex:1;border:0;border-radius:0;background:none;padding:14px 4px;font-size:13px;color:var(--muted)}
+.tabs button.active{color:var(--blue);font-weight:700;border-top:2px solid var(--blue);margin-top:-1px}
+.badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;border:1px solid var(--line)}
+.s-proposed{color:var(--muted)}
+.s-running{color:var(--blue);border-color:var(--blue)}
+.s-approval{color:var(--warn);border-color:var(--warn)}
+.s-done{color:var(--ok);border-color:var(--ok)}
+.s-failed{color:var(--bad);border-color:var(--bad)}
+.output{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px;max-height:340px;overflow:auto;font-size:14px}
+.err{color:var(--bad);margin-top:8px;font-size:14px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center;z-index:20}
+.modal.hidden,.toast.hidden{display:none}
+.sheet{background:var(--card);width:100%;max-width:560px;max-height:90vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px}
+.toast{position:fixed;bottom:90px;inset-inline:16px;margin:auto;max-width:420px;background:var(--ink);color:#fff;padding:10px 14px;border-radius:10px;text-align:center;z-index:30}
+.log-item{border-bottom:1px solid var(--line);padding:8px 0;font-size:14px}
+.empty{text-align:center;color:var(--muted);padding:28px 8px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{padding:6px 12px;border:1px dashed var(--line);border-radius:99px;font-size:13px}
+@media(min-width:700px){.sheet{border-radius:18px;margin:auto}.modal{align-items:center}}
