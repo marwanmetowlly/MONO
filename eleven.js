@@ -10,7 +10,6 @@ const E_STATUS_STORE = 'mono_eleven_status_v1';
 const E_VOICES_STORE = 'mono_eleven_voices_v1';
 const E_API = 'https://api.elevenlabs.io/v1';
 const E_KEYS_PAGE = 'https://elevenlabs.io/app/developers/api-keys';
-const E_SPEAK_LIMIT = 3000;   // أقصى حروف في زرار «اسمع» عشان الرصيد ما يخلصش مرة واحدة
 
 /* أصوات ElevenLabs الجاهزة — بتظهر لو مقدرناش نجيب أصوات الحساب نفسه */
 const E_VOICES = [
@@ -175,14 +174,6 @@ async function eAudioUrl(text, opts) {
   return URL.createObjectURL(blob);
 }
 
-/* بيتنادى من زرار «اسمع» في app.js — بيرجع null لو مش مربوط */
-async function elevenSpeakUrl(text) {
-  if (!eReady()) return null;
-  let t = String(text || '');
-  if (t.length > E_SPEAK_LIMIT) t = t.slice(0, E_SPEAK_LIMIT);
-  return await eAudioUrl(t);
-}
-
 /* ---------- الكارت ---------- */
 function elevenCard() {
   const c = eGet() || {};
@@ -194,7 +185,7 @@ function elevenCard() {
   const models = E_MODELS.map(m => `<option value="${m.id}" ${m.id === eModelId() ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
 
   if (!on) return `<div class="card g-card">
-    <div class="row between"><h3>ElevenLabs (الصوت)</h3><span class="g-dot"></span></div>
+    <div class="row between"><h3>ElevenLabs</h3><span class="g-dot"></span></div>
     <p class="muted">الصوت بيتولّد من حسابك، فمحتاج مفتاح API واحد بس. اعمل المفتاح من صفحة ElevenLabs، انسخه، والصقه هنا مرة واحدة — بيتخزن على الجهاز ده بس ومش بيرجع تاني لأي حد.</p>
     <div class="row" style="margin-top:10px"><button data-eact="eOpenKeys">افتح صفحة المفاتيح</button></div>
     <ol class="muted" style="margin:10px 0 0;padding-inline-start:18px;line-height:1.9">
@@ -205,12 +196,12 @@ function elevenCard() {
     </ol>
     <label style="margin-top:12px">مفتاح API</label><input id="eKeyPaste" type="password" dir="ltr" autocomplete="off" placeholder="sk_...">
     <div class="row" style="margin-top:12px"><button class="primary" data-eact="eSaveKey">حفظ وربط</button></div>
-    <p class="muted" style="margin:10px 0 0">بعد الربط: زرار «🔊 اسمع» في أي رد وكيل هيقرا بصوت ElevenLabs، وكمان تقدر تولّد تعليق صوتي كامل وتنزّله MP3. الرصيد من حسابك، وكل حرف = كريدت.</p>
+    <p class="muted" style="margin:10px 0 0">الصوت ده <b>للتعليق الصوتي بس</b> (فيديو/ريل). كلام الوكلاء في الردود بيقرا بأصوات جهازك المجانية — مش بيستهلك رصيد ElevenLabs. الرصيد من حسابك، وكل حرف = كريدت.</p>
     <div id="eStatus">${eStatusMarkup()}</div>
   </div>`;
 
   return `<div class="card g-card">
-    <div class="row between"><h3>ElevenLabs (الصوت)</h3><span class="g-dot on"></span></div>
+    <div class="row between"><h3>ElevenLabs</h3><span class="g-dot on"></span></div>
     <p class="muted">متصل${who ? ' بحساب <b dir="ltr">' + esc(who) + '</b>' : ''}${plan ? ' — ' + esc(plan) : ''}. ${eRemaining() ? esc(eRemaining()) + '.' : ''} المفتاح متخزن على الجهاز ده بس.</p>
     <div class="row"><button class="primary" data-eact="eSample">جرّب صوت</button><button data-eact="eTest">اختبر الاتصال</button><button data-eact="eEditKey">تغيير المفتاح</button><button class="danger" data-eact="eOff">قطع الربط</button></div>
 
@@ -223,7 +214,7 @@ function elevenCard() {
     <textarea id="eText" style="min-height:110px" placeholder="اكتب أو الصق نص التعليق الصوتي هنا، وبعدين دوس «ولّد الصوت»"></textarea>
     <div class="row" style="margin-top:10px"><button class="primary" data-eact="eGen">ولّد الصوت</button><button data-eact="eDownload" disabled>نزّل MP3</button></div>
     <audio id="eAudio" controls style="width:100%;margin-top:10px;display:none"></audio>
-    <p class="muted" style="margin:10px 0 0">كل حرف بيتحسب كريدت من رصيد حسابك. زرار «🔊 اسمع» بيقرا أول ${E_SPEAK_LIMIT.toLocaleString('en-US')} حرف من الرد عشان الرصيد ما يخلصش مرة واحدة.</p>
+    <p class="muted" style="margin:10px 0 0">كل حرف بيتحسب كريدت من رصيد حسابك. ده للتعليق الصوتي بس؛ زرار «🔊 اسمع» في ردود الوكلاء شغال بأصوات الجهاز المجانية ومش بيلمس الرصيد.</p>
     <div id="eStatus">${eStatusMarkup()}</div>
   </div>`;
 }

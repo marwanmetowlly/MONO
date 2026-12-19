@@ -9,10 +9,10 @@ const LABEL = { proposed: 'مقترح', running: 'قيد التنفيذ', approv
 const CLS = { proposed: 's-proposed', running: 's-running', approval: 's-approval', done: 's-done', failed: 's-failed' };
 
 const TEMPLATES = [
-  { name: 'الكاتب', role: 'كتابة محتوى', instructions: 'إنت كاتب محتوى محترف. اكتب نصوص واضحة ومباشرة على حسب الـbrief. فرّق بين الميزة (Feature) والفايدة (Benefit)، وتجنب التكرار، وخلّي الخطاب محايد للجنسين لو مفيش داعي غير كده. ابدأ بالمسودة وبعدها اشرح اختياراتك في سطرين.' },
-  { name: 'الباحث', role: 'بحث وتحليل', instructions: 'إنت باحث سوق. لخّص المعلومات اللي في الـbrief والمهمة، وحدد الجمهور والمنافسين والفرص. ما تخترعش أرقام أو مصادر؛ لو المعلومة مش عندك قول "غير متوفر" واقترح إزاي تتحقق منها.' },
-  { name: 'مراقب الجودة', role: 'مراجعة', instructions: 'إنت مراقب جودة صارم. راجع النص المرفق من حيث: التكرار، وضوح الـUSP، الادعاءات اللي محتاجة إثبات، الحقوق، واللغة. اديني قائمة ملاحظات مرقمة ثم نسخة معدّلة مقترحة.' },
-  { name: 'مدير الفريق', role: 'تخطيط وتوزيع', instructions: 'إنت مدير مشروع. حوّل الهدف لخطوات صغيرة مرتبة، وحدد لكل خطوة نوع الوكيل المناسب والمخرج المتوقع ومعيار القبول.' }
+  { name: 'الكاتب', role: 'كتابة محتوى', av: '✍️', col: '#3B82F6', instructions: 'إنت كاتب محتوى محترف. اكتب نصوص واضحة ومباشرة على حسب الـbrief. فرّق بين الميزة (Feature) والفايدة (Benefit)، وتجنب التكرار، وخلّي الخطاب محايد للجنسين لو مفيش داعي غير كده. ابدأ بالمسودة وبعدها اشرح اختياراتك في سطرين.' },
+  { name: 'الباحث', role: 'بحث وتحليل', av: '🔍', col: '#0891B2', instructions: 'إنت باحث سوق. لخّص المعلومات اللي في الـbrief والمهمة، وحدد الجمهور والمنافسين والفرص. ما تخترعش أرقام أو مصادر؛ لو المعلومة مش عندك قول "غير متوفر" واقترح إزاي تتحقق منها.' },
+  { name: 'مراقب الجودة', role: 'مراجعة', av: '🛡️', col: '#D97706', instructions: 'إنت مراقب جودة صارم. راجع النص المرفق من حيث: التكرار، وضوح الـUSP، الادعاءات اللي محتاجة إثبات، الحقوق، واللغة. اديني قائمة ملاحظات مرقمة ثم نسخة معدّلة مقترحة.' },
+  { name: 'مدير الفريق', role: 'تخطيط وتوزيع', av: '🧭', col: '#8B5CF6', instructions: 'إنت مدير مشروع. حوّل الهدف لخطوات صغيرة مرتبة، وحدد لكل خطوة نوع الوكيل المناسب والمخرج المتوقع ومعيار القبول.' }
 ];
 
 const GREETING = 'أزيك يا مارو، تحب نعمل إيه انهارده؟';
@@ -36,7 +36,7 @@ function migrate(s) {
     const used = [...new Set(s.tasks.filter(t => t.agentId === a.id).map(t => t.pid))];
     (used.length ? used : [s.projects[0].id]).forEach((pid, i) => {
       const id = i ? uid() : a.id;
-      out.push(Object.assign({}, a, { id, pid }));
+      out.push(Object.assign({ av: '', col: '', voice: '', pitch: 1 }, a, { id, pid }));
       if (i) s.tasks.forEach(t => { if (t.pid === pid && t.agentId === a.id) t.agentId = id; });
     });
   });
@@ -118,8 +118,67 @@ async function callLLM(system, user) {
   return out.trim();
 }
 
-/* ---------- الصوت: Gemini TTS ولو فشل صوت المتصفح ---------- */
-let ttsAudio = null, ttsSeq = 0, ttsId = '';
+/* ---------- شكل الوكيل وصوته ---------- */
+/* كلام الوكلاء كله بأصوات الجهاز (Web Speech API): مجاني، من غير إنترنت ولا مفتاح ولا رصيد.
+   ElevenLabs باقي للتعليق الصوتي بس. */
+
+const LOOKS = ['✍️', '🔍', '🛡️', '🧭', '🎨', '📊', '💡', '🎬', '📣', '🧩', '🧠', '📝'];
+const COLS = ['#3B82F6', '#8B5CF6', '#16A34A', '#D97706', '#DC2626', '#0891B2', '#DB2777', '#475569'];
+let formLook = { av: '', col: '' };
+
+function colorOf(a) {
+  if (a && a.col) return a.col;
+  const s = String((a && (a.id || a.name)) || '');
+  let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 9973;
+  return COLS[h % COLS.length];
+}
+function avHTML(a, size) {
+  const n = size || 40;
+  const face = (a && a.av) ? a.av : ((a && a.name ? String(a.name).trim().charAt(0) : '؟') || '؟');
+  return `<span class="av" style="width:${n}px;height:${n}px;font-size:${Math.round(n * 0.5)}px;background:${esc(colorOf(a))}">${esc(face)}</span>`;
+}
+
+/* ---------- أصوات الجهاز ---------- */
+let ttsSeq = 0, ttsId = '';
+let _voices = [];
+
+function loadVoices() {
+  try { _voices = speechSynthesis.getVoices() || []; } catch (e) { _voices = []; }
+  return _voices;
+}
+function voiceByURI(uri) { return loadVoices().find(v => v.voiceURI === uri || v.name === uri) || null; }
+function arFirst(list) {
+  return list.slice().sort((a, b) => {
+    const x = /^ar/i.test(a.lang) ? 0 : 1, y = /^ar/i.test(b.lang) ? 0 : 1;
+    return x - y || String(a.name).localeCompare(String(b.name));
+  });
+}
+/* الصوت اللي الوكيل بيتكلم بيه: اللي اخترته، وإلا أول صوت عربي، وإلا أول صوت متاح */
+function agentVoice(a) {
+  const list = loadVoices();
+  if (!list.length) return null;
+  const pick = a && a.voice ? (list.find(v => v.voiceURI === a.voice) || list.find(v => v.name === a.voice)) : null;
+  return pick || list.find(v => /^ar/i.test(v.lang)) || list[0];
+}
+function voiceLabel(a) {
+  if (!a || !a.voice) return 'صوت تلقائي';
+  const v = voiceByURI(a.voice);
+  return v ? v.name : 'الصوت مش موجود — تلقائي';
+}
+function voiceOptions(sel) {
+  const list = arFirst(loadVoices());
+  if (!list.length) return '<option value="">أصوات الجهاز لسه بتحمّل… اقفل النافذة وافتحها تاني</option>';
+  const ar = list.filter(v => /^ar/i.test(v.lang)), other = list.filter(v => !/^ar/i.test(v.lang));
+  const opt = v => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === sel ? 'selected' : ''}>${esc(v.name)} — ${esc(v.lang)}</option>`;
+  return `<option value="" ${sel ? '' : 'selected'}>تلقائي — أحسن صوت عربي على الجهاز</option>` +
+    (ar.length ? `<optgroup label="أصوات عربية">${ar.map(opt).join('')}</optgroup>` : '') +
+    (other.length ? `<optgroup label="أصوات تانية">${other.map(opt).join('')}</optgroup>` : '');
+}
+function voiceNote() {
+  const list = loadVoices(), ar = list.filter(v => /^ar/i.test(v.lang)).length;
+  if (!list.length) return 'بنجهّز قايمة أصوات جهازك… لو فضلت فاضية اقفل النافذة وافتحها تاني.';
+  return 'على جهازك ' + list.length + ' صوت، منهم ' + ar + ' عربي. الأصوات دي مجانية وبتشتغل من غير رصيد.';
+}
 
 function speakLabel(id, label) {
   const b = document.querySelector('[data-act="speak"][data-id="' + id + '"]');
@@ -128,120 +187,91 @@ function speakLabel(id, label) {
 function speakReset() { ttsId = ''; document.querySelectorAll('[data-act="speak"]').forEach(b => { b.textContent = '🔊 اسمع'; }); }
 function speakStop() {
   ttsSeq++;
-  if (ttsAudio) { try { ttsAudio.pause(); } catch (e) {} ttsAudio = null; }
-  if (window.speechSynthesis) { try { speechSynthesis.cancel(); } catch (e) {} }
+  try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) {}
   speakReset();
 }
 
-/* اسم موديل الصوت بيتجاب من المزود أول مرة وبعدها بيتخزن في الإعدادات، لأن أسماء موديلات جوجل بتتغير */
-async function ttsModelName(key) {
-  if (S.settings.ttsModel) return S.settings.ttsModel;
-  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(key));
-  if (!res.ok) throw new Error('قائمة الموديلات رجّعت ' + res.status);
-  const data = await res.json();
-  const list = (data && data.models) || [];
-  const canGen = m => (m.supportedGenerationMethods || []).indexOf('generateContent') !== -1;
-  const hit = list.find(m => /tts/i.test(m.name || '') && canGen(m)) || list.find(m => /tts/i.test(m.name || ''));
-  if (!hit) throw new Error('مفيش موديل صوت متاح للمفتاح ده');
-  const name = String(hit.name || '').replace(/^models\//, '');
-  S.settings.ttsModel = name; save();
-  return name;
-}
-
-function b64Bytes(b64) {
-  const bin = atob(b64), out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-/* جوجل بيرجّع الصوت الخام (PCM) في بعض الموديلات، فبنلفّه في هيدر WAV عشان المتصفح يشغّله */
-function pcmToWav(pcm, rate) {
-  rate = rate || 24000;
-  const h = new ArrayBuffer(44), v = new DataView(h);
-  const put = (o, str) => { for (let i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); };
-  put(0, 'RIFF'); v.setUint32(4, 36 + pcm.length, true); put(8, 'WAVE');
-  put(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
-  put(36, 'data'); v.setUint32(40, pcm.length, true);
-  const out = new Uint8Array(44 + pcm.length);
-  out.set(new Uint8Array(h), 0); out.set(pcm, 44);
+/* بنقسّم النص جمل قصيرة: بعض المتصفحات بتقطع القراءة لو النص طويل */
+function ttsChunks(text, max) {
+  max = max || 170;
+  const out = [];
+  String(text || '').split(/\n+/).forEach(raw => {
+    let s = raw.replace(/\s+/g, ' ').trim();
+    if (!s) return;
+    while (s.length > max) {
+      const head = s.slice(0, max);
+      let k = Math.max(head.lastIndexOf('. '), head.lastIndexOf('؟ '), head.lastIndexOf('! '), head.lastIndexOf('، '));
+      if (k < 60) k = head.lastIndexOf(' ');
+      if (k < 40) k = max;
+      out.push(s.slice(0, k + 1).trim());
+      s = s.slice(k + 1).trim();
+    }
+    if (s) out.push(s);
+  });
   return out;
 }
 
-async function geminiAudio(text, key) {
-  if (!key) throw new Error('مفيش مفتاح API');
-  const model = await ttsModelName(key);
-  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
-  const send = async voiceName => {
-    const cfg = { responseModalities: ['AUDIO'] };
-    if (voiceName) cfg.speechConfig = { voiceConfig: { prebuiltVoiceConfig: { voiceName } } };
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: text }] }], generationConfig: cfg })
-    });
-    const raw = await res.text();
-    let data = null; try { data = JSON.parse(raw); } catch (e) {}
-    return { ok: res.ok, status: res.status, data, raw };
+/* بيقرا نص بصوت وكيل معيّن، وبينده onDone لما يخلص أو يتوقف */
+function say(text, a, onDone) {
+  if (!('speechSynthesis' in window)) { toast('الصوت مش متاح على الجهاز ده'); if (onDone) onDone(); return; }
+  const parts = ttsChunks(text);
+  if (!parts.length) { if (onDone) onDone(); return; }
+  const v = agentVoice(a);
+  const pitch = (a && a.pitch) ? Number(a.pitch) : 1;
+  const my = ttsSeq;
+  let i = 0;
+  const next = () => {
+    if (my !== ttsSeq) return;
+    if (i >= parts.length) { if (onDone) onDone(); return; }
+    const u = new SpeechSynthesisUtterance(parts[i++]);
+    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'ar-EG';
+    if (pitch && pitch !== 1) u.pitch = Math.max(0.1, Math.min(2, pitch));
+    u.onend = next;
+    u.onerror = () => { if (my === ttsSeq && onDone) onDone(); };
+    try { speechSynthesis.speak(u); } catch (e) { if (onDone) onDone(); }
   };
-  let r = await send('Kore');
-  if (!r.ok) r = await send('');   // لو الموديل مش بيقبل الصوت المحدد، جرّب الصوت الافتراضي
-  if (!r.ok) {
-    const m = (r.data && r.data.error && (r.data.error.message || r.data.error)) || r.raw.slice(0, 160);
-    throw new Error('Gemini TTS فشل (' + r.status + '): ' + String(m).slice(0, 160));
-  }
-  const parts = (r.data && r.data.candidates && r.data.candidates[0] && r.data.candidates[0].content && r.data.candidates[0].content.parts) || [];
-  const p = parts.find(x => (x.inlineData && x.inlineData.data) || (x.inline_data && x.inline_data.data));
-  const inline = p ? (p.inlineData || p.inline_data) : null;
-  if (!inline) throw new Error('Gemini رجّع رد من غير صوت');
-  const bytes = b64Bytes(inline.data);
-  const mime = inline.mimeType || inline.mime_type || 'audio/wav';
-  const rate = (mime.match(/rate=(\d+)/) || [])[1];
-  const blob = /L16|pcm/i.test(mime)
-    ? new Blob([pcmToWav(bytes, rate ? +rate : 24000)], { type: 'audio/wav' })
-    : new Blob([bytes], { type: mime });
-  return URL.createObjectURL(blob);
+  // لو فيه كلام شغال، بنستنى لحظة بعد الإلغاء (وبعض المتصفحات بتقطع لو نادينا فورًا)
+  if (window.speechSynthesis.speaking || window.speechSynthesis.pending) setTimeout(next, 60);
+  else next();   // أول نداء جوه دوسة المستخدم مباشرة — بعض المتصفحات بترفض غير كده
 }
 
-function browserSpeak(text, my, id, why) {
-  if (!('speechSynthesis' in window)) { speakReset(); toast('الصوت مش متاح على الجهاز ده'); return; }
-  try {
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'ar-EG';
-    const v = (speechSynthesis.getVoices() || []).find(x => /^ar/i.test(x.lang));
-    if (v) u.voice = v;
-    u.onend = () => { if (my === ttsSeq) speakReset(); };
-    u.onerror = () => { if (my === ttsSeq) speakReset(); };
-    speechSynthesis.cancel();
-    speechSynthesis.speak(u);
-    speakLabel(id, '⏹ إيقاف');
-    if (why) toast('صوت Gemini مش متاح، بقرأ بصوت المتصفح');
-  } catch (e) { speakReset(); }
-}
-
-async function speak(id) {
+function speakReply(id) {
   const t = task(id); if (!t) return;
   const text = deckPlain((t.output || '').trim());
   if (!text) return toast('مفيش رد يتقرأ');
   if (ttsId === id) { speakStop(); return; }   // دوسة تانية على نفس الرد = وقف
-  speakStop();
-  const my = ttsSeq;
+  if (ttsId || speechSynthesis.speaking || speechSynthesis.pending) speakStop();
+  const a = agent(t.agentId, t.pid);
   ttsId = id;
-  speakLabel(id, '⏳ بجهّز…');
-  let url = '';
-  if (typeof elevenSpeakUrl === 'function' && eReady()) {
-    try { url = (await elevenSpeakUrl(text)) || ''; } catch (e) { url = ''; }
-  }
-  if (!url) {
-    try { url = await geminiAudio(text, localStorage.getItem(KEY)); }
-    catch (e) { if (my === ttsSeq) browserSpeak(text, my, id, e.message); return; }
-  }
-  if (my !== ttsSeq) { URL.revokeObjectURL(url); return; }
-  const a = new Audio(url);
-  ttsAudio = a;
-  a.onended = () => { URL.revokeObjectURL(url); if (my === ttsSeq) speakReset(); };
-  a.onerror = () => { URL.revokeObjectURL(url); if (my === ttsSeq) browserSpeak(text, my, id, 'المتصفح رفض يشغّل الملف'); };
   speakLabel(id, '⏹ إيقاف');
-  try { await a.play(); } catch (e) { if (my === ttsSeq) browserSpeak(text, my, id, 'التشغيل التلقائي ممنوع'); }
+  say(text, a, speakReset);
+}
+
+function previewVoice() {
+  const a = { voice: val('fVoice'), pitch: Number(val('fPitch')) || 1 };
+  const nm = val('fName').trim() || 'وكيل', rl = val('fRole').trim();
+  if (ttsId || speechSynthesis.speaking || speechSynthesis.pending) speakStop();
+  say('أهلاً، أنا ' + nm + '.' + (rl ? ' دوري: ' + rl + '.' : '') + ' جاهز أشتغل معاك.', a, speakReset);
+}
+
+/* لو الأصوات لسه بتحمّل وقت فتح النافذة، بنحدّث القايمة أول ما توصل */
+function watchVoices() {
+  let tries = 0;
+  const t = setInterval(() => {
+    tries++;
+    const sel = $('#fVoice');
+    if (!sel || tries > 15) { clearInterval(t); return; }
+    if (!loadVoices().length) return;
+    const cur = sel.value;
+    sel.innerHTML = voiceOptions(cur);
+    const note = $('#fVoiceNote'); if (note) note.textContent = voiceNote();
+    clearInterval(t);
+  }, 400);
+}
+
+function paintAvPrev() {
+  const el = $('#avPrev'); if (!el) return;
+  el.innerHTML = avHTML({ av: formLook.av, col: formLook.col, name: val('fName') || 'و' }, 48);
 }
 
 /* ---------- تشغيل المهام ---------- */
@@ -325,9 +355,14 @@ function vAgents() {
   <div class="row between"><h2>الوكلاء</h2><button class="primary" data-act="newAgent">+ وكيل</button></div>
   ${pagents().length ? pagents().map(a => `
     <div class="card">
-      <div class="row between"><div><h3>${esc(a.name)}</h3><span class="muted">${esc(a.role || '')}</span></div>
-      <div class="row"><button data-act="editAgent" data-id="${a.id}">تعديل</button><button data-act="newTaskFor" data-id="${a.id}">مهمة</button></div></div>
-      <p class="muted">${esc((a.instructions || '').slice(0, 140))}${(a.instructions || '').length > 140 ? '…' : ''}</p>
+      <div class="row between" style="gap:10px;flex-wrap:nowrap;align-items:flex-start">
+        <div class="row" style="gap:10px;flex-wrap:nowrap;min-width:0">
+          ${avHTML(a, 44)}
+          <div style="min-width:0"><h3>${esc(a.name)}</h3><span class="muted agent-meta">${esc(a.role || '')}</span><span class="muted agent-meta">🔊 ${esc(voiceLabel(a))}</span></div>
+        </div>
+        <div class="row" style="flex:0 0 auto"><button data-act="editAgent" data-id="${a.id}">تعديل</button><button data-act="newTaskFor" data-id="${a.id}">مهمة</button></div>
+      </div>
+      <p class="muted" style="margin-top:10px">${esc((a.instructions || '').slice(0, 140))}${(a.instructions || '').length > 140 ? '…' : ''}</p>
     </div>`).join('') : '<div class="empty">لسه مفيش وكلاء.</div>'}
   <div class="card"><h3>قوالب جاهزة</h3><div class="chips">${TEMPLATES.map((t, i) => `<button class="chip" data-act="addTpl" data-i="${i}">+ ${esc(t.name)}</button>`).join('')}</div></div>`;
 }
@@ -340,7 +375,7 @@ function vTasks() {
     const a = agent(t.agentId, t.pid);
     return `<div class="card">
       <div class="row between"><h3>${esc(t.title)}</h3>${badge(t.status)}</div>
-      <div class="muted">${a ? esc(a.name) : 'وكيل محذوف'}${t.needsApproval ? ' • بموافقة قبل الاعتماد' : ''}</div>
+      <div class="muted row" style="gap:6px">${a ? avHTML(a, 22) + '<span>' + esc(a.name) + '</span>' : '<span>وكيل محذوف</span>'}${t.needsApproval ? '<span>• بموافقة قبل الاعتماد</span>' : ''}</div>
       ${t.status === 'failed' ? `<div class="err">${esc(t.error)}</div>` : ''}
       <div class="row" style="margin-top:10px">
         <button data-act="task" data-id="${t.id}">فتح</button>
@@ -361,7 +396,7 @@ function vSettings() {
   <h2>الإعدادات</h2>
   ${googleCard()}
   ${trelloCard()}
-  ${elevenCard()}
+  ${voSection()}
   <div class="card">
     <h3>مزود الذكاء الاصطناعي</h3>
     <p class="muted">التطبيق بيكلم المزود مباشرة من جهازك. المفتاح بيتخزن على الجهاز ده بس، ومش بيدخل في التصدير ولا في ذاكرة الوكلاء. حدود الاستخدام المجاني بتتغير عند المزود، فراجعها عنده.</p>
@@ -395,11 +430,24 @@ function vSettings() {
 /* ---------- نماذج ---------- */
 function agentForm(a) {
   a = a || { name: '', role: '', instructions: '' };
+  formLook = { av: a.av || LOOKS[0], col: colorOf(a) };
+  const pitch = a.pitch ? Number(a.pitch) : 1;
   openSheet(`<h2>${a.id ? 'تعديل وكيل' : 'وكيل جديد'}</h2>
-    <label>الاسم</label><input id="fName" value="${esc(a.name)}">
+    <div class="row" style="gap:12px;margin:4px 0 2px"><span id="avPrev">${avHTML({ av: formLook.av, col: formLook.col, name: a.name || 'و' }, 48)}</span><span class="muted">الاسم + الشكل + الصوت + الدور = وكيل تعرفه من نظرة.</span></div>
+    <label>الاسم</label><input id="fName" value="${esc(a.name)}" oninput="paintAvPrev()">
+    <label>الشكل</label>
+    <div class="chips" id="fAv">${LOOKS.map(e => `<button type="button" class="chip av-chip${e === formLook.av ? ' on' : ''}" data-act="pickAv" data-v="${e}">${e}</button>`).join('')}</div>
+    <div class="chips" id="fCol" style="margin-top:8px">${COLS.map(c => `<button type="button" class="sw${c === formLook.col ? ' on' : ''}" data-act="pickCol" data-v="${c}" style="background:${c}" aria-label="لون ${c}"></button>`).join('')}</div>
     <label>التخصص</label><input id="fRole" value="${esc(a.role)}" placeholder="مثلاً: كتابة إعلانات">
-    <label>التعليمات</label><textarea id="fIns" style="min-height:160px" placeholder="إنت مين، بتشتغل إزاي، إيه الممنوع، شكل المخرج...">${esc(a.instructions)}</textarea>
+    <label>الصوت (من أصوات جهازك — مجاني بالكامل)</label>
+    <select id="fVoice">${voiceOptions(a.voice || '')}</select>
+    <p class="muted" id="fVoiceNote" style="margin:6px 0 0">${voiceNote()}</p>
+    <label>نبرة الصوت: <b id="fPitchVal">${pitch.toFixed(2)}</b></label>
+    <input id="fPitch" type="range" min="0.6" max="1.4" step="0.05" value="${pitch}" style="padding:0">
+    <div class="row" style="margin-top:10px"><button type="button" data-act="tryVoice">🔊 جرّب الصوت</button></div>
+    <label>التعليمات (الدور)</label><textarea id="fIns" style="min-height:150px" placeholder="إنت مين، بتشتغل إزاي، إيه الممنوع، شكل المخرج...">${esc(a.instructions)}</textarea>
     <div class="row" style="margin-top:14px"><button class="primary" data-act="saveAgent" data-id="${a.id || ''}">حفظ</button><button data-act="close">إلغاء</button>${a.id ? '<button class="danger" data-act="delAgent" data-id="' + a.id + '">حذف</button>' : ''}</div>`);
+  if (!loadVoices().length) watchVoices();
 }
 function taskForm(t, agentId) {
   if (!pagents().length) return toast('أضف وكيل الأول');
@@ -434,7 +482,7 @@ function taskSheet(id) {
   const hasTable = mdTables(t.output || '').length > 0;
   const hasHeads = replyBlocks(t.output || '').some(b => b.t === 'h');
   openSheet(`<div class="row between"><h2>${esc(t.title)}</h2>${badge(t.status)}</div>
-    <div class="muted">${a ? esc(a.name) : 'وكيل محذوف'}${t.target ? ' • الحساب: ' + esc(t.target) : ''}${t.when ? ' • الموعد: ' + esc(t.when) : ''}${t.att ? ' • 📎 ' + esc(t.att.name) : ''}</div>
+    <div class="muted row" style="gap:8px">${a ? avHTML(a, 26) : ''}<span>${a ? esc(a.name) : 'وكيل محذوف'}${t.target ? ' • الحساب: ' + esc(t.target) : ''}${t.when ? ' • الموعد: ' + esc(t.when) : ''}${t.att ? ' • 📎 ' + esc(t.att.name) : ''}</span></div>
     ${t.details ? `<p>${esc(t.details).replace(/\n/g, '<br>')}</p>` : ''}
     ${t.error ? `<div class="err">${esc(t.error)}</div>` : ''}
     ${t.output ? `<div class="row between" style="margin-top:10px"><span class="muted">رد الوكيل</span><div class="row" style="gap:6px"><button data-act="speak" data-id="${t.id}" style="font-size:13px;padding:4px 10px">🔊 اسمع</button><span class="exp" role="group" aria-label="تصدير الرد"><button data-act="exportPdf" data-id="${t.id}" title="تصدير PDF">PDF</button><button data-act="exportWord" data-id="${t.id}" title="تصدير Word">Word</button><button data-act="exportCsv" data-id="${t.id}" class="${hasTable ? '' : 'off'}" aria-disabled="${hasTable ? 'false' : 'true'}" title="${hasTable ? 'تصدير الجدول كـCSV' : 'CSV محتاج جدول في الرد'}">CSV</button><button data-act="exportPptx" data-id="${t.id}" class="${hasHeads ? '' : 'off'}" aria-disabled="${hasHeads ? 'false' : 'true'}" title="${hasHeads ? 'تصدير PowerPoint' : 'PowerPoint محتاج عناوين في الرد'}">PowerPoint</button><button data-gact="gExport" data-id="${t.id}" title="تصدير لدرايف (Google Doc أو Sheet)">Drive</button></span></div></div><div class="output md">${replyToHTML(t.output)}</div>` : ''}
@@ -1732,12 +1780,16 @@ document.addEventListener('click', async e => {
       S.projects = S.projects.filter(p => p.id !== id); S.cur = S.projects[0].id; save(); closeSheet(); render(); break;
     case 'newAgent': agentForm(); break;
     case 'editAgent': agentForm(agent(id)); break;
-    case 'addTpl': { const t = TEMPLATES[+el.dataset.i]; S.agents.push({ id: uid(), pid: proj().id, name: t.name, role: t.role, instructions: t.instructions }); logEvt('إنشاء وكيل', t.name); save(); render(); toast('اتضاف ' + t.name); break; }
+    case 'pickAv': { formLook.av = el.dataset.v; document.querySelectorAll('#fAv .av-chip').forEach(b => b.classList.toggle('on', b.dataset.v === formLook.av)); paintAvPrev(); break; }
+    case 'pickCol': { formLook.col = el.dataset.v; document.querySelectorAll('#fCol .sw').forEach(b => b.classList.toggle('on', b.dataset.v === formLook.col)); paintAvPrev(); break; }
+    case 'tryVoice': previewVoice(); break;
+    case 'addTpl': { const t = TEMPLATES[+el.dataset.i]; S.agents.push({ id: uid(), pid: proj().id, name: t.name, role: t.role, instructions: t.instructions, av: t.av || '', col: t.col || '', voice: '', pitch: 1 }); logEvt('إنشاء وكيل', t.name); save(); render(); toast('اتضاف ' + t.name); break; }
     case 'saveAgent': {
       const name = val('fName').trim(), ins = val('fIns').trim();
       if (!name || !ins) return toast('الاسم والتعليمات مطلوبين');
-      if (id) { const a = agent(id); a.name = name; a.role = val('fRole'); a.instructions = ins; logEvt('تعديل وكيل', name); }
-      else { S.agents.push({ id: uid(), pid: proj().id, name, role: val('fRole'), instructions: ins }); logEvt('إنشاء وكيل', name); }
+      const look = { av: formLook.av || '', col: formLook.col || '', voice: val('fVoice') || '', pitch: Number(val('fPitch')) || 1 };
+      if (id) { const a = agent(id); Object.assign(a, look, { name, role: val('fRole'), instructions: ins }); logEvt('تعديل وكيل', name); }
+      else { S.agents.push(Object.assign({ id: uid(), pid: proj().id, name, role: val('fRole'), instructions: ins }, look)); logEvt('إنشاء وكيل', name); }
       save(); closeSheet(); render(); break;
     }
     case 'delAgent': {
@@ -1761,7 +1813,7 @@ document.addEventListener('click', async e => {
     case 'approve': { const t = task(id); t.status = 'done'; t.approved = true; logEvt('موافقة على مخرج', t.title + ' — بواسطة: المستخدم', true, (agent(t.agentId) || {}).name); save(); taskSheet(id); render(); break; }
     case 'reject': { const t = task(id); t.status = 'proposed'; logEvt('رفض مخرج', t.title + ' — بواسطة: المستخدم', false, (agent(t.agentId) || {}).name); save(); closeSheet(); render(); break; }
     case 'copy': copyText(task(id).output); break;
-    case 'speak': speak(id); break;
+    case 'speak': speakReply(id); break;
     case 'exportPdf': exportPDF(id); break;
     case 'exportWord': exportWord(id); break;
     case 'exportCsv': exportCSV(id); break;
@@ -1831,6 +1883,23 @@ $('#themeBtn').addEventListener('click', () => {
 // مهام كانت "قيد التنفيذ" وقت إغلاق الصفحة تتعلّم كفاشلة بدل ما تفضل عالقة
 S.tasks.forEach(t => { if (t.status === 'running') { t.status = 'failed'; t.error = 'اتقطع التنفيذ (اتقفلت الصفحة). شغّلها تاني.'; } });
 save(); applyTheme(); render();
+
+document.addEventListener('input', e => {
+  if (e.target.id === 'fPitch') { const b = $('#fPitchVal'); if (b) b.textContent = Number(e.target.value).toFixed(2); }
+});
+
+/* أصوات الجهاز بتوصل متأخرة على بعض المتصفحات، فبنحدّث القايمة لما توصل */
+if ('speechSynthesis' in window) {
+  loadVoices();
+  try {
+    speechSynthesis.addEventListener('voiceschanged', () => {
+      loadVoices();
+      const sel = $('#fVoice');
+      if (sel) { const cur = sel.value; sel.innerHTML = voiceOptions(cur); }
+      const note = $('#fVoiceNote'); if (note) note.textContent = voiceNote();
+    });
+  } catch (e) {}
+}
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
