@@ -131,7 +131,7 @@ const SHAPES = [
   ['circle', 'دايرة'], ['square', 'مربع'], ['drop', 'قطرة'], ['star', 'نجمة'], ['heart', 'قلب'],
   ['triangle', 'مثلث'], ['briefcase', 'شنطة'], ['badge', 'بريزة'], ['flower', 'وردة']
 ];
-const EYES = [['dot', 'نقط'], ['big', 'عيون'], ['glasses', 'نظارة'], ['smile', 'مبتسم'], ['line', 'خطين'], ['sleepy', 'نايم']];
+const EYES = [['normal', 'عادي'], ['angry', 'حواجب غضب'], ['sleepy', 'نايم'], ['glasses', 'نظارة'], ['smile', 'مبتسم'], ['dot', 'نقط']];
 const SHAPE_SVG = {
   circle: '<circle cx="50" cy="50" r="46"/>',
   square: '<rect x="7" y="7" width="86" height="86" rx="20"/>',
@@ -143,29 +143,55 @@ const SHAPE_SVG = {
   badge: '<path d="M50 4l40 25v42L50 96 10 71V29Z"/>',
   flower: '<circle cx="50" cy="24" r="20"/><circle cx="76" cy="44" r="20"/><circle cx="66" cy="74" r="20"/><circle cx="34" cy="74" r="20"/><circle cx="24" cy="44" r="20"/><circle cx="50" cy="50" r="22"/>'
 };
+const EYE_WHITES = '<ellipse cx="37" cy="46" rx="10.5" ry="13"/><ellipse cx="63" cy="46" rx="10.5" ry="13"/>';
+const EYE_PUPILS = '<ellipse cx="37" cy="47" rx="5" ry="8"/><ellipse cx="63" cy="47" rx="5" ry="8"/>';
 const EYE_SVG = {
-  dot: '<circle cx="37" cy="46" r="6.5"/><circle cx="63" cy="46" r="6.5"/>',
-  big: '<ellipse cx="37" cy="45" rx="9" ry="11"/><ellipse cx="63" cy="45" rx="9" ry="11"/>',
-  glasses: '<circle cx="37" cy="46" r="12" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="63" cy="46" r="12" fill="none" stroke="currentColor" stroke-width="5"/><rect x="48" y="44" width="4" height="4" rx="1"/>',
-  smile: '<path d="M29 44q8 9 16 0" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M55 44q8 9 16 0" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>',
-  line: '<rect x="28" y="43" width="18" height="5" rx="2.5"/><rect x="54" y="43" width="18" height="5" rx="2.5"/>',
-  sleepy: '<path d="M28 46h18" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M54 46h18" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M31 52l4 5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M65 52l4 5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'
+  normal: { white: EYE_WHITES, pupils: EYE_PUPILS },
+  angry: { white: EYE_WHITES, pupils: EYE_PUPILS, accent: () => '<path d="M25 27 47 33M53 33 75 27" fill="none" stroke="#0B1020" stroke-width="8" stroke-linecap="round"/>' },
+  sleepy: {
+    white: EYE_WHITES, pupils: '<ellipse cx="37" cy="50" rx="5" ry="7"/><ellipse cx="63" cy="50" rx="5" ry="7"/>',
+    accent: face => `<path d="M25 42Q37 37 49 42L49 48Q37 43 25 49ZM51 42Q63 37 75 42L75 49Q63 43 51 48Z" fill="${face}"/><path d="M25 42Q37 37 49 42M51 42Q63 37 75 42" fill="none" stroke="#0B1020" stroke-width="3.5" stroke-linecap="round"/>`
+  },
+  glasses: {
+    white: EYE_WHITES, pupils: EYE_PUPILS,
+    accent: () => '<g fill="none" stroke="#0B1020" stroke-width="4.5"><ellipse cx="37" cy="46" rx="14" ry="16"/><ellipse cx="63" cy="46" rx="14" ry="16"/><path d="M51 44h-2" stroke-linecap="round"/></g>'
+  },
+  smile: {
+    white: EYE_WHITES, pupils: '<ellipse cx="37" cy="46" rx="4.5" ry="7"/><ellipse cx="63" cy="46" rx="4.5" ry="7"/>',
+    accent: () => '<path d="M26 44Q37 34 48 44M52 44Q63 34 74 44" fill="none" stroke="#0B1020" stroke-width="3.5" stroke-linecap="round"/>'
+  },
+  dot: {
+    white: '<circle cx="37" cy="46" r="8.5"/><circle cx="63" cy="46" r="8.5"/>',
+    pupils: '<circle cx="37" cy="47" r="4.2"/><circle cx="63" cy="47" r="4.2"/>'
+  }
 };
+const LEGACY_EYES = { big: 'normal', line: 'sleepy' };
+function eyeMarkup(name, faceCol) {
+  const eyes = EYE_SVG[name] || EYE_SVG.normal;
+  return `<g fill="#fff">${eyes.white}</g><g fill="#0B1020">${eyes.pupils}</g>${eyes.accent ? eyes.accent(esc(faceCol)) : ''}`;
+}
+function eyeThumb(name) {
+  return `<svg class="eye-thumb" viewBox="18 20 64 52" width="34" height="28" aria-hidden="true" focusable="false"><rect x="0" y="0" width="100" height="100" rx="50" fill="#3B82F6"/>${eyeMarkup(name, '#3B82F6')}</svg>`;
+}
 function shapeThumb(sh) {
   return `<svg viewBox="0 0 100 100" width="22" height="22" aria-hidden="true" focusable="false"><g fill="currentColor">${SHAPE_SVG[sh] || SHAPE_SVG.circle}</g></svg>`;
 }
 function shapeOf(a) { return (a && SHAPE_SVG[a.shape]) ? a.shape : ''; }
-function eyesOf(a) { return (a && EYE_SVG[a.eyes]) ? a.eyes : ''; }
-/* الأفاتار المركّب: SVG بلون الوكيل + عينين أبيض. لو الوكيل لسه على الإيموجي، بنرسمه زي الأول. */
+function eyesOf(a) {
+  const key = a && a.eyes;
+  return EYE_SVG[key] ? key : (LEGACY_EYES[key] || '');
+}
+/* الأفاتار المركّب: لون وشكل الوكيل، عينان بيضاوان بحدقتين داكنتين. الإيموجي بديل للوكلاء القدامى. */
 function svgAvatar(a, size) {
   const n = size || 40;
   const sh = SHAPE_SVG[shapeOf(a)] || SHAPE_SVG.circle;
-  const ey = EYE_SVG[eyesOf(a)] || EYE_SVG.dot;
+  const eyeStyle = eyesOf(a) || 'normal';
   const col = colorOf(a);
   return `<span class="av av-svg" style="width:${n}px;height:${n}px;background:transparent;box-shadow:none" title="${esc((a && a.name) || '')}">` +
     `<svg viewBox="0 0 100 100" width="${n}" height="${n}" aria-hidden="true" focusable="false">` +
-    `<g fill="${esc(col)}">${sh}</g><g fill="#fff" style="color:#fff">${ey}</g></svg></span>`;
+    `<g fill="${esc(col)}">${sh}</g>${eyeMarkup(eyeStyle, col)}</svg></span>`;
 }
+
 
 function colorOf(a) {
   if (a && a.col) return a.col;
@@ -479,7 +505,7 @@ function vSettings() {
 /* ---------- نماذج ---------- */
 function agentForm(a) {
   a = a || { name: '', role: '', instructions: '' };
-  formLook = { av: a.av || '', col: colorOf(a), shape: shapeOf(a) || 'circle', eyes: eyesOf(a) || 'dot' };
+  formLook = { av: a.av || '', col: colorOf(a), shape: shapeOf(a) || 'circle', eyes: eyesOf(a) || 'normal' };
   const pitch = a.pitch ? Number(a.pitch) : 1;
   openSheet(`<h2>${a.id ? 'تعديل وكيل' : 'وكيل جديد'}</h2>
     <div class="row" style="gap:12px;margin:4px 0 2px"><span id="avPrev">${avHTML({ av: formLook.av, col: formLook.col, shape: formLook.shape, eyes: formLook.eyes, name: a.name || 'و' }, 56)}</span><span class="muted">الاسم + الشكل + العينين + اللون + الصوت + الدور = وكيل تعرفه من نظرة.</span></div>
@@ -487,7 +513,7 @@ function agentForm(a) {
     <label>الشكل</label>
     <div class="chips" id="fShape" style="color:${esc(formLook.col)}">${SHAPES.map(x => `<button type="button" class="chip sh-chip${x[0] === formLook.shape ? ' on' : ''}" data-act="pickShape" data-v="${x[0]}" title="${esc(x[1])}" aria-label="${esc(x[1])}">${shapeThumb(x[0])}</button>`).join('')}</div>
     <label>العينين</label>
-    <div class="chips" id="fEyes">${EYES.map(x => `<button type="button" class="chip ey-chip${x[0] === formLook.eyes ? ' on' : ''}" data-act="pickEyes" data-v="${x[0]}">${esc(x[1])}</button>`).join('')}</div>
+    <div class="chips" id="fEyes">${EYES.map(x => `<button type="button" class="chip ey-chip${x[0] === formLook.eyes ? ' on' : ''}" data-act="pickEyes" data-v="${x[0]}" title="${esc(x[1])}" aria-label="${esc(x[1])}">${eyeThumb(x[0])}<span>${esc(x[1])}</span></button>`).join('')}</div>
     <label>اللون</label>
     <div class="chips" id="fCol">${COLS.map(c => `<button type="button" class="sw${c === formLook.col ? ' on' : ''}" data-act="pickCol" data-v="${c}" style="background:${c}" aria-label="لون ${c}"></button>`).join('')}</div>
     <label>أو إيموجي بدل الشكل (اختياري)</label>

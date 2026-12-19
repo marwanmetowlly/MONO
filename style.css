@@ -232,7 +232,8 @@ input[type=range]{accent-color:var(--blue)}
 .sh-chip{padding:5px 8px;line-height:0}
 .sh-chip svg{display:block}
 .sh-chip.on{border-style:solid;border-color:var(--blue);background:rgba(59,130,246,.12);color:var(--blue)}
-.ey-chip{font-size:12.5px}
+.ey-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;font-size:12.5px;white-space:nowrap}
+.eye-thumb{display:block;flex:0 0 auto}
 .ey-chip.on{border-style:solid;border-color:var(--blue);background:rgba(59,130,246,.12)}
 
 /* ---------- ملف الوكيل ---------- */
