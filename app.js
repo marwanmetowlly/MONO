@@ -466,7 +466,8 @@ function say(text, a, onDone) {
   if (!parts.length) { if (onDone) onDone(); return; }
   const list = loadVoices();
   const chosen = (a && a.voice) ? (list.find(x => x.voiceURI === a.voice) || list.find(x => x.name === a.voice) || null) : null;
-  const v = chosen || list.find(x => /^ar/i.test(x.lang)) || list[0] || null;
+  const egVoice = list.find(x => /^ar[-_]eg/i.test(String(x.lang || ''))) || null;   /* مصري الأول لو الجهاز فيه */
+  const v = chosen || egVoice || list.find(x => /^ar/i.test(x.lang)) || list[0] || null;
   const arabic = /[\u0600-\u06FF]/.test(String(text || ''));
   const pitch = (a && a.pitch) ? Number(a.pitch) : 1;
   const my = ttsSeq;
