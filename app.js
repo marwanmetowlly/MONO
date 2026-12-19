@@ -410,6 +410,7 @@ function arFirst(list) {
 }
 function voiceLabel(a) {
   if (!a || !a.voice) return 'صوت تلقائي';
+  if (String(a.voice).indexOf('gm:') === 0) return gmAgentVoiceName(String(a.voice).slice(3));
   const v = voiceByURI(a.voice);
   return v ? v.name : 'الصوت مش موجود — تلقائي';
 }
@@ -418,7 +419,13 @@ function voiceOptions(sel) {
   if (!list.length) return '<option value="">أصوات الجهاز لسه بتحمّل… اقفل النافذة وافتحها تاني</option>';
   const ar = list.filter(v => /^ar/i.test(v.lang)), other = list.filter(v => !/^ar/i.test(v.lang));
   const opt = v => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === sel ? 'selected' : ''}>${esc(v.name)} — ${esc(v.lang)}</option>`;
+  const libVoices = (typeof gmAgentVoices === 'function' ? (gmAgentVoices() || []) : []);
+  const pre = (typeof GM_VOICES !== 'undefined' ? GM_VOICES : []);
+  const gmList = libVoices.map(v => ({ id: v.id, name: v.name + (v.accent ? ' — ' + v.accent : '') }))
+    .concat(pre.map(v => ({ id: v[0], name: v[0] + ' — ' + v[1] })));
+  const gmOpt = v => `<option value="gm:${esc(v.id)}" ${('gm:' + v.id) === sel ? 'selected' : ''}>${esc(v.name)}</option>`;
   return `<option value="" ${sel ? '' : 'selected'}>تلقائي — أحسن صوت عربي على الجهاز</option>` +
+    (gmList.length ? `<optgroup label="Gemini — أصوات جوجل (مصري)">${gmList.map(gmOpt).join('')}</optgroup>` : '') +
     (ar.length ? `<optgroup label="أصوات عربية">${ar.map(opt).join('')}</optgroup>` : '') +
     (other.length ? `<optgroup label="أصوات تانية">${other.map(opt).join('')}</optgroup>` : '');
 }
@@ -435,6 +442,7 @@ function speakLabel(id, label) {
 function speakReset() { ttsId = ''; document.querySelectorAll('[data-act="speak"]').forEach(b => { b.textContent = '🔊 اسمع'; }); }
 function speakStop() {
   ttsSeq++;
+  if (typeof gmStop === 'function') gmStop();
   try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) {}
   speakReset();
 }
@@ -475,6 +483,7 @@ function ttsChunks(text, max) {
 
 /* بيقرا نص بصوت وكيل معيّن، وبينده onDone لما يخلص أو يتوقف */
 function say(text, a, onDone) {
+  if (a && String(a.voice || '').indexOf('gm:') === 0) return gmSay(text, a, onDone);
   if (!('speechSynthesis' in window)) { toast('الصوت مش متاح على الجهاز ده'); if (onDone) onDone(); return; }
   const parts = ttsChunks(text);
   if (!parts.length) { if (onDone) onDone(); return; }
@@ -526,6 +535,14 @@ function previewVoice() {
 
 /* لو الأصوات لسه بتحمّل وقت فتح النافذة، بنحدّث القايمة أول ما توصل */
 function watchVoices() {
+  if (typeof gmLoadAgentVoices === 'function' && (localStorage.getItem(KEY) || '')) {
+    gmLoadAgentVoices().then(list => {
+      const sel = $('#fVoice');
+      if (!sel || !list || !list.length) return;
+      const cur = sel.value;
+      sel.innerHTML = voiceOptions(cur);
+    });
+  }
   let tries = 0;
   const t = setInterval(() => {
     tries++;
