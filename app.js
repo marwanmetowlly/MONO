@@ -406,7 +406,7 @@ function taskSheet(id) {
     <div class="muted">${a ? esc(a.name) : 'وكيل محذوف'}${t.target ? ' • الحساب: ' + esc(t.target) : ''}${t.when ? ' • الموعد: ' + esc(t.when) : ''}</div>
     ${t.details ? `<p>${esc(t.details).replace(/\n/g, '<br>')}</p>` : ''}
     ${t.error ? `<div class="err">${esc(t.error)}</div>` : ''}
-    ${t.output ? `<div class="row between" style="margin-top:10px"><span class="muted">رد الوكيل</span><button data-act="speak" data-id="${t.id}" style="font-size:13px;padding:4px 10px">🔊 اسمع</button></div><div class="output">${esc(t.output)}</div>` : ''}
+    ${t.output ? `<div class="row between" style="margin-top:10px"><span class="muted">رد الوكيل</span><div class="row" style="gap:6px"><button data-act="speak" data-id="${t.id}" style="font-size:13px;padding:4px 10px">🔊 اسمع</button><span class="exp" role="group" aria-label="تصدير الرد"><button data-act="exportPdf" data-id="${t.id}" title="تصدير PDF">PDF</button><button data-act="exportWord" data-id="${t.id}" title="تصدير Word">Word</button></span></div></div><div class="output">${esc(t.output)}</div>` : ''}
     ${t.status === 'approval' ? `<div class="card" style="margin-top:12px"><h3>طلب موافقة</h3>
       <div class="muted">الوكيل: ${a ? esc(a.name) : '—'}<br>الفعل: اعتماد المخرج كحزمة نشر<br>الحساب المقصود: ${esc(t.target || 'غير محدد')}<br>الأثر: MONO مش بينشر حاجة بنفسه. الاعتماد بيجهّز حزمة تنزّلها وتنشرها يدوي.</div>
       <div class="row" style="margin-top:10px"><button class="ok" data-act="approve" data-id="${t.id}">موافقة</button><button class="danger" data-act="reject" data-id="${t.id}">رفض</button></div></div>` : ''}
@@ -426,10 +426,209 @@ function download(name, text, type) {
   const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+function saveBlob(name, blob) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
 async function copyText(txt) {
   try { await navigator.clipboard.writeText(txt); toast('اتنسخ'); } catch (e) { toast('تعذر النسخ تلقائياً'); }
 }
 const val = id => ($('#' + id) || {}).value || '';
+
+/* ---------- تصدير رد الوكيل: PDF (طباعة المتصفح) و Word (docx) ---------- */
+const DOCX_CDN = 'https://cdn.jsdelivr.net/npm/docx@8/build/index.umd.js';
+let docxLoad = null;
+
+function loadDocx() {
+  if (window.docx) return Promise.resolve(window.docx);
+  if (docxLoad) return docxLoad;
+  docxLoad = new Promise((resolve, reject) => {
+    const sc = document.createElement('script');
+    sc.src = DOCX_CDN; sc.async = true;
+    sc.onload = () => window.docx ? resolve(window.docx) : reject(new Error('مكتبة docx مش موجودة'));
+    sc.onerror = () => reject(new Error('تعذر تحميل مكتبة docx'));
+    document.head.appendChild(sc);
+    setTimeout(() => { if (!window.docx) reject(new Error('مكتبة docx اتأخرت')); }, 12000);
+  }).catch(e => { docxLoad = null; throw e; });
+  return docxLoad;
+}
+
+function slugName(s, max) {
+  const clean = String(s == null ? '' : s).replace(/[\\/:*?"<>|]+/g, ' ').replace(/[\s.]+/g, '-').replace(/^-+|-+$/g, '');
+  return (clean || 'mono').slice(0, max || 40);
+}
+function exportName(t, ext) {
+  const a = agent(t.agentId, t.pid) || {};
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return slugName(a.name || 'MONO', 28) + '-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '.' + ext;
+}
+function exportMeta(t, a) {
+  const p = S.projects.find(x => x.id === t.pid) || proj();
+  return [a && a.name ? 'الوكيل: ' + a.name : '', p ? 'المشروع: ' + p.name : '', fmt(Date.now())].filter(Boolean).join(' • ');
+}
+
+/* النص العادي (سطور وماركداون بسيط) ← بلوكات: عنوان / فقرة / بند */
+function replyBlocks(text) {
+  const blocks = [], lines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
+  let para = [];
+  const flush = () => { if (para.length) { blocks.push({ t: 'p', text: para.join('\n') }); para = []; } };
+  lines.forEach(raw => {
+    const line = raw.replace(/[ \t]+$/, '');
+    let m;
+    if ((m = line.match(/^(#{1,6})\s+(.+)$/))) { flush(); blocks.push({ t: 'h', level: Math.min(m[1].length, 3), text: m[2].trim() }); return; }
+    if ((m = line.match(/^[ \t]*[-*•][ \t]+(.+)$/))) { flush(); blocks.push({ t: 'li', text: m[1] }); return; }
+    if ((m = line.match(/^[ \t]*(\d{1,2})[.)][ \t]+(.+)$/))) { flush(); blocks.push({ t: 'li', mark: m[1] + '.\u200f', text: m[2] }); return; }
+    if (!line.trim()) { flush(); return; }
+    para.push(line);
+  });
+  flush();
+  return blocks;
+}
+function inlineFmt(s) {
+  return esc(s).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+}
+function replyToHTML(text) {
+  let out = '', list = '';
+  const closeList = () => { if (list) { out += '</ul>'; list = ''; } };
+  replyBlocks(text).forEach(b => {
+    if (b.t === 'h') { closeList(); out += '<h' + b.level + '>' + inlineFmt(b.text) + '</h' + b.level + '>'; return; }
+    if (b.t === 'li') {
+      if (b.mark) { closeList(); out += '<p class="num">' + inlineFmt(b.mark) + ' ' + inlineFmt(b.text) + '</p>'; return; }
+      if (!list) { out += '<ul>'; list = 'ul'; }
+      out += '<li>' + inlineFmt(b.text) + '</li>';
+      return;
+    }
+    closeList();
+    out += '<p>' + b.text.split('\n').map(inlineFmt).join('<br>') + '</p>';
+  });
+  closeList();
+  return out;
+}
+
+/* PDF: صفحة طباعة نضيفة A4 بخط Cairo واتجاه RTL، والمتصفح هو اللي بيشكّل العربي */
+function printDocHTML(t, a) {
+  const base = location.href.replace(/[^/]*$/, '');
+  const face = file => "@font-face{font-family:'Cairo';font-style:normal;font-weight:400 700;font-display:swap;src:url('" + base + 'fonts/' + file + "') format('woff2')}";
+  const title = t.title || 'رد الوكيل';
+  return `<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)}</title>
+<style>
+${face('cairo-arabic.woff2')}
+${face('cairo-latin.woff2')}
+@page{size:A4;margin:18mm 16mm}
+html{background:#eef1f6}
+body{margin:0;background:#eef1f6;color:#111827;direction:rtl;text-align:right;font-family:'Cairo','Tajawal',system-ui,'Segoe UI',Tahoma,Arial,sans-serif;font-size:12.5pt;line-height:1.95}
+.page{background:#fff;width:210mm;min-height:297mm;box-sizing:border-box;margin:18px auto;padding:18mm 16mm;box-shadow:0 3px 18px rgba(15,23,42,.18)}
+.head{border-bottom:1px solid #d8dee9;padding-bottom:10px;margin-bottom:18px}
+.head .t{font-size:14pt;font-weight:700;line-height:1.6}
+.head .m{color:#64748b;font-size:10.5pt;margin-top:4px}
+h1,h2,h3{margin:20px 0 8px;line-height:1.5}
+h1{font-size:19pt}h2{font-size:16pt}h3{font-size:13.5pt}
+p{margin:0 0 10px}
+ul{margin:0 0 10px;padding-inline-start:1.5em}
+li{margin:0 0 5px}
+p.num{margin:0 0 5px;padding-inline-start:1.2em}
+.foot{margin-top:26px;border-top:1px solid #d8dee9;padding-top:8px;color:#64748b;font-size:10pt}
+.bar{position:fixed;inset-inline:0;bottom:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;padding:10px;background:#0f172a;color:#fff;font-size:13px}
+.bar button{font:inherit;padding:8px 18px;border:0;border-radius:8px;background:#3b82f6;color:#fff;cursor:pointer}
+@media print{html,body{background:#fff}.page{width:auto;min-height:0;margin:0;padding:0;box-shadow:none}.bar{display:none}}
+</style></head>
+<body>
+<div class="page">
+<div class="head"><div class="t">${esc(title)}</div><div class="m">${esc(exportMeta(t, a))}</div></div>
+${replyToHTML(t.output)}
+<div class="foot">MONO</div>
+</div>
+<div class="bar"><span>شكل الطباعة — لو مظهرش مربع الحوار اضغط:</span><button onclick="window.print()">طباعة / حفظ PDF</button></div>
+</body></html>`;
+}
+
+function exportPDF(id) {
+  const t = task(id); if (!t) return;
+  if (!(t.output || '').trim()) return toast('مفيش رد يتصدّر');
+  const a = agent(t.agentId, t.pid);
+  const w = window.open('', '_blank');
+  if (!w) return toast('المتصفح منع فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة وجرب تاني.');
+  try { w.document.open(); w.document.write(printDocHTML(t, a)); w.document.close(); }
+  catch (e) { toast('تعذر فتح شكل الطباعة'); return; }
+  const go = () => { try { w.focus(); w.print(); } catch (e) {} };
+  if (w.document.fonts && w.document.fonts.ready) {
+    w.document.fonts.ready.then(() => setTimeout(go, 150)).catch(() => setTimeout(go, 400));
+  } else setTimeout(go, 600);
+  logEvt('تصدير PDF', t.title, true, a ? a.name : '');
+}
+
+/* Word: docx حقيقي بـRTL وخط Cairo من مكتبة docx على CDN، ولو فشلت ← HTML .doc */
+async function buildDocxBlob(t, a) {
+  const d = await loadDocx();
+  const { Document, Packer, Paragraph, TextRun, AlignmentType } = d;
+  const paraOpts = extra => Object.assign({ bidirectional: true, alignment: AlignmentType.RIGHT, spacing: { line: 360, after: 140 } }, extra || {});
+  const run = (txt, extra) => new TextRun(Object.assign({ text: String(txt == null ? '' : txt), font: 'Cairo', rightToLeft: true, size: 24 }, extra || {}));
+  const para = (txt, extra, runExtra) => new Paragraph(paraOpts(Object.assign({ children: [run(txt, runExtra)] }, extra || {})));
+  const plain = txt => String(txt == null ? '' : txt).replace(/\*\*/g, '');
+  const boldRuns = (txt, extra) => {
+    const parts = String(txt == null ? '' : txt).split(/\*\*([^*]+)\*\*/);
+    return parts.map((p, i) => ({ text: p, bold: i % 2 === 1 })).filter(x => x.text)
+      .map(x => run(x.text, Object.assign({}, x.bold ? { bold: true } : {}, extra || {})));
+  };
+  const children = [];
+  children.push(para(plain(t.title || 'رد الوكيل'), { spacing: { line: 360, after: 60 } }, { bold: true, size: 30 }));
+  children.push(para(exportMeta(t, a), { spacing: { line: 320, after: 260 } }, { size: 19, color: '64748B' }));
+  replyBlocks(t.output).forEach(b => {
+    if (b.t === 'h') {
+      const size = b.level === 1 ? 32 : b.level === 2 ? 28 : 25;
+      children.push(para(plain(b.text), { spacing: { before: 240, after: 120, line: 360 } }, { bold: true, size }));
+      return;
+    }
+    if (b.t === 'li') {
+      children.push(para((b.mark ? b.mark + ' ' : '• ') + plain(b.text), b.mark ? {} : {}));
+      return;
+    }
+    const runs = [];
+    b.text.split('\n').forEach((ln, li) => {
+      boldRuns(ln).forEach((r, ri) => {
+        if (li > 0 && ri === 0) r.break = 1;
+        runs.push(r);
+      });
+    });
+    children.push(new Paragraph(paraOpts({ children: runs })));
+  });
+  const doc = new Document({
+    styles: {
+      default: {
+        document: {
+          run: { font: 'Cairo', size: 24, rightToLeft: true },
+          paragraph: { bidirectional: true, alignment: AlignmentType.RIGHT, spacing: { line: 360, after: 140 } }
+        }
+      }
+    },
+    sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1134, right: 1134, bottom: 1134, left: 1134 } } }, children }]
+  });
+  return Packer.toBlob(doc);
+}
+
+function wordHTMLDoc(t, a) {
+  return '<!doctype html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40" dir="rtl" lang="ar"><head><meta charset="utf-8"><title>'
+    + esc(t.title || 'رد الوكيل') + '</title><style>@page{size:A4;margin:18mm 16mm}body{font-family:Cairo,"Segoe UI",Tahoma,Arial,sans-serif;direction:rtl;text-align:right;font-size:12pt;line-height:1.9;color:#111}h1{font-size:16pt}h2{font-size:14pt}h3{font-size:12.5pt}.m{color:#64748b;font-size:10pt;border-bottom:1px solid #ccc;padding-bottom:6px;margin-bottom:12px}</style></head><body dir="rtl">'
+    + '<h1>' + esc(t.title || 'رد الوكيل') + '</h1><div class="m">' + esc(exportMeta(t, a)) + '</div>' + replyToHTML(t.output) + '</body></html>';
+}
+
+async function exportWord(id) {
+  const t = task(id); if (!t) return;
+  if (!(t.output || '').trim()) return toast('مفيش رد يتصدّر');
+  const a = agent(t.agentId, t.pid);
+  const name = exportName(t, 'docx');
+  try {
+    saveBlob(name, await buildDocxBlob(t, a));
+    logEvt('تصدير Word', t.title, true, a ? a.name : '');
+  } catch (e) {
+    saveBlob(name.replace(/\.docx$/, '.doc'), new Blob(['\ufeff', wordHTMLDoc(t, a)], { type: 'application/msword;charset=utf-8' }));
+    toast('مكتبة Word مش متاحة، اتصدّر كملف Word (HTML)');
+    logEvt('تصدير Word (HTML)', t.title + ' — ' + e.message, false, a ? a.name : '');
+  }
+}
 
 /* ---------- الأحداث ---------- */
 document.addEventListener('click', async e => {
@@ -482,6 +681,8 @@ document.addEventListener('click', async e => {
     case 'reject': { const t = task(id); t.status = 'proposed'; logEvt('رفض مخرج', t.title + ' — بواسطة: المستخدم', false, (agent(t.agentId) || {}).name); save(); closeSheet(); render(); break; }
     case 'copy': copyText(task(id).output); break;
     case 'speak': speak(id); break;
+    case 'exportPdf': exportPDF(id); break;
+    case 'exportWord': exportWord(id); break;
     case 'pkg': {
       const t = task(id), a = agent(t.agentId) || {};
       const md = `# حزمة نشر يدوي\n\n- المشروع: ${proj().name}\n- العنوان: ${t.title}\n- الحساب المقصود: ${t.target || '—'}\n- الموعد المقترح: ${t.when || '—'}\n- الوكيل: ${a.name || '—'}\n- وافق عليه المستخدم: ${t.approved ? 'نعم' : 'لا'}\n\n---\n\n${t.output}\n`;
