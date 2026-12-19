@@ -240,9 +240,9 @@ function eyeMarkup(name, faceCol) {
   const eyes = EYE_SVG[name] || EYE_SVG.relaxed;
   const cid = 'eyec' + (++EYE_SEQ);
   return (eyes.pupils ? `<clipPath id="${cid}">${eyes.white}</clipPath>` : '') +
-    `<g transform="matrix(.9922 0 0 .9922 .71 .26)"><g class="eye-face"><g class="eye-ball"><g fill="#fff">${eyes.white}</g>` +
+    `<g transform="matrix(.9922 0 0 .9922 .71 .26)"><g class="eye-face"><g class="idle"><g class="eye-ball"><g fill="#fff">${eyes.white}</g>` +
     (eyes.pupils ? `<g class="eye-pupil" fill="#0B1020" clip-path="url(#${cid})">${eyes.pupils}</g>` : '') +
-    `</g>` + (eyes.accent ? eyes.accent(esc(faceCol)) : '') + `</g></g>`;
+    `</g>` + (eyes.accent ? `<g class="acc acc-${name}">${eyes.accent(esc(faceCol))}</g>` : '') + `</g></g></g>`;
 }
 function eyeThumb(name) {
   const tid = 'thc' + (++EYE_SEQ);
