@@ -18,6 +18,7 @@ const UPD_MAX_AUTO = 2;           /* حد أقصى للتحديث التلقائ
 const UPD_TRIES = 'mono_upd_tries_';
 
 let updSeen = '';                 /* النسخة الجديدة اللي عرفناها */
+let updSnap = new WeakMap();      /* قيمة كل خانة وقت الرسم — عشان نفرّق بين نص مكتوب ومحتوى جاهز */
 let updAutoTimer = null;
 let updScheduled = false;
 let updReg = null;
@@ -77,17 +78,44 @@ function updSafe() {
   try {
     if (typeof S !== 'undefined' && S && Array.isArray(S.tasks) && S.tasks.some(t => t.status === 'running')) return false;
   } catch (e) {}
-  /* نص مكتوب ولسه محفوظش (نص مهمة، مفتاح، نص تعليق صوتي) = إدخال جاري */
+  if (updFieldDirty()) return false;
+  return true;
+}
+
+/* خانة اتغيّرت عن قيمتها وقت الرسم = المستخدم بيكتب فيها ولسه محفظش */
+function updFieldDirty() {
   try {
-    const fields = document.querySelectorAll('#view textarea, #view input');
+    const fields = document.querySelectorAll('#view input, #view textarea');
     for (let i = 0; i < fields.length; i++) {
       const f = fields[i];
       const type = (f.type || '').toLowerCase();
-      if (type === 'hidden' || type === 'checkbox' || type === 'radio' || type === 'range' || type === 'file') continue;
-      if (f.value && String(f.value).trim()) return false;
+      if (type === 'hidden' || type === 'checkbox' || type === 'radio' || type === 'range' || type === 'file' || type === 'button' || type === 'submit') continue;
+      const val = String(f.value == null ? '' : f.value);
+      if (!updSnap.has(f)) { if (val.trim()) return true; continue; }
+      if (val !== updSnap.get(f)) return true;
     }
   } catch (e) {}
-  return true;
+  return false;
+}
+
+/* بناخد صورة لقيم الخانات بعد كل رسم للشاشة */
+function updSnapshot() {
+  try {
+    const fields = document.querySelectorAll('#view input, #view textarea');
+    for (let i = 0; i < fields.length; i++) updSnap.set(fields[i], String(fields[i].value == null ? '' : fields[i].value));
+  } catch (e) {}
+}
+
+function updWatchView() {
+  const view = document.getElementById('view');
+  if (!view || typeof MutationObserver !== 'function') return;
+  let t = null;
+  try {
+    new MutationObserver(() => {
+      clearTimeout(t);
+      t = setTimeout(updSnapshot, 250);
+    }).observe(view, { childList: true, subtree: true });
+  } catch (e) {}
 }
 
 function updReload() {
@@ -152,6 +180,8 @@ function updWatch() {
 
 function updStart() {
   updWatch();
+  updWatchView();
+  updSnapshot();
   updCheck();
   setInterval(() => { if (document.visibilityState === 'visible') updCheck(); }, UPD_EVERY);
   document.addEventListener('visibilitychange', () => {
