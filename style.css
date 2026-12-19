@@ -371,3 +371,24 @@ button{touch-action:manipulation}
 .nb-chip b{color:var(--text);font-weight:700}
 .nb-card button{margin-top:8px;padding:6px 12px;font-size:13px}
 .nb-text{max-height:56vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;font-family:"Cairo",system-ui,sans-serif;font-size:13.5px;line-height:1.8;white-space:pre-wrap;margin:10px 0 0;text-align:start}
+
+/* ---------- شاشة القفل (PIN) ---------- */
+#lockScreen{display:none}
+html[data-lock="1"] #lockScreen{display:flex}
+html[data-lock="1"] body>header.top,
+html[data-lock="1"] body>main,
+html[data-lock="1"] body>nav.tabs,
+html[data-lock="1"] body>#modal,
+html[data-lock="1"] body>#toast,
+html[data-lock="1"] body>#upBar{display:none!important}
+html[data-lock="1"] body{overflow:hidden}
+#lockScreen{position:fixed;inset:0;z-index:200;align-items:center;justify-content:center;padding:24px;background:radial-gradient(120% 100% at 50% 0%,#1B2547 0%,#0B1020 60%,#080C18 100%)}
+.lock-box{width:100%;max-width:340px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px 18px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+.lock-logo{width:56px;height:56px;margin:0 auto 10px;display:grid;place-items:center;border-radius:16px;background:var(--grad);color:#fff;font-weight:700;font-size:26px}
+.lock-box h1{margin:0 0 4px;font-size:19px}
+.lock-box .muted{margin:0 0 12px}
+#lockPin{text-align:center;letter-spacing:.4em;font-size:22px;padding:12px 10px;font-family:ui-monospace,monospace}
+.lock-go{width:100%;margin-top:12px;padding:11px 14px}
+.lock-forgot{width:100%;margin-top:10px;background:none;border:0;color:var(--blue);font-size:13.5px;padding:6px}
+.lock-err{color:var(--bad);font-size:13px;margin-top:8px;line-height:1.6}
+.lock-note{margin:10px 0 0!important;font-size:12px;line-height:1.7}

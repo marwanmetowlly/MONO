@@ -9,9 +9,31 @@
 <link rel="icon" href="icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preload" href="fonts/cairo-arabic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=65">
+<link rel="stylesheet" href="style.css?v=66">
+<script>
+/* القفل: لازم يتحدد قبل رسم الصفحة عشان شاشة الـPIN تظهر من غير ما التطبيق يلمع وراها */
+(function(){try{
+  var l=JSON.parse(localStorage.getItem('mono_lock_v1')||'null');
+  if(l&&l.on&&l.hash){
+    var ok=null; try{ok=sessionStorage.getItem('mono_lock_ok');}catch(e){}
+    if(ok!==l.hash) document.documentElement.setAttribute('data-lock','1');
+  }
+}catch(e){}})();
+</script>
 </head>
 <body>
+<div id="lockScreen" role="dialog" aria-modal="true" aria-labelledby="lockTitle">
+  <div class="lock-box">
+    <div class="lock-logo">M</div>
+    <h1 id="lockTitle">MONO مقفول</h1>
+    <p class="muted">اكتب الـPIN عشان تفتح التطبيق.</p>
+    <input id="lockPin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" dir="ltr" placeholder="••••" aria-label="PIN">
+    <div id="lockErr" class="lock-err" role="alert" style="display:none"></div>
+    <button class="primary lock-go" id="lockGo">فتح</button>
+    <button class="lock-forgot" id="lockForgot" type="button">نسيت الـPIN؟</button>
+    <p class="muted lock-note">«نسيت الـPIN» بيمسح القفل بس — مفاتيحك وإعداداتك بتفضل زي ما هي.</p>
+  </div>
+</div>
 <header class="top">
   <div class="brand"><span class="logo">M</span><b>MONO</b></div>
   <div class="top-actions">
@@ -33,18 +55,19 @@
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 <div id="toast" class="toast hidden"></div>
 
-<script src="google.js?v=65"></script>
-<script src="trello.js?v=65"></script>
-<script src="eleven.js?v=65"></script>
-<script src="pixabay.js?v=65"></script>
-<script src="github.js?v=65"></script>
-<script src="notion.js?v=65"></script>
-<script src="gemini.js?v=65"></script>
-<script src="vo.js?v=65"></script>
-<script src="persona.js?v=65"></script>
-<script src="call.js?v=65"></script>
-<script>window.__IV='65'</script>
-<script src="update.js?v=65"></script>
-<script src="app.js?v=65"></script>
+<script src="google.js?v=66"></script>
+<script src="trello.js?v=66"></script>
+<script src="eleven.js?v=66"></script>
+<script src="pixabay.js?v=66"></script>
+<script src="github.js?v=66"></script>
+<script src="notion.js?v=66"></script>
+<script src="gemini.js?v=66"></script>
+<script src="vo.js?v=66"></script>
+<script src="persona.js?v=66"></script>
+<script src="call.js?v=66"></script>
+<script>window.__IV='66'</script>
+<script src="update.js?v=66"></script>
+<script src="lock.js?v=66"></script>
+<script src="app.js?v=66"></script>
 </body>
 </html>

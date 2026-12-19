@@ -49,7 +49,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '65';
+const APP_V = '66';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -851,7 +851,8 @@ function vSettings() {
     <p class="muted">كل حاجة متخزنة على جهازك. خد نسخة احتياطية بشكل دوري، لأن مسح بيانات المتصفح بيمسحها.</p>
     <div class="row"><button data-act="export">تنزيل نسخة احتياطية</button><button data-act="import">استعادة نسخة</button><button class="danger" data-act="wipe">مسح كل البيانات</button></div>
     <input id="impFile" type="file" accept="application/json" style="display:none">
-  </div>`;
+  </div>
+  ${lockCard()}`;
 }
 
 /* ---------- نماذج ---------- */
