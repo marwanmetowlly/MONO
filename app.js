@@ -424,11 +424,12 @@ function taskSheet(id) {
   const t = task(id); if (!t) return;
   const a = agent(t.agentId, t.pid);
   const hasTable = mdTables(t.output || '').length > 0;
+  const hasHeads = replyBlocks(t.output || '').some(b => b.t === 'h');
   openSheet(`<div class="row between"><h2>${esc(t.title)}</h2>${badge(t.status)}</div>
     <div class="muted">${a ? esc(a.name) : 'وكيل محذوف'}${t.target ? ' • الحساب: ' + esc(t.target) : ''}${t.when ? ' • الموعد: ' + esc(t.when) : ''}${t.att ? ' • 📎 ' + esc(t.att.name) : ''}</div>
     ${t.details ? `<p>${esc(t.details).replace(/\n/g, '<br>')}</p>` : ''}
     ${t.error ? `<div class="err">${esc(t.error)}</div>` : ''}
-    ${t.output ? `<div class="row between" style="margin-top:10px"><span class="muted">رد الوكيل</span><div class="row" style="gap:6px"><button data-act="speak" data-id="${t.id}" style="font-size:13px;padding:4px 10px">🔊 اسمع</button><span class="exp" role="group" aria-label="تصدير الرد"><button data-act="exportPdf" data-id="${t.id}" title="تصدير PDF">PDF</button><button data-act="exportWord" data-id="${t.id}" title="تصدير Word">Word</button><button data-act="exportCsv" data-id="${t.id}" class="${hasTable ? '' : 'off'}" aria-disabled="${hasTable ? 'false' : 'true'}" title="${hasTable ? 'تصدير الجدول كـCSV' : 'CSV محتاج جدول في الرد'}">CSV</button></span></div></div><div class="output">${esc(t.output)}</div>` : ''}
+    ${t.output ? `<div class="row between" style="margin-top:10px"><span class="muted">رد الوكيل</span><div class="row" style="gap:6px"><button data-act="speak" data-id="${t.id}" style="font-size:13px;padding:4px 10px">🔊 اسمع</button><span class="exp" role="group" aria-label="تصدير الرد"><button data-act="exportPdf" data-id="${t.id}" title="تصدير PDF">PDF</button><button data-act="exportWord" data-id="${t.id}" title="تصدير Word">Word</button><button data-act="exportCsv" data-id="${t.id}" class="${hasTable ? '' : 'off'}" aria-disabled="${hasTable ? 'false' : 'true'}" title="${hasTable ? 'تصدير الجدول كـCSV' : 'CSV محتاج جدول في الرد'}">CSV</button><button data-act="exportPptx" data-id="${t.id}" class="${hasHeads ? '' : 'off'}" aria-disabled="${hasHeads ? 'false' : 'true'}" title="${hasHeads ? 'تصدير PowerPoint' : 'PowerPoint محتاج عناوين في الرد'}">PowerPoint</button></span></div></div><div class="output">${esc(t.output)}</div>` : ''}
     ${t.status === 'approval' ? `<div class="card" style="margin-top:12px"><h3>طلب موافقة</h3>
       <div class="muted">الوكيل: ${a ? esc(a.name) : '—'}<br>الفعل: اعتماد المخرج كحزمة نشر<br>الحساب المقصود: ${esc(t.target || 'غير محدد')}<br>الأثر: MONO مش بينشر حاجة بنفسه. الاعتماد بيجهّز حزمة تنزّلها وتنشرها يدوي.</div>
       <div class="row" style="margin-top:10px"><button class="ok" data-act="approve" data-id="${t.id}">موافقة</button><button class="danger" data-act="reject" data-id="${t.id}">رفض</button></div></div>` : ''}
@@ -650,6 +651,255 @@ async function exportWord(id) {
     saveBlob(name.replace(/\.docx$/, '.doc'), new Blob(['\ufeff', wordHTMLDoc(t, a)], { type: 'application/msword;charset=utf-8' }));
     toast('مكتبة Word مش متاحة، اتصدّر كملف Word (HTML)');
     logEvt('تصدير Word (HTML)', t.title + ' — ' + e.message, false, a ? a.name : '');
+  }
+}
+
+/* ---------- تصدير PowerPoint: pptx حقيقي بمكتبة pptxgenjs (بتتحمّل وقت الاستخدام بس) ---------- */
+const PPTX_CDN = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js';
+const PPTX_FONT = 'Cairo';
+const PP = { bg: '0B1020', card: '111C33', line: '24304A', text: 'E6EDF7', muted: '94A3B8', white: 'FFFFFF', blue: '3B82F6', purple: '8B5CF6' };
+let pptxLoad = null;
+
+function loadPptx() {
+  if (window.PptxGenJS) return Promise.resolve(window.PptxGenJS);
+  if (pptxLoad) return pptxLoad;
+  pptxLoad = new Promise((resolve, reject) => {
+    const sc = document.createElement('script');
+    sc.src = PPTX_CDN; sc.async = true;
+    sc.onload = () => window.PptxGenJS ? resolve(window.PptxGenJS) : reject(new Error('مكتبة PowerPoint مش موجودة'));
+    sc.onerror = () => reject(new Error('تعذر تحميل مكتبة PowerPoint'));
+    document.head.appendChild(sc);
+    setTimeout(() => { if (!window.PptxGenJS) reject(new Error('مكتبة PowerPoint اتأخرت')); }, 15000);
+  }).catch(e => { pptxLoad = null; throw e; });
+  return pptxLoad;
+}
+
+/* ماركداون الرد ← بلوكات للسلايدات: عناوين ونقط وجداول (زي replyBlocks + جدول) */
+function deckBlocks(text) {
+  const lines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
+  const out = []; let para = [];
+  const flush = () => { if (para.length) { out.push({ t: 'p', text: para.join('\n') }); para = []; } };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].replace(/[ \t]+$/, '');
+    let m;
+    if (line.indexOf('|') !== -1 && i + 1 < lines.length && mdSepLine(lines[i + 1])) {
+      flush();
+      const rows = [mdSplitRow(line)];
+      i += 2;
+      while (i < lines.length && lines[i].indexOf('|') !== -1 && lines[i].trim()) { rows.push(mdSplitRow(lines[i])); i++; }
+      i--;
+      if (rows.length > 1 && rows[0].length > 1) out.push({ t: 'table', rows });
+      continue;
+    }
+    if ((m = line.match(/^(#{1,6})\s+(.+)$/))) { flush(); out.push({ t: 'h', level: Math.min(m[1].length, 3), text: m[2].trim() }); continue; }
+    if ((m = line.match(/^[ \t]*[-*•][ \t]+(.+)$/))) { flush(); out.push({ t: 'li', text: m[1] }); continue; }
+    if ((m = line.match(/^[ \t]*(\d{1,2})[.)][ \t]+(.+)$/))) { flush(); out.push({ t: 'li', num: true, text: m[2] }); continue; }
+    if (!line.trim()) { flush(); continue; }
+    para.push(line);
+  }
+  flush();
+  return out;
+}
+
+/* نص نضيف للسلايد: من غير رموز الماركداون، وبخط واحد (تقسيم العربي لأجزاء بيكسر توصيل الحروف) */
+function deckPlain(s) {
+  return String(s == null ? '' : s)
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)')
+    .replace(/`{1,3}/g, '')
+    .replace(/\*\*/g, '')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/* الرد ← خطة سلايدات: سلايد غلاف + سلايد لكل عنوان + سلايد جدول لو فيه جدول */
+function deckPlan(t) {
+  const blocks = deckBlocks(t.output || ''), sections = [], intro = [];
+  let cur = null;
+  blocks.forEach(b => {
+    if (b.t === 'h') { cur = { title: b.text, blocks: [] }; sections.push(cur); return; }
+    (cur ? cur.blocks : intro).push(b);
+  });
+  const slides = []; let secNo = 0;
+  sections.forEach(sec => {
+    const items = [], tables = [];
+    let numCount = 0;
+    sec.blocks.forEach(b => {
+      if (b.t === 'table') { tables.push(b.rows); return; }
+      if (b.t === 'li') { items.push({ text: deckPlain(b.text), num: !!b.num, ord: b.num ? (++numCount) : 0 }); return; }
+      b.text.split('\n').forEach(l => { if (l.trim()) items.push({ text: deckPlain(l) }); });
+    });
+    const title = deckPlain(sec.title);
+    secNo++;
+    const chunks = deckChunks(items);
+    chunks.forEach((ch, i) => slides.push({ kind: 'content', title: title + (i ? ' (تابع)' : ''), items: ch, sec: secNo }));
+    tables.forEach(rows => slides.push({ kind: 'table', title, rows, sec: secNo }));
+  });
+  return { intro, slides };
+}
+
+/* تقسيم النقط على سلايدات: السلايد بتشيل حوالي ٩ سطور من غير ما الخط يصغر */
+function deckChunks(items) {
+  const lines = s => Math.max(1, Math.ceil(String(s).length / 62));
+  const out = []; let cur = [], used = 0;
+  items.forEach(it => {
+    const n = lines(it.text);
+    if (cur.length && used + n > 9) { out.push(cur); cur = []; used = 0; }
+    cur.push(it); used += n;
+  });
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+function ppSlide(P, pptx) {
+  const s = pptx.addSlide();
+  s.background = { color: PP.bg };
+  s.addShape('rect', { x: 9.92, y: 0, w: 0.08, h: 5.63, fill: { color: PP.blue } });
+  return s;
+}
+function ppFoot(P, s, n, total, meta) {
+  s.addShape('rect', { x: 0.55, y: 4.98, w: 8.85, h: 0.012, fill: { color: PP.line } });
+  s.addText('MONO  ·  ' + n + ' / ' + total, { x: 0.55, y: 5.08, w: 2.4, h: 0.3, fontFace: PPTX_FONT, fontSize: 9, color: PP.muted, align: 'left', valign: 'middle' });
+  s.addText(meta, { x: 3.1, y: 5.08, w: 6.3, h: 0.3, fontFace: PPTX_FONT, fontSize: 9, color: PP.muted, rtlMode: true, align: 'right', valign: 'middle' });
+}
+
+function ppCover(P, pptx, title, meta, intro, total) {
+  const s = pptx.addSlide();
+  s.background = { color: PP.bg };
+  s.addShape('rect', { x: 0, y: 0, w: 10, h: 0.14, fill: { color: PP.blue } });
+  s.addShape('ellipse', { x: -1.9, y: 3.5, w: 4.0, h: 4.0, fill: { color: PP.blue, transparency: 90 }, line: { color: PP.bg, width: 0 } });
+  s.addShape('ellipse', { x: -0.9, y: 4.5, w: 2.2, h: 2.2, fill: { color: PP.purple, transparency: 84 }, line: { color: PP.bg, width: 0 } });
+  s.addText('MONO', { x: 0.55, y: 0.5, w: 2.2, h: 0.35, fontFace: 'Inter', fontSize: 11, bold: true, color: PP.purple, charSpacing: 5, align: 'left', valign: 'middle' });
+  s.addShape('rect', { x: 7.5, y: 1.72, w: 1.95, h: 0.06, fill: { color: PP.blue } });
+  s.addText(title, { x: 0.75, y: 1.95, w: 8.7, h: 1.55, fontFace: PPTX_FONT, fontSize: 32, bold: true, color: PP.white, rtlMode: true, align: 'right', valign: 'top', fit: 'shrink', lineSpacingMultiple: 1.1 });
+  s.addText(meta, { x: 0.75, y: 3.55, w: 8.7, h: 0.35, fontFace: PPTX_FONT, fontSize: 12, color: PP.muted, rtlMode: true, align: 'right', valign: 'middle' });
+  if (intro.length) {
+    s.addText(intro.map(it => ({ text: it.text, options: { breakLine: true, rtlMode: true, align: 'right', fontFace: PPTX_FONT, fontSize: 11, color: PP.text } })), {
+      x: 0.75, y: 4.0, w: 8.7, h: 0.9, fontFace: PPTX_FONT, fontSize: 11, color: PP.text, rtlMode: true, align: 'right', valign: 'top', fit: 'shrink', lineSpacingMultiple: 1.15
+    });
+  }
+  ppFoot(P, s, 1, total, '');
+}
+
+function ppChip(P, s, sec) {
+  if (!sec) return;
+  s.addText('0' + sec, { x: 0.55, y: 0.5, w: 1.2, h: 0.42, fontFace: 'Inter', fontSize: 12, bold: true, color: PP.blue, charSpacing: 3, align: 'left', valign: 'middle' });
+}
+function ppContent(P, pptx, title, items, n, total, meta, sec) {
+  const s = ppSlide(P, pptx);
+  ppChip(P, s, sec);
+  s.addText(title, { x: 0.55, y: 0.4, w: 8.9, h: 0.72, fontFace: PPTX_FONT, fontSize: 24, bold: true, color: PP.white, rtlMode: true, align: 'right', valign: 'middle', fit: 'shrink', lineSpacingMultiple: 1.05 });
+  s.addShape('rect', { x: 7.6, y: 1.18, w: 1.85, h: 0.05, fill: { color: PP.blue } });
+  if (!items.length) { ppFoot(P, s, n, total, meta); return; }
+
+  /* كروت للنقط القليلة: السلايد بتبقى مليانة ومظبوطة بدل نقط سايبة في الفراغ */
+  const cardMode = items.length <= 4;
+  if (cardMode) {
+    let fs = 19, per = 60;
+    const lines = it => Math.max(1, Math.ceil(String(it.text).length / per));
+    let hs = items.map(it => 0.34 + lines(it) * 0.36);
+    let gap = 0.16;
+    let tot = hs.reduce((a, b) => a + b, 0) + gap * (items.length - 1);
+    if (tot > 3.3) { fs = 17; per = 68; hs = items.map(it => 0.3 + lines(it) * 0.32); gap = 0.13; tot = hs.reduce((a, b) => a + b, 0) + gap * (items.length - 1); }
+    if (tot <= 3.35) {
+      let y = 1.42 + Math.max(0, (3.38 - tot) / 2);
+      items.forEach((it, i) => {
+        s.addShape('roundRect', { x: 0.55, y: y, w: 8.9, h: hs[i], rectRadius: 0.06, fill: { color: PP.card }, line: { color: PP.line, width: 1 } });
+        s.addShape('rect', { x: 9.35, y: y + 0.1, w: 0.05, h: hs[i] - 0.2, fill: { color: PP.blue } });
+        s.addText([{ text: (it.num ? it.ord + '.  ' : '') + it.text, options: Object.assign({ fontFace: PPTX_FONT, fontSize: fs, color: PP.text, rtlMode: true, align: 'right' }, it.num ? {} : { bullet: { characterCode: '25CF', indent: 14 } }) }], {
+          x: 0.75, y: y, w: 8.5, h: hs[i], fontFace: PPTX_FONT, fontSize: fs, color: PP.text, rtlMode: true, align: 'right', valign: 'middle', fit: 'shrink', lineSpacingMultiple: 1.15
+        });
+        y += hs[i] + gap;
+      });
+      ppFoot(P, s, n, total, meta);
+      return;
+    }
+  }
+
+  const fs = items.length <= 5 ? 17 : 15;
+  const runs = items.map((it, i) => ({
+    text: (it.num ? it.ord + '.  ' : '') + it.text,
+    options: Object.assign({ fontFace: PPTX_FONT, fontSize: fs, color: PP.text, rtlMode: true, align: 'right' },
+      { breakLine: i < items.length - 1 },
+      it.num ? {} : { bullet: { characterCode: '25CF', indent: 14 } })
+  }));
+  s.addText(runs, {
+    x: 0.6, y: 1.42, w: 8.8, h: 3.45, fontFace: PPTX_FONT, fontSize: fs, color: PP.text, rtlMode: true,
+    align: 'right', valign: 'top', fit: 'shrink', lineSpacingMultiple: 1.18, paraSpaceAfter: 7
+  });
+  ppFoot(P, s, n, total, meta);
+}
+
+function ppTable(P, pptx, title, rows, n, total, meta, sec) {
+  const s = ppSlide(P, pptx);
+  ppChip(P, s, sec);
+  s.addText(title, { x: 0.55, y: 0.4, w: 8.9, h: 0.72, fontFace: PPTX_FONT, fontSize: 24, bold: true, color: PP.white, rtlMode: true, align: 'right', valign: 'middle', fit: 'shrink' });
+  s.addShape('rect', { x: 7.6, y: 1.18, w: 1.85, h: 0.05, fill: { color: PP.blue } });
+  const cols = Math.min(6, rows.reduce((m, r) => Math.max(m, r.length), 0));
+  const body = rows.slice(0, 11).map((r, ri) => {
+    const cells = [];
+    for (let ci = 0; ci < cols; ci++) cells.push(deckPlain(r[ci] || ''));
+    return cells.reverse().map(c => ({
+      text: c,
+      options: { fontFace: PPTX_FONT, fontSize: 11, bold: ri === 0, color: ri === 0 ? PP.white : PP.text, rtlMode: true, align: 'right', valign: 'middle', fill: { color: ri === 0 ? '1B2740' : (ri % 2 ? PP.card : PP.bg) } }
+    }));
+  });
+  s.addTable(body, {
+    x: 0.55, y: 1.42, w: 8.85, fontFace: PPTX_FONT, fontSize: 11, rtlMode: true, valign: 'middle',
+    border: { type: 'solid', color: PP.line, pt: 1 }, margin: 6
+  });
+  if (rows.length > 11) s.addText('الجدول مقطوع عند ١١ صف — الباقي في الرد نفسه', { x: 0.55, y: 4.55, w: 8.85, h: 0.3, fontFace: PPTX_FONT, fontSize: 9, color: PP.muted, rtlMode: true, align: 'right' });
+  ppFoot(P, s, n, total, meta);
+}
+
+function deckMeta(t, a) {
+  const p = S.projects.find(x => x.id === t.pid) || proj();
+  const d = new Date(), pad = n => String(n).padStart(2, '0');
+  return [a && a.name ? 'الوكيل: ' + a.name : '', p ? 'المشروع: ' + p.name : '', d.getFullYear() + '/' + pad(d.getMonth() + 1) + '/' + pad(d.getDate())].filter(Boolean).join('  •  ');
+}
+
+async function buildPptxBlob(t, a) {
+  const plan = deckPlan(t);
+  if (!plan.slides.length) { const e = new Error('NO_HEADINGS'); e.code = 'NO_HEADINGS'; throw e; }
+  const P = await loadPptx();
+  const pptx = new P();
+  pptx.rtlMode = true;
+  pptx.layout = 'LAYOUT_16x9';
+  pptx.author = 'MONO'; pptx.company = 'MONO'; pptx.subject = 'MONO';
+  pptx.title = deckPlain(t.title || 'رد الوكيل');
+  const total = plan.slides.length + 1;
+  const meta = deckPlain(deckMeta(t, a));
+  const intro = [];
+  plan.intro.forEach(b => {
+    if (b.t === 'table') { b.rows.forEach(r => intro.push({ text: r.join(' — ') })); return; }
+    if (b.t === 'li') { intro.push({ text: '•  ' + deckPlain(b.text) }); return; }
+    b.text.split('\n').forEach(l => { if (l.trim()) intro.push({ text: deckPlain(l) }); });
+  });
+  ppCover(P, pptx, deckPlain(t.title || 'رد الوكيل'), meta, intro, total);
+  plan.slides.forEach((sd, i) => {
+    const n = i + 2;
+    if (sd.kind === 'table') ppTable(P, pptx, sd.title, sd.rows, n, total, meta, sd.sec);
+    else ppContent(P, pptx, sd.title, sd.items, n, total, meta, sd.sec);
+  });
+  return pptx.write({ outputType: 'blob' });
+}
+
+async function exportPptx(id) {
+  const t = task(id); if (!t) return;
+  if (!(t.output || '').trim()) return toast('مفيش رد يتصدّر');
+  if (!deckPlan(t).slides.length) return toast('PowerPoint محتاج عناوين في الرد — الرد ده مفيهوش عنوان يعمل منه سلايد');
+  const a = agent(t.agentId, t.pid);
+  const name = exportName(t, 'pptx');
+  if (!window.PptxGenJS) toast('بجهّز ملف PowerPoint…');
+  try {
+    const blob = await buildPptxBlob(t, a);
+    saveBlob(name, blob);
+    logEvt('تصدير PowerPoint', t.title, true, a ? a.name : '');
+    toast('اتصدّر PowerPoint ✓');
+  } catch (e) {
+    toast(e.code === 'NO_HEADINGS' ? 'PowerPoint محتاج عناوين في الرد' : 'تعذر تجهيز ملف PowerPoint — جرب تاني');
+    logEvt('تصدير PowerPoint', t.title + ' — ' + e.message, false, a ? a.name : '');
   }
 }
 
@@ -1137,6 +1387,7 @@ document.addEventListener('click', async e => {
     case 'exportPdf': exportPDF(id); break;
     case 'exportWord': exportWord(id); break;
     case 'exportCsv': exportCSV(id); break;
+    case 'exportPptx': exportPptx(id); break;
     case 'pickFile': { const f = $('#tFile'); if (f) f.click(); break; }
     case 'dropFile': attState = null; attBusy = false; renderAttChip(); toast('اتشال الملف'); break;
     case 'pkg': {
