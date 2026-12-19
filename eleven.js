@@ -198,7 +198,8 @@ function elevenCard() {
     <p class="muted">الصوت بيتولّد من حسابك، فمحتاج مفتاح API واحد بس. اعمل المفتاح من صفحة ElevenLabs، انسخه، والصقه هنا مرة واحدة — بيتخزن على الجهاز ده بس ومش بيرجع تاني لأي حد.</p>
     <div class="row" style="margin-top:10px"><button data-eact="eOpenKeys">افتح صفحة المفاتيح</button></div>
     <ol class="muted" style="margin:10px 0 0;padding-inline-start:18px;line-height:1.9">
-      <li>من الصفحة اللي فتحت: <b>Create Key</b> ← اكتب اسم زي MONO ← <b>Create</b>.</li>
+      <li>من الصفحة اللي فتحت: <b>Create Key</b> ← اكتب اسم زي MONO.</li>
+      <li>لو ظهرلك تحذير <b>No Permissions Selected</b>: اقفل زرار <b>Restrict Key</b> اللي فوق يمين، وبعدين دوس <b>Create Key</b>.</li>
       <li>دوس <b>Copy to Clipboard</b> (المفتاح بيظهر مرة واحدة بس).</li>
       <li>ارجع هنا، الصقه في الخانة، ودوس <b>حفظ وربط</b>.</li>
     </ol>

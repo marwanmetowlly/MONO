@@ -1,4 +1,4 @@
-const CACHE = 'mono-v23'; // غيّر الرقم مع كل تحديث للملفات
+const CACHE = 'mono-v24'; // غيّر الرقم مع كل تحديث للملفات
 const FILES = ['./', './index.html', './style.css', './app.js', './google.js', './trello.js', './eleven.js', './manifest.json', './icon.svg',
   './fonts/cairo-arabic.woff2', './fonts/cairo-latin.woff2',
   './fonts/tajawal-arabic-400.woff2', './fonts/tajawal-arabic-700.woff2',
