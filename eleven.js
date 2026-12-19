@@ -1,22 +1,18 @@
 'use strict';
 /* ---------- ربط ElevenLabs داخل MONO ----------
-   الربط الأساسي بضغطة واحدة: MONO يوديك لصفحة موافقة ElevenLabs (OAuth + PKCE)،
-   توافق، وترجع للتطبيق لوحدك، والتوكن بيتحفظ على الجهاز. مفيش نسخ ولا لصق.
-   واللصق اليدوي لمفتاح API موجود كطريقة تانية لو حصلت مشكلة.
-   كل حاجة بتتخزن في المتصفح على الجهاز ده بس، ومش بتدخل في أي تصدير ولا نسخة احتياطية. */
+   ElevenLabs مابتسمحش للمواقع تستخدم توكن تسجيل الدخول (OAuth) في طلبات المتصفح،
+   فالمفتاح هو الطريقة الوحيدة: مفتاح API واحد بيتلصق مرة واحدة وبيتخزن على الجهاز.
+   الصوت بيشتغل في زرار «اسمع» وكمان في مولّد تعليق صوتي كامل بينزل MP3.
+   المفتاح مش بيدخل في أي تصدير ولا نسخة احتياطية. */
 
 const E_STORE = 'mono_eleven_v1';
 const E_STATUS_STORE = 'mono_eleven_status_v1';
-const E_PKCE_STORE = 'mono_eleven_pkce_v1';
-const E_CLIENT_ID = 'https://marwanmetowlly.github.io/MONO/oauth-client.json';
-const E_REDIRECT = 'https://marwanmetowlly.github.io/MONO/';
-const E_AUTH = 'https://elevenlabs.io/app/oauth/authorize';
-const E_TOKEN = 'https://api.us.elevenlabs.io/v1/oauth/token';
+const E_VOICES_STORE = 'mono_eleven_voices_v1';
 const E_API = 'https://api.elevenlabs.io/v1';
-const E_SCOPE = 'text_to_speech user_read';
-const E_SPEAK_LIMIT = 3000;   // حد أقصى للحروف في زرار «اسمع» عشان الرصيد ما يخلصش مرة واحدة
+const E_KEYS_PAGE = 'https://elevenlabs.io/app/developers/api-keys';
+const E_SPEAK_LIMIT = 3000;   // أقصى حروف في زرار «اسمع» عشان الرصيد ما يخلصش مرة واحدة
 
-/* أصوات ElevenLabs الجاهزة (Preset) — كلها متاحة لأي حساب، مش محتاجة صلاحية قراءة الأصوات */
+/* أصوات ElevenLabs الجاهزة — بتظهر لو مقدرناش نجيب أصوات الحساب نفسه */
 const E_VOICES = [
   { id: 'EXAVITQu4vr4xnSDxMaL', name: 'Sarah — أنثى، دافئ وطبيعي' },
   { id: 'XB0fDUnXU5powFXDhCwa', name: 'Charlotte — أنثى، هادي وسلس' },
@@ -36,23 +32,18 @@ const E_MODELS = [
 ];
 const E_ERR = {
   offline: 'تعذر الاتصال بـElevenLabs. اتأكد من النت أو جرّب بعد شوية.',
-  auth: 'ElevenLabs رفض التوكن (401). اقطع الربط واربط تاني.',
+  auth: 'المفتاح مرفوض (401). راجع المفتاح في ElevenLabs ← Developers ← API Keys.',
   quota: 'رصيد الحروف خلص. الحد المجاني بيتجدد أول كل شهر، أو اربط حساب مدفوع.',
   empty: 'اكتب النص الأول.',
-  long: 'النص أطول من الحد المسموح في الطلب الواحد. قسّمه جزئين.',
-  keybad: 'المفتاح مرفوض. راجع المفتاح في ElevenLabs ← Developers ← API Keys.',
-  nokey: 'لسه مش مربوط. اربط الحساب أو الصق مفتاح API.',
-  popup: 'المتصفح منع فتح صفحة الموافقة. افتح MONO من تاب عادي وجرّب تاني.'
+  long: 'النص أطول من الحد المسموح في الطلب الواحد (10,000 حرف). قسّمه جزئين.',
+  nokey: 'لسه مفيش مفتاح. الصق مفتاح ElevenLabs الأول.',
+  short: 'المفتاح قصير أوي. مفتاح ElevenLabs بيبدأ بـsk_ وطوله حوالي 51 حرف.'
 };
 
 let eConn = null;
 
 function eLoad() {
-  try {
-    const s = JSON.parse(localStorage.getItem(E_STORE) || 'null');
-    if (!s) return null;
-    return s;
-  } catch (e) { return null; }
+  try { return JSON.parse(localStorage.getItem(E_STORE) || 'null'); } catch (e) { return null; }
 }
 function eSave(patch) {
   eConn = Object.assign({}, eLoad() || {}, patch || {});
@@ -61,12 +52,12 @@ function eSave(patch) {
 }
 function eForget() {
   eConn = null;
-  try { localStorage.removeItem(E_STORE); } catch (e) {}
+  try { localStorage.removeItem(E_STORE); localStorage.removeItem(E_VOICES_STORE); } catch (e) {}
 }
 function eGet() { if (!eConn) eConn = eLoad(); return eConn; }
 function eReady() {
   const c = eGet();
-  return !!(c && (c.refresh_token || c.api_key) && c.connected !== false);
+  return !!(c && c.api_key && c.connected !== false);
 }
 function eVoiceId() { const c = eGet() || {}; return c.voice || E_VOICES[0].id; }
 function eModelId() { const c = eGet() || {}; return c.model || E_MODELS[0].id; }
@@ -97,168 +88,24 @@ function eClearStatus() {
   if (el) el.innerHTML = '';
 }
 
-/* ---------- PKCE ---------- */
-function eB64Url(bytes) {
-  let s = '';
-  const arr = new Uint8Array(bytes);
-  for (let i = 0; i < arr.length; i++) s += String.fromCharCode(arr[i]);
-  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-function eRandom(n) { const a = new Uint8Array(n); crypto.getRandomValues(a); return eB64Url(a); }
-async function eChallenge(verifier) {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-  return eB64Url(buf);
-}
-
-async function eConnect() {
-  try {
-    const verifier = eRandom(48);
-    const challenge = await eChallenge(verifier);
-    const state = eRandom(16);
-    try { sessionStorage.setItem(E_PKCE_STORE, JSON.stringify({ verifier, state, ts: Date.now() })); } catch (e) {}
-    const q = new URLSearchParams({
-      response_type: 'code',
-      client_id: E_CLIENT_ID,
-      redirect_uri: E_REDIRECT,
-      scope: E_SCOPE,
-      state,
-      code_challenge: challenge,
-      code_challenge_method: 'S256'
-    });
-    window.location.href = E_AUTH + '?' + q.toString();
-  } catch (e) {
-    eSetStatus(E_ERR.popup, 'error');
-  }
-}
-
-/* الرجوع من صفحة الموافقة: ?code=...&state=... */
-async function eHandleReturn() {
-  let params;
-  try { params = new URLSearchParams(location.search || ''); } catch (e) { return false; }
-  const code = params.get('code');
-  if (!code) {
-    const err = params.get('error');
-    if (err) {
-      eSetStatus('ElevenLabs رجّع خطأ: ' + err + (params.get('error_description') ? ' — ' + params.get('error_description') : ''), 'error');
-      eStripQuery();
-    }
-    return false;
-  }
-  let pk = null;
-  try { pk = JSON.parse(sessionStorage.getItem(E_PKCE_STORE) || 'null'); } catch (e) {}
-  const gotState = params.get('state') || '';
-  if (!pk || !pk.verifier) {
-    eStripQuery();
-    eSetStatus('خلص وقت الربط أو الصفحة اتفتحت من مكان تاني. دوس «اربط ElevenLabs» تاني.', 'error');
-    return false;
-  }
-  if (pk.state && gotState && pk.state !== gotState) {
-    eStripQuery();
-    eSetStatus('التحقق الأمني للربط فشل (state مش متطابق). جرّب تاني.', 'error');
-    return false;
-  }
-  eStripQuery();
-  eSetStatus('بستلم التوكن من ElevenLabs…', 'info');
-  try {
-    const body = new URLSearchParams({
-      grant_type: 'authorization_code',
-      code,
-      redirect_uri: E_REDIRECT,
-      client_id: E_CLIENT_ID,
-      code_verifier: pk.verifier
-    });
-    const res = await fetch(E_TOKEN, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: body.toString()
-    });
-    const raw = await res.text();
-    let data = null; try { data = JSON.parse(raw); } catch (e) {}
-    if (!res.ok || !data || !data.access_token) {
-      const msg = data && data.detail ? (data.detail.error_description || data.detail.error || JSON.stringify(data.detail)) : raw.slice(0, 160);
-      throw new Error('ElevenLabs رفض تبادل الكود (' + res.status + '): ' + String(msg).slice(0, 160));
-    }
-    eSave({
-      access_token: data.access_token,
-      refresh_token: data.refresh_token || '',
-      expires_at: Date.now() + ((data.expires_in || 3600) * 1000),
-      scope: data.scope || E_SCOPE,
-      connected: true,
-      api_key: ''
-    });
-    try { sessionStorage.removeItem(E_PKCE_STORE); } catch (e) {}
-    await eRefreshUser();
-    const c = eGet() || {};
-    eSetStatus('اتربط حساب ElevenLabs' + (c.email ? ' ' + c.email : '') + ' ✓ — MONO يقدر يولّد صوت من رصيدك.', 'ok');
-    if (typeof render === 'function' && typeof S !== 'undefined' && S.tab === 'settings') render();
-    return true;
-  } catch (e) {
-    eSetStatus(e.message || String(e), 'error');
-    return false;
-  }
-}
-function eStripQuery() {
-  try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
-}
-
-/* ---------- التوكن ---------- */
-async function eAccessToken() {
+/* ---------- الاتصال ---------- */
+async function eFetch(path, opts) {
   const c = eGet();
-  if (!c) return '';
-  if (c.api_key) return '';
-  if (c.access_token && c.expires_at && Date.now() < c.expires_at - 60000) return c.access_token;
-  return await eRefresh();
-}
-async function eRefresh() {
-  const c = eGet();
-  if (!c || !c.refresh_token) throw new Error(E_ERR.auth);
-  const body = new URLSearchParams({
-    grant_type: 'refresh_token',
-    refresh_token: c.refresh_token,
-    client_id: E_CLIENT_ID
-  });
-  const res = await fetch(E_TOKEN, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: body.toString()
-  });
-  const raw = await res.text();
-  let data = null; try { data = JSON.parse(raw); } catch (e) {}
-  if (!res.ok || !data || !data.access_token) throw new Error(E_ERR.auth);
-  eSave({
-    access_token: data.access_token,
-    refresh_token: data.refresh_token || c.refresh_token,
-    expires_at: Date.now() + ((data.expires_in || 3600) * 1000)
-  });
-  return data.access_token;
-}
-
-async function eFetch(path, opts, retry) {
-  const c = eGet();
-  if (!c || (!c.refresh_token && !c.api_key)) throw new Error(E_ERR.nokey);
-  const headers = Object.assign({}, (opts && opts.headers) || {});
-  if (c.api_key) headers['xi-api-key'] = c.api_key;
-  else headers['Authorization'] = 'Bearer ' + await eAccessToken();
+  if (!c || !c.api_key) throw new Error(E_ERR.nokey);
+  const headers = Object.assign({}, (opts && opts.headers) || {}, { 'xi-api-key': c.api_key });
   let res;
   try {
     res = await fetch(E_API + path, Object.assign({}, opts || {}, { headers }));
   } catch (e) {
     throw new Error(E_ERR.offline);
   }
-  if (res.status === 401 && !c.api_key && !retry) {
-    await eRefresh();
-    return await eFetch(path, opts, true);
-  }
-  if (res.status === 401 || res.status === 403) {
-    if (res.status === 403 && !c.api_key) throw new Error('صلاحية ناقصة في التوكن (' + path + ').');
-    throw new Error(E_ERR.auth);
-  }
   return res;
 }
 
 async function eRefreshUser() {
   const res = await eFetch('/user');
-  if (!res.ok) return null;
+  if (res.status === 401) throw new Error(E_ERR.auth);
+  if (!res.ok) throw new Error('ElevenLabs رجّع ' + res.status + ' على بيانات الحساب.');
   const u = await res.json();
   const sub = u.subscription || {};
   eSave({
@@ -272,7 +119,31 @@ async function eRefreshUser() {
   return u;
 }
 
-/* ---------- الصوت ---------- */
+async function eLoadVoices() {
+  try {
+    const res = await eFetch('/voices');
+    if (!res.ok) return null;
+    const d = await res.json();
+    const list = (d.voices || []).map(v => {
+      const l = v.labels || {};
+      const bits = [l.gender, l.accent, l.description].filter(Boolean).slice(0, 2).join('، ');
+      return { id: v.voice_id, name: (v.name || 'صوت') + (bits ? ' — ' + bits : '') };
+    }).filter(v => v.id);
+    if (list.length) {
+      try { localStorage.setItem(E_VOICES_STORE, JSON.stringify(list)); } catch (e) {}
+      return list;
+    }
+  } catch (e) {}
+  return null;
+}
+function eVoiceList() {
+  try {
+    const s = JSON.parse(localStorage.getItem(E_VOICES_STORE) || 'null');
+    if (Array.isArray(s) && s.length) return s;
+  } catch (e) {}
+  return E_VOICES;
+}
+
 function eRemaining() {
   const c = eGet() || {};
   if (!c.chars_limit) return '';
@@ -280,6 +151,7 @@ function eRemaining() {
   return left.toLocaleString('en-US') + ' حرف فاضل من ' + Number(c.chars_limit).toLocaleString('en-US');
 }
 
+/* ---------- الصوت ---------- */
 async function eAudioUrl(text, opts) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
   if (!clean) throw new Error(E_ERR.empty);
@@ -290,7 +162,7 @@ async function eAudioUrl(text, opts) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text: clean, model_id: model })
   });
-  if (res.status === 401 || res.status === 403) throw new Error(E_ERR.auth);
+  if (res.status === 401) throw new Error(E_ERR.auth);
   if (!res.ok) {
     let msg = '';
     try { const d = await res.json(); msg = d && d.detail ? (d.detail.message || d.detail.code || JSON.stringify(d.detail)) : ''; } catch (e) {}
@@ -298,7 +170,6 @@ async function eAudioUrl(text, opts) {
     throw new Error('ElevenLabs رفض التوليد (' + res.status + ')' + (msg ? ': ' + String(msg).slice(0, 140) : ''));
   }
   const blob = await res.blob();
-  // تحديث عدّاد الحروف المحلي تقديريًا لحد ما نجيب الأرقام الحقيقية من /user
   const c = eGet() || {};
   if (c.chars_used) eSave({ chars_used: (c.chars_used || 0) + clean.length });
   return URL.createObjectURL(blob);
@@ -313,42 +184,39 @@ async function elevenSpeakUrl(text) {
 }
 
 /* ---------- الكارت ---------- */
-function eMaskKey(k) {
-  const s = String(k || '').replace(/\s/g, '');
-  return !s ? 'لسه مش موجود' : s.length <= 8 ? '••••••••' : s.slice(0, 4) + '…' + s.slice(-4);
-}
-
 function elevenCard() {
   const c = eGet() || {};
   const on = eReady();
-  const isKey = !!c.api_key;
   const who = c.email || '';
   const plan = c.tier ? (c.tier === 'free' ? 'الخطة المجانية' : c.tier) : '';
-  const voices = E_VOICES.map(v => `<option value="${v.id}" ${v.id === eVoiceId() ? 'selected' : ''}>${esc(v.name)}</option>`).join('');
+  const list = eVoiceList();
+  const voices = list.map(v => `<option value="${esc(v.id)}" ${v.id === eVoiceId() ? 'selected' : ''}>${esc(v.name)}</option>`).join('');
   const models = E_MODELS.map(m => `<option value="${m.id}" ${m.id === eModelId() ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
 
   if (!on) return `<div class="card g-card">
     <div class="row between"><h3>ElevenLabs (الصوت)</h3><span class="g-dot"></span></div>
-    <p class="muted">اربط ElevenLabs بضغطة واحدة: الزرار هيوديك لصفحة موافقة ElevenLabs، تدوس <b>Allow</b>، وترجع هنا لوحدك. مش هتنسخ ولا تلصق أي حاجة.</p>
-    <div class="row" style="margin-top:12px"><button class="primary" data-eact="eConnect">اربط ElevenLabs بضغطة واحدة</button></div>
-    <p class="muted" style="margin:10px 0 0">بعد الربط: زرار «🔊 اسمع» في أي رد وكيل هيقرا بصوت ElevenLabs بدل صوت Gemini، وكمان تقدر تولّد تعليق صوتي كامل وتنزّله MP3. الصلاحيات: توليد صوت وقراءة بيانات الحساب بس. الرصيد من حسابك، وكل حرف = كريدت.</p>
-    <details class="t-fallback" style="margin-top:12px"><summary>طريقة تانية (لصق مفتاح API)</summary>
-      <label>مفتاح API</label><input id="eKeyPaste" type="password" dir="ltr" autocomplete="off" placeholder="الصق مفتاح ElevenLabs هنا">
-      <p class="muted">المفتاح من ElevenLabs ← Developers ← API Keys. بيتخزن على الجهاز ده بس.</p>
-      <div class="row" style="margin-top:12px"><button data-eact="eSaveKey">حفظ وربط</button></div>
-    </details>
+    <p class="muted">الصوت بيتولّد من حسابك، فمحتاج مفتاح API واحد بس. اعمل المفتاح من صفحة ElevenLabs، انسخه، والصقه هنا مرة واحدة — بيتخزن على الجهاز ده بس ومش بيرجع تاني لأي حد.</p>
+    <div class="row" style="margin-top:10px"><button data-eact="eOpenKeys">افتح صفحة المفاتيح</button></div>
+    <ol class="muted" style="margin:10px 0 0;padding-inline-start:18px;line-height:1.9">
+      <li>من الصفحة اللي فتحت: <b>Create Key</b> ← اكتب اسم زي MONO ← <b>Create</b>.</li>
+      <li>دوس <b>Copy to Clipboard</b> (المفتاح بيظهر مرة واحدة بس).</li>
+      <li>ارجع هنا، الصقه في الخانة، ودوس <b>حفظ وربط</b>.</li>
+    </ol>
+    <label style="margin-top:12px">مفتاح API</label><input id="eKeyPaste" type="password" dir="ltr" autocomplete="off" placeholder="sk_...">
+    <div class="row" style="margin-top:12px"><button class="primary" data-eact="eSaveKey">حفظ وربط</button></div>
+    <p class="muted" style="margin:10px 0 0">بعد الربط: زرار «🔊 اسمع» في أي رد وكيل هيقرا بصوت ElevenLabs، وكمان تقدر تولّد تعليق صوتي كامل وتنزّله MP3. الرصيد من حسابك، وكل حرف = كريدت.</p>
     <div id="eStatus">${eStatusMarkup()}</div>
   </div>`;
 
   return `<div class="card g-card">
     <div class="row between"><h3>ElevenLabs (الصوت)</h3><span class="g-dot on"></span></div>
-    <p class="muted">متصل${who ? ' بحساب <b dir="ltr">' + esc(who) + '</b>' : ''}${plan ? ' — ' + esc(plan) : ''}${isKey ? ' (بمفتاح API)' : ''}. ${eRemaining() ? esc(eRemaining()) + '.' : ''} التوكن متخزن على الجهاز ده بس.</p>
-    <div class="row"><button class="primary" data-eact="eSample">جرّب صوت</button><button data-eact="eTest">اختبر الاتصال</button><button data-eact="eEditKey">${isKey ? 'تغيير المفتاح' : 'تحديث الصلاحية'}</button><button class="danger" data-eact="eOff">قطع الربط</button></div>
+    <p class="muted">متصل${who ? ' بحساب <b dir="ltr">' + esc(who) + '</b>' : ''}${plan ? ' — ' + esc(plan) : ''}. ${eRemaining() ? esc(eRemaining()) + '.' : ''} المفتاح متخزن على الجهاز ده بس.</p>
+    <div class="row"><button class="primary" data-eact="eSample">جرّب صوت</button><button data-eact="eTest">اختبر الاتصال</button><button data-eact="eEditKey">تغيير المفتاح</button><button class="danger" data-eact="eOff">قطع الربط</button></div>
 
     <label style="margin-top:14px">الصوت</label>
-    <select id="eVoice" data-eact="eVoice">${voices}</select>
+    <select data-eact="eVoice">${voices}</select>
     <label>الموديل</label>
-    <select id="eModel" data-eact="eModel">${models}</select>
+    <select data-eact="eModel">${models}</select>
 
     <label style="margin-top:14px">تعليق صوتي (نص كامل)</label>
     <textarea id="eText" style="min-height:110px" placeholder="اكتب أو الصق نص التعليق الصوتي هنا، وبعدين دوس «ولّد الصوت»"></textarea>
@@ -363,11 +231,12 @@ function elevenCard() {
 async function eTest() {
   try {
     const u = await eRefreshUser();
-    const c = eGet() || {};
+    await eLoadVoices();
     eSetStatus('الاتصال شغال ✓' + (u && u.email ? ' — ' + u.email : '') + (eRemaining() ? ' — ' + eRemaining() : ''), 'ok');
     if (typeof render === 'function' && S.tab === 'settings') render();
   } catch (e) {
     eSetStatus(e.message || String(e), 'error');
+    if (typeof render === 'function' && S.tab === 'settings') render();
   }
 }
 
@@ -399,12 +268,9 @@ async function eGen() {
     eSetStatus('جاهز ✓ — اسمعه أو نزّله MP3.', 'ok');
     await eRefreshUser();
     if (typeof render === 'function' && S.tab === 'settings') {
-      // بعد تحديث الأرقام من الحساب بنعيد رسم الكارت، فبنحافظ على النص والصوت
-      const keep = text;
       render();
-      const b2 = $('#eText'); if (b2) b2.value = keep;
-      const a2 = $('#eAudio');
-      if (a2) { a2.src = url; a2.style.display = 'block'; }
+      const b2 = $('#eText'); if (b2) b2.value = text;
+      const a2 = $('#eAudio'); if (a2) { a2.src = url; a2.style.display = 'block'; }
       const dl2 = document.querySelector('[data-eact="eDownload"]');
       if (dl2) { dl2.disabled = false; dl2.dataset.url = url; }
     }
@@ -425,28 +291,31 @@ function eDownload() {
   document.body.appendChild(a); a.click(); a.remove();
 }
 
-function eSaveKey() {
-  const el = $('#eKeyPaste');
-  const key = (el && el.value || '').replace(/\s/g, '');
+function eCleanKey(v) { return String(v || '').replace(/[\s\u200B-\u200D\uFEFF]/g, ''); }
+
+function eSaveKey(inputId) {
+  const el = $('#' + (inputId || 'eKeyPaste'));
+  const key = eCleanKey(el && el.value);
   if (!key) return eSetStatus('خانة المفتاح فاضية.', 'error');
-  if (key.length < 20) return eSetStatus(E_ERR.keybad, 'error');
-  eSave({ api_key: key, access_token: '', refresh_token: '', expires_at: 0, connected: true });
+  if (key.length < 20) return eSetStatus(E_ERR.short, 'error');
+  eSave({ api_key: key, connected: true });
+  eSetStatus('بجرّب المفتاح…', 'info');
   eTest();
 }
 
 function eEditKey() {
-  const c = eGet() || {};
   openSheet(`<h2>ElevenLabs</h2>
-    ${c.api_key ? '<p class="muted">غيّر مفتاح API. المفتاح الجديد بيتخزن على الجهاز ده بس.</p><label>مفتاح API</label><input id="eKeyPaste2" type="password" dir="ltr" autocomplete="off" placeholder="الصق المفتاح الجديد">' : '<p class="muted">التوكن صلاحيته ساعة، وMONO بيجدده لوحده. لو التجديد فشل، اربط من جديد.</p>'}
-    <div class="row" style="margin-top:14px">${c.api_key ? '<button class="primary" data-eact="eSaveKey2">حفظ</button>' : '<button class="primary" data-eact="eReconnect">اربط من جديد</button>'}<button data-act="close">إلغاء</button></div>`);
+    <p class="muted">غيّر مفتاح API. المفتاح الجديد بيتخزن على الجهاز ده بس.</p>
+    <label>مفتاح API</label><input id="eKeyPaste2" type="password" dir="ltr" autocomplete="off" placeholder="sk_...">
+    <div class="row" style="margin-top:14px"><button class="primary" data-eact="eSaveKey2">حفظ</button><button data-act="close">إلغاء</button></div>`);
 }
 
 function eSaveKey2() {
   const el = $('#eKeyPaste2');
-  const key = (el && el.value || '').replace(/\s/g, '');
-  if (!key || key.length < 20) return toast(E_ERR.keybad);
-  eSave({ api_key: key, access_token: '', refresh_token: '', expires_at: 0, connected: true });
-  if (typeof closeSheet === 'function') closeSheet(); else $('#modal').classList.add('hidden');
+  const key = eCleanKey(el && el.value);
+  if (!key || key.length < 20) return toast(E_ERR.short);
+  eSave({ api_key: key, connected: true });
+  if (typeof closeSheet === 'function') closeSheet();
   eTest();
 }
 
@@ -457,12 +326,17 @@ function eOff() {
   if (typeof render === 'function' && S.tab === 'settings') render();
 }
 
+function eOpenKeys() {
+  try { window.open(E_KEYS_PAGE, '_blank', 'noopener'); }
+  catch (e) { toast(E_KEYS_PAGE); }
+}
+
 /* ---------- الأحداث ---------- */
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-eact]');
   if (!el) return;
   const act = el.dataset.eact;
-  if (act === 'eConnect' || act === 'eReconnect') { if (act === 'eReconnect') $('#modal').classList.add('hidden'); eConnect(); }
+  if (act === 'eOpenKeys') eOpenKeys();
   else if (act === 'eTest') eTest();
   else if (act === 'eSample') eSample();
   else if (act === 'eGen') eGen();
@@ -480,6 +354,3 @@ document.addEventListener('change', e => {
   if (el.dataset.eact === 'eVoice') eSave({ voice: el.value });
   if (el.dataset.eact === 'eModel') eSave({ model: el.value });
 });
-
-/* الرجوع من OAuth: بنشتغل قبل ما app.js يرسم، وبعد الرسم بنحدّث الشاشة */
-window.addEventListener('load', () => { eHandleReturn(); });
