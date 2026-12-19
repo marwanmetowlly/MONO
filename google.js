@@ -337,10 +337,22 @@ let gExp = null;
 
 function gReplyText(t, a) {
   const out = [t.title || 'رد الوكيل', exportMeta(t, a), ''];
-  replyBlocks(t.output || '').forEach(b => {
-    if (b.t === 'h') out.push(b.text);
-    else if (b.t === 'li') out.push((b.mark ? b.mark + ' ' : '• ') + b.text.replace(/\*\*(.+?)\*\*/g, '$1'));
-    else out.push(b.text.replace(/\*\*(.+?)\*\*/g, '$1'));
+  const clean = s => String(s || '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/`/g, '').trim();
+  String(t.output || '').replace(/\r\n?/g, '\n').split('\n').forEach(raw => {
+    const line = raw.replace(/[ \t]+$/, '');
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      if (/^\s*\|[\s:|-]+\|\s*$/.test(line)) return;
+      const cells = line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(clean);
+      out.push(cells.join('\t'));
+      return;
+    }
+    const h = line.match(/^#{1,6}\s+(.+)$/);
+    if (h) { out.push('', clean(h[1])); return; }
+    const li = line.match(/^[ \t]*[-*•][ \t]+(.+)$/);
+    if (li) { out.push('• ' + clean(li[1])); return; }
+    const ol = line.match(/^[ \t]*(\d{1,2})[.)][ \t]+(.+)$/);
+    if (ol) { out.push(ol[1] + '. ' + clean(ol[2])); return; }
+    out.push(clean(line));
   });
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
