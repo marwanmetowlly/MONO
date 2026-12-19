@@ -4,6 +4,7 @@
    المفتاح والتوكن بيتخزنوا على الجهاز بس، ومش بيدخلوا في أي تصدير ولا نسخة احتياطية. */
 
 const T_STORE = 'mono_trello_v1';
+const T_STATUS_STORE = 'mono_trello_status_v1';
 const T_API = 'https://api.trello.com/1';
 const T_ERR = {
   offline: 'تعذر الاتصال بـTrello. اتأكد من النت أو جرّب بعد شوية.',
@@ -41,6 +42,31 @@ function tSave(c) {
 function tForget() { tConn = null; try { localStorage.removeItem(T_STORE); } catch (e) {} }
 function tReady() { if (!tConn) tConn = tLoad(); return !!(tConn && tConn.key && tConn.token); }
 function tCleanSecret(value) { return String(value || '').replace(/[\s\u200B-\u200D\uFEFF]/g, ''); }
+function tLoadStatus() {
+  try {
+    const s = JSON.parse(localStorage.getItem(T_STATUS_STORE) || 'null');
+    if (!s || typeof s.message !== 'string' || !s.message) return null;
+    return { message: s.message, kind: ['ok', 'info'].includes(s.kind) ? s.kind : 'error' };
+  } catch (e) { return null; }
+}
+function tStatusMarkup() {
+  const s = tLoadStatus();
+  if (!s) return '';
+  const role = s.kind === 'error' ? 'alert' : 'status';
+  const live = s.kind === 'error' ? 'assertive' : 'polite';
+  return `<div class="t-status t-status-${s.kind}" role="${role}" aria-live="${live}"><p>${esc(s.message)}</p><button type="button" data-tact="tDismissStatus" aria-label="إخفاء رسالة Trello">إخفاء الرسالة</button></div>`;
+}
+function tSetStatus(message, kind) {
+  const s = { message: String(message || ''), kind: kind || 'error' };
+  try { localStorage.setItem(T_STATUS_STORE, JSON.stringify(s)); } catch (e) {}
+  const el = $('#tStatus');
+  if (el) el.innerHTML = tStatusMarkup();
+}
+function tClearStatus() {
+  try { localStorage.removeItem(T_STATUS_STORE); } catch (e) {}
+  const el = $('#tStatus');
+  if (el) el.innerHTML = '';
+}
 function tUser() { const c = tConn || tLoad(); return (c && c.username) || ''; }
 /* صلاحية التعديل: بنعرفها من Trello نفسه وقت الربط، ولو لسه مش معروفة بنفترض إنها موجودة */
 function tCanWrite() { const c = tConn || tLoad(); return !!(c && c.perm && c.perm.write === false ? false : true); }
@@ -91,6 +117,7 @@ function trelloCard() {
     <p class="muted">متصل${u ? ' بحساب <b dir="ltr">@' + esc(u) + '</b>' : ''}. MONO بيقرا بورداتك وقوايمها وكروتها، والمفتاح والتوكن متخزنين على الجهاز ده بس.</p>
     <div class="row"><button class="primary" data-tact="tBoards">افتح بورداتي</button><button data-tact="tTest">اختبر الاتصال</button><button data-tact="tEdit">تغيير المفتاح</button><button class="danger" data-tact="tOff">قطع الربط</button></div>
     <p class="muted" style="margin:10px 0 0">${perm && perm.write === false ? 'التوكن ده صلاحيته <b>قراءة بس</b>، فالتعديل متوقف لحد ما تربط توكن فيه Read and Write.' : 'الصلاحية: <b>قراءة وتعديل</b> — تعدّل نص الكارت، تنقله لقايمة، وتضيف كارت جديد. المسح مش موجود.'}${perm && perm.dateExpires ? ' التوكن بينتهي ' + tDate(perm.dateExpires) + '.' : ''}</p>
+    <div id="tStatus">${tStatusMarkup()}</div>
   </div>`;
   return `<div class="card g-card">
     <div class="row between"><h3>Trello (بوردات المحتوى)</h3><span class="g-dot"></span></div>
@@ -99,6 +126,7 @@ function trelloCard() {
     <label>Token</label><input id="tToken" type="password" dir="ltr" autocomplete="off" placeholder="التوكن اللي بيطلع تحت المفتاح">
     <div class="row" style="margin-top:12px"><button class="primary" data-tact="tSave">حفظ وربط</button><button data-tact="tTest">اختبر الاتصال</button></div>
     <p class="muted" style="margin:10px 0 0">هات المفتاح والتوكن من <b dir="ltr">trello.com/app-key</b>. الاتنين بيتخزنوا على الجهاز ده بس، ومش بيدخلوا في الكود ولا في النسخة الاحتياطية.</p>
+    <div id="tStatus">${tStatusMarkup()}</div>
   </div>`;
 }
 
@@ -107,22 +135,23 @@ async function tConnect() {
   const token = tCleanSecret(val('tToken'));
   if ($('#tKey')) $('#tKey').value = key;
   if ($('#tToken')) $('#tToken').value = token;
-  if (!key) return toast(T_ERR.emptyKey);
-  if (!token) return toast(T_ERR.emptyToken);
+  if (!key) return tSetStatus(T_ERR.emptyKey, 'error');
+  if (!token) return tSetStatus(T_ERR.emptyToken, 'error');
   toast('بتأكد من الحساب…');
   const prev = tConn || tLoad();
   try {
     const me = await tApi('/members/me', { fields: 'fullName,username' }, null, { key, token });
     tSave({ key, token, username: (me && me.username) || '', name: (me && me.fullName) || '' });
     const write = await tCheckPerm();
+    const status = write === false ? 'اتصال Trello شغال، لكن التوكن قراءة بس. التعديل متوقف لحد ما تربط توكن بصلاحية Read and Write.' : 'الاتصال بـTrello شغال ✓ — قراءة وتعديل.';
+    tSetStatus(status, write === false ? 'info' : 'ok');
     logEvt('ربط Trello', ((me && me.username) || '') + (write === false ? ' — قراءة بس' : ''), true);
     render();
-    toast(write === false ? 'اتربط ✓ بس التوكن قراءة بس — التعديل مش هيشتغل' : 'اتربط Trello ✓ — قراءة وتعديل');
   } catch (e) {
     tConn = prev || null;
     if (prev) tSave(prev); else tForget();
+    tSetStatus(e.message, 'error');
     logEvt('ربط Trello', e.message, false);
-    toast(e.message);
     render();
   }
 }
@@ -136,24 +165,24 @@ async function tTestConnection(button) {
   const token = tCleanSecret(tokenInput ? tokenInput.value : (stored && stored.token));
   if (keyInput) keyInput.value = key;
   if (tokenInput) tokenInput.value = token;
-  if (!key) return toast(T_ERR.emptyKey);
-  if (!token) return toast(T_ERR.emptyToken);
+  if (!key) return tSetStatus(T_ERR.emptyKey, 'error');
+  if (!token) return tSetStatus(T_ERR.emptyToken, 'error');
 
   tTestBusy = true;
   if (button) { button.disabled = true; button.dataset.oldText = button.textContent; button.textContent = 'بيختبر الاتصال…'; }
   try {
     const me = await tApi('/members/me', { fields: 'fullName,username' }, null, { key, token });
+    const username = (me && me.username) ? ' @' + me.username : '';
+    tSetStatus('الاتصال بـTrello شغال ✓' + username, 'ok');
+    logEvt('اختبار اتصال Trello', (me && me.username) || 'الاتصال شغال', true);
     if (!keyInput && stored) {
       tSave(Object.assign({}, stored, { username: (me && me.username) || '', name: (me && me.fullName) || '' }));
       await tCheckPerm();
       render();
     }
-    const username = (me && me.username) ? ' @' + me.username : '';
-    logEvt('اختبار اتصال Trello', (me && me.username) || 'الاتصال شغال', true);
-    toast('الاتصال بـTrello شغال ✓' + username);
   } catch (e) {
+    tSetStatus(e.message, 'error');
     logEvt('اختبار اتصال Trello', e.message, false);
-    toast(e.message);
   } finally {
     tTestBusy = false;
     if (button && button.isConnected) { button.disabled = false; button.textContent = button.dataset.oldText || 'اختبر الاتصال'; }
@@ -198,6 +227,7 @@ document.addEventListener('click', e => {
   const a = el.dataset.tact;
   if (a === 'tSave') tConnect();
   else if (a === 'tTest') tTestConnection(el);
+  else if (a === 'tDismissStatus') tClearStatus();
   else if (a === 'tOff') tDisconnect();
   else if (a === 'tEdit') { tForget(); render(); }
   else if (a === 'tBoards') tBoardsSheet();
@@ -240,6 +270,7 @@ async function tBoardsSheet() {
     paintBoards();
   } catch (e) {
     const el = $('#tList'); if (el) el.innerHTML = '<div class="err">' + esc(e.message) + '</div>';
+    tSetStatus(e.message, 'error');
     logEvt('بوردات Trello', e.message, false);
   }
 }
@@ -267,6 +298,7 @@ async function tOpenBoard(id) {
   } catch (e) {
     openSheet(`<div class="err">${esc(e.message)}</div>
       <div class="row" style="margin-top:12px"><button data-tact="tBack">رجوع للبوردات</button><button data-tact="tClose">إغلاق</button></div>`);
+    tSetStatus(e.message, 'error');
     logEvt('فتح بورد Trello', e.message, false);
   }
 }
@@ -305,6 +337,7 @@ async function tOpenCard(id) {
   } catch (e) {
     openSheet(`<div class="err">${esc(e.message)}</div>
       <div class="row" style="margin-top:12px"><button data-tact="tBackBoard">رجوع للبورد</button><button data-tact="tClose">إغلاق</button></div>`);
+    tSetStatus(e.message, 'error');
     logEvt('قراءة كارت Trello', e.message, false);
   }
 }
@@ -391,7 +424,7 @@ async function tSaveCardEdit() {
     toast('اتحفظ التعديل ✓');
   } catch (e) {
     logEvt('تعديل كارت Trello', e.message, false);
-    toast(e.message);
+    tSetStatus(e.message, 'error');
   }
 }
 
@@ -430,7 +463,7 @@ async function tMoveTo(listId) {
     toast('اتنقل لقايمة ' + ((target && target.name) || '') + ' ✓');
   } catch (e) {
     logEvt('نقل كارت Trello', e.message, false);
-    toast(e.message);
+    tSetStatus(e.message, 'error');
   }
 }
 
@@ -463,6 +496,6 @@ async function tAddCard() {
     toast('اتضاف الكارت ✓');
   } catch (e) {
     logEvt('كارت جديد Trello', e.message, false);
-    toast(e.message);
+    tSetStatus(e.message, 'error');
   }
 }
