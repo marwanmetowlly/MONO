@@ -151,18 +151,18 @@ const SHAPE_SVG = {
    العين مركزها ٣٣.١٦ و٦٢.٤٤ ونصف قطرها ١٢.٤٤×١٤.٤، والحدقة ١٢.٤٤×١٦.٥،
    والحاجب شريط ٧.٦ منحني بأطراف مدوّرة. اللي بيتغيّر من تعبير لتعبير هو ارتفاع الحاجب
    وزاويته والمسافة بينه وبين العين وشكل الفم — عشان كل واحد يقول شخصية، زي Cue بالظبط. */
-const EYE_WHITES = '<ellipse cx="33.16" cy="45.85" rx="12.44" ry="14.4"/><ellipse cx="62.44" cy="45.85" rx="12.44" ry="14.4"/>';
-const EYE_PUPILS = '<rect x="26.94" y="37.6" width="12.44" height="16.51" rx="6.22"/><rect x="56.22" y="37.6" width="12.44" height="16.51" rx="6.22"/>';
+const EYE_WHITES = '<ellipse cx="33.16" cy="45.85" rx="12.2" ry="14.05"/><ellipse cx="62.44" cy="45.85" rx="12.2" ry="14.05"/>';
+const EYE_PUPILS = '<rect x="27.06" y="37.8" width="12.2" height="16.1" rx="6.1"/><rect x="56.34" y="37.8" width="12.2" height="16.1" rx="6.1"/>';
 /* الودود عينه مرفوعة ~٣.٤ وحدة زي Cue */
 const EYE_WHITES_HI = '<ellipse cx="33.16" cy="42.45" rx="12.44" ry="14.4"/><ellipse cx="62.44" cy="42.45" rx="12.44" ry="14.4"/>';
 const EYE_PUPILS_HI = '<rect x="26.94" y="34.2" width="12.44" height="16.51" rx="6.22"/><rect x="56.22" y="34.2" width="12.44" height="16.51" rx="6.22"/>';
 /* الغمزة والمرح: عين شمال بس، والتانية شرطة/سهم */
-const EYE_L_WHITE = '<ellipse cx="33.16" cy="45.85" rx="12.44" ry="14.4"/>';
-const EYE_L_PUPIL = '<rect x="26.94" y="37.6" width="12.44" height="16.51" rx="6.22"/>';
-const BROW_W = 8;
+const EYE_L_WHITE = '<ellipse cx="33.16" cy="45.85" rx="12.2" ry="14.05"/>';
+const EYE_L_PUPIL = '<rect x="27.06" y="37.8" width="12.2" height="16.1" rx="6.1"/>';
+const BROW_W = 6.8;
 const brows = (d, w, cls) => `<g class="${cls === undefined ? 'eye-brow' : cls}"><path d="${d}" fill="none" stroke="#0B1020" stroke-width="${w || BROW_W}" stroke-linecap="round" stroke-linejoin="round"/></g>`;
 /* العين اليمين المخفية في الغمزة — بتفتح مكان الشرطة كل شوية */
-const WINK_ALT = '<g class="eye-alt"><g fill="#fff"><ellipse cx="62.44" cy="45.85" rx="12.44" ry="14.4"/></g><g fill="#0B1020"><rect x="56.22" y="37.6" width="12.44" height="16.51" rx="6.22"/></g></g>';
+const WINK_ALT = '<g class="eye-alt"><g fill="#fff"><ellipse cx="62.44" cy="45.85" rx="12.2" ry="14.05"/></g><g fill="#0B1020"><rect x="56.34" y="37.8" width="12.2" height="16.1" rx="6.1"/></g></g>';
 /* كل علامات الوش بيضا زي Cue بالظبط (الحواجب والفم والسهم) — الحدقة بس هي الغامقة. */
 const EYE_SVG = {
   /* ١) سادة: عينين وفم مفتوح، من غير حواجب (زي Cue) */
@@ -173,7 +173,7 @@ const EYE_SVG = {
   /* ٢) مرتاح: حاجب شمال قوس عالي من برّه ونازل على العين، ويمين شريط واطي */
   relaxed: {
     white: EYE_WHITES, pupils: EYE_PUPILS,
-    accent: () => brows('M22.6 31.9Q26.4 28.4 43.8 34.6') + brows('M51 36.6Q63 36.5 73 36.3')
+    accent: () => brows('M24.3 31.9Q27.4 28.6 41.6 34.4') + brows('M52 34.6Q63 34.4 73 34.2')
   },
   /* ٣) غمزة: عين شمال، اليمين شرطة بعرض العين، وفم مايل */
   wink: {
@@ -183,7 +183,7 @@ const EYE_SVG = {
   /* ٤) جاد: حاجب شمال عالي أفقي، ويمين شريط واطي على العين */
   serious: {
     white: EYE_WHITES, pupils: EYE_PUPILS,
-    accent: () => brows('M27 25.2Q35 25.6 43.8 25.4') + brows('M52.2 36.6Q62 36.5 72.4 36.3')
+    accent: () => brows('M27 25.2Q35 25.6 43.8 25.4') + brows('M52.2 34.6Q62 34.4 72.4 34.2')
   },
   /* ٥) نقط: عينين بس، من غير حواجب ولا فم (زي Cue) */
   dot: {
@@ -192,41 +192,41 @@ const EYE_SVG = {
   /* ٦) غضب: الحاجبين مايلين لتحت من النص، والطرف البرّاني عالي */
   angry: {
     white: EYE_WHITES, pupils: EYE_PUPILS,
-    accent: () => brows('M26.2 29.4Q30.4 26 44 31.9') + brows('M54.4 37.6Q62 37 70.6 36.2')
+    accent: () => brows('M26.2 29.4Q30.4 26 44 31.9') + brows('M54.4 36.4Q62 35.2 70.6 34.4')
   },
   /* ٧) هادي: حاجبين قصيرين واطيين على العين + فم شرطة */
   calm: {
     white: EYE_WHITES, pupils: EYE_PUPILS,
-    accent: () => brows('M27.2 34.4H38.4') + brows('M56.6 36.6H67.2') +
+    accent: () => brows('M27.2 34.4H38.4') + brows('M56.6 34.6H67.2') +
       '<path d="M39.4 64.5H56.2" fill="none" stroke="#0B1020" stroke-width="7.2" stroke-linecap="round"/>'
   },
   /* ٨) قلق: حاجب واحد عريض بينزل في النص فوق العينين */
   worried: {
     white: EYE_WHITES, pupils: EYE_PUPILS,
-    accent: () => brows('M22.6 29.6Q34 36.4 48 36.4Q60 36.4 70.8 36.4')
+    accent: () => brows('M22.6 29.6Q34 35.6 48 35.4Q60 35 70.8 34.6')
   },
   /* ٩) مرح: حاجب شمال قصير + عين اليمين سهم < */
   squint: {
     white: EYE_L_WHITE, pupils: EYE_L_PUPIL,
-    accent: () => brows('M27.8 33.6H38.4') + '<path class="eye-arrow" d="M67.4 35.8L53.8 43.4L67.4 52.8" fill="none" stroke="#0B1020" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="miter"/>'
+    accent: () => brows('M27.8 33.6H38.4') + '<path class="eye-arrow" d="M67.4 35.4L53.8 43.4L67.4 52.6" fill="none" stroke="#0B1020" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="miter"/>'
   },
   /* ١٠) ودود: عينين مرفوعين وحاجبين قصيرين وفم ابتسامة */
   friendly: {
     white: EYE_WHITES, pupils: EYE_PUPILS,
-    accent: () => brows('M27.8 35.4H38.4') + brows('M56.6 36.6H67.2') +
+    accent: () => brows('M27.8 35.4H38.4') + brows('M56.6 34.6H67.2') +
       '<path d="M39.6 60.4Q47.8 70.2 56 60.4" fill="none" stroke="#0B1020" stroke-width="7" stroke-linecap="round"/>'
   },
   /* حالتين قديمين لسه بيترسموا للوكلاء القدامى (مش في قايمة الاختيار) */
   sleepy: {
     white: '<path d="M22.6 45.9h21.1M52 45.9h21.1" fill="none" stroke="#fff" stroke-width="6.2" stroke-linecap="round"/>', pupils: '',
-    accent: () => brows('M27.2 34.4H38.4') + brows('M56.6 36.6H67.2') +
+    accent: () => brows('M27.2 34.4H38.4') + brows('M56.6 34.6H67.2') +
       '<g class="zzz" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">' +
       '<path class="z1" d="M28.8 18.6h8.6l-8.6 8.6h8.6"/><path class="z2" d="M42 11.4h6.4l-6.4 6.4h6.4"/></g>' +
       '<g class="zzz-b"><circle cx="63" cy="66.5" r="5.4" fill="none" stroke="#fff" stroke-width="2.6"/></g>'
   },
   glasses: {
     white: EYE_WHITES, pupils: EYE_PUPILS,
-    accent: () => brows('M27 25.2Q35 25.6 43.8 25.4') + brows('M52.2 36.6Q62 36.5 72.4 36.3') +
+    accent: () => brows('M27 25.2Q35 25.6 43.8 25.4') + brows('M52.2 34.6Q62 34.4 72.4 34.2') +
       '<g fill="none" stroke="#0B1020" stroke-width="3"><ellipse cx="33.16" cy="45.85" rx="14.3" ry="16.1"/><ellipse cx="62.44" cy="45.85" rx="14.3" ry="16.1"/><path d="M19.2 40.5 13.8 37.2M76.4 40.5 81.8 37.2" stroke-linecap="round"/></g>'
   }
 };
