@@ -1,5 +1,6 @@
-const CACHE = 'mono-v60'; // غيّر الرقم مع كل تحديث للملفات
-const FILES = ['./', './index.html', './style.css', './app.js', './google.js', './trello.js', './eleven.js', './pixabay.js', './gemini.js', './vo.js', './call.js', './persona.js', './manifest.json', './icon.svg',
+const CACHE = 'mono-v61'; // غيّر الرقم مع كل تحديث للملفات
+const VERSION = '61';     // نفس رقم CACHE — لازم يتطابق مع version.json و __IV في index.html
+const FILES = ['./', './index.html', './style.css', './app.js', './google.js', './trello.js', './eleven.js', './pixabay.js', './gemini.js', './vo.js', './call.js', './persona.js', './update.js', './version.json', './manifest.json', './icon.svg',
   './fonts/cairo-arabic.woff2', './fonts/cairo-latin.woff2',
   './fonts/tajawal-arabic-400.woff2', './fonts/tajawal-arabic-700.woff2',
   './fonts/tajawal-latin-400.woff2', './fonts/tajawal-latin-700.woff2',
@@ -11,14 +12,29 @@ self.addEventListener('install', e => {
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))));
+  e.waitUntil(
+    caches.keys()
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(() => self.clients.matchAll({ type: 'window' }))
+      .then(list => list.forEach(c => { try { c.postMessage({ type: 'mono-updated', version: VERSION }); } catch (err) {} }))
+  );
   self.clients.claim();
+});
+
+/* الصفحة بتسأل النسخة، والنسخة الجديدة بتقول للصفحات المفتوحة إن فيه تحديث */
+self.addEventListener('message', e => {
+  const d = e.data || {};
+  if (d.type === 'mono-ask-version' && e.source) {
+    try { e.source.postMessage({ type: 'mono-version', version: VERSION }); } catch (err) {}
+  }
 });
 
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   // never cache calls to AI providers
   if (url.origin !== location.origin || e.request.method !== 'GET') return;
+  // version.json لازم ييجي من الشبكة دايماً عشان التحديث يبان فورًا
+  if (url.pathname.endsWith('/version.json')) return;
   // network-first: أونلاين يجيب أحدث نسخة دايماً، والكاش للأوفلاين بس
   e.respondWith(
     fetch(e.request, { cache: 'no-cache' }).then(r => {

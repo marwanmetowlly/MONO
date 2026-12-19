@@ -344,3 +344,9 @@ button{touch-action:manipulation}
 .pb-src{font-size:12px;color:var(--blue);text-decoration:none;text-align:center}
 .pb-badge{font-size:11.5px;padding:2px 8px;border:1px solid var(--line);border-radius:99px;color:var(--muted);white-space:nowrap}
 .pb-dur{position:absolute;inset-inline-end:6px;bottom:6px;background:rgba(0,0,0,.72);color:#fff;font-size:11px;padding:1px 6px;border-radius:6px}
+
+/* ---------- شريط «في نسخة جديدة» ---------- */
+.up-bar{position:fixed;inset-inline:12px;bottom:calc(74px + env(safe-area-inset-bottom));z-index:18;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:12px;background:var(--grad);color:#fff;box-shadow:0 10px 26px rgba(11,16,32,.28);font-size:13.5px;line-height:1.5}
+.up-bar.hidden{display:none}
+.up-bar span{min-width:0}
+.up-bar button{flex:0 0 auto;background:#fff;color:#0F172A;border:0;border-radius:9px;padding:6px 14px;font-size:13px;font-weight:700}
