@@ -439,22 +439,36 @@ function speakStop() {
   speakReset();
 }
 
-/* بنقسّم النص جمل قصيرة: بعض المتصفحات بتقطع القراءة لو النص طويل */
+/* بنقسّم النص على حدود الجُمل بس، وبنجمّع الجُمل القصيرة في utterance واحد.
+   السقف 320 حرف: كفاية إن رد من تلات جمل يطلع utterance واحد، وبرضه تحت المنطقة
+   اللي بعض المحرّكات بتبدأ تقطع فيها النهاية (~400 حرف).
+   الفاصلة (،) مش حد جملة — بنقطع عندها بس لو الجملة الواحدة أطول من السقف. */
 function ttsChunks(text, max) {
-  max = max || 170;
+  const CAP = max || 320;
   const out = [];
   String(text || '').split(/\n+/).forEach(raw => {
-    let s = raw.replace(/\s+/g, ' ').trim();
+    const s = raw.replace(/\s+/g, ' ').trim();
     if (!s) return;
-    while (s.length > max) {
-      const head = s.slice(0, max);
-      let k = Math.max(head.lastIndexOf('. '), head.lastIndexOf('؟ '), head.lastIndexOf('! '), head.lastIndexOf('، '));
-      if (k < 60) k = head.lastIndexOf(' ');
-      if (k < 40) k = max;
-      out.push(s.slice(0, k + 1).trim());
-      s = s.slice(k + 1).trim();
-    }
-    if (s) out.push(s);
+    const sents = s.match(/[^.!؟…]+[.!؟…]+\s*|[^.!؟…]+$/g) || [s];
+    let buf = '';
+    const flush = () => { const t = buf.trim(); if (t) out.push(t); buf = ''; };
+    sents.forEach(rawSent => {
+      let sent = rawSent.trim();
+      if (!sent) return;
+      while (sent.length > CAP) {          /* جملة لوحدها أطول من السقف */
+        const head = sent.slice(0, CAP);
+        let k = Math.max(head.lastIndexOf('، '), head.lastIndexOf('; '), head.lastIndexOf(': '));
+        if (k < CAP * 0.5) k = head.lastIndexOf(' ');
+        if (k < CAP * 0.3) k = CAP;
+        flush();
+        out.push(sent.slice(0, k + 1).trim());
+        sent = sent.slice(k + 1).trim();
+      }
+      if (!sent) return;
+      if ((buf ? buf + ' ' + sent : sent).length <= CAP) buf = buf ? buf + ' ' + sent : sent;
+      else { flush(); buf = sent; }
+    });
+    flush();
   });
   return out;
 }
