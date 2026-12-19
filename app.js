@@ -576,7 +576,7 @@ ${face('cairo-arabic.woff2')}
 ${face('cairo-latin.woff2')}
 @page{size:A4;margin:18mm 16mm}
 html{background:#eef1f6}
-body{margin:0;background:#eef1f6;color:#111827;direction:rtl;text-align:right;font-family:'Cairo','Tajawal',system-ui,'Segoe UI',Tahoma,Arial,sans-serif;font-size:12.5pt;line-height:1.95}
+body{margin:0;background:#eef1f6;color:#111827;direction:rtl;text-align:right;-webkit-text-size-adjust:100%;text-size-adjust:100%;font-family:'Cairo','Tajawal',system-ui,'Segoe UI',Tahoma,Arial,sans-serif;font-size:12.5pt;line-height:1.95}
 .page{background:#fff;width:210mm;min-height:297mm;box-sizing:border-box;margin:18px auto;padding:18mm 16mm;box-shadow:0 3px 18px rgba(15,23,42,.18)}
 .head{border-bottom:1px solid #d8dee9;padding-bottom:10px;margin-bottom:18px}
 .head .t{font-size:14pt;font-weight:700;line-height:1.6}
@@ -595,7 +595,7 @@ p.num{margin:0 0 5px;padding-inline-start:1.2em}
 <body>
 <div class="page">
 <div class="head"><div class="t">${esc(title)}</div><div class="m">${esc(exportMeta(t, a))}</div></div>
-${replyToHTML(t.output)}
+${replyToHTML(exportBody(t))}
 <div class="foot">MONO</div>
 </div>
 <div class="bar"><span>شكل الطباعة — لو مظهرش مربع الحوار اضغط:</span><button onclick="window.print()">طباعة / حفظ PDF</button></div>
@@ -615,41 +615,36 @@ function exportPDFPrint(t, a) {
   } else setTimeout(go, 600);
 }
 
-/* PDF: ملف بينزل على الموبايل فعلاً.
-   Chrome على أندرويد ما بيفتحش نافذة طباعة (window.print مابيعملش حاجة)، فبنرسم الصفحة هنا
-   (html2canvas) ونجمّعها PDF (jsPDF). المكتبتين بيتحمّلوا وقت الضغط على الزرار بس. */
-const H2C_CDN = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';
-const JSPDF_CDN = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js';
-const PDF_W = 688;    /* عرض صفحة A4 بعد الهوامش: 182mm عند 96dpi */
-const PDF_H = 1016;   /* ارتفاع المحتوى: 269mm */
-const PDF_CSS = '.pdf-doc{width:' + PDF_W + 'px;background:#fff;color:#111827;direction:rtl;text-align:right;font-family:"Cairo","Tajawal",system-ui,Tahoma,Arial,sans-serif;font-size:15px;line-height:1.9;box-sizing:border-box}'
-  + '.pdf-doc *{box-sizing:border-box}'
-  + '.pdf-doc .pdf-head{border-bottom:1px solid #d8dee9;padding-bottom:10px;margin-bottom:14px}'
-  + '.pdf-doc .pdf-head .t{font-size:20px;font-weight:700;line-height:1.6}'
-  + '.pdf-doc .pdf-head .m{color:#64748b;font-size:12px;margin-top:4px}'
-  + '.pdf-doc h1{font-size:21px;margin:16px 0 8px;line-height:1.5}'
-  + '.pdf-doc h2{font-size:19px;margin:16px 0 8px;line-height:1.5}'
-  + '.pdf-doc h3{font-size:17px;margin:14px 0 6px;line-height:1.5}'
-  + '.pdf-doc p{margin:0 0 10px}'
-  + '.pdf-doc .pdf-list{margin:0 0 10px}'
-  + '.pdf-doc .pdf-li{display:flex;align-items:flex-start;margin:0 0 5px}'
-  + '.pdf-doc .pdf-mk{flex:0 0 20px;font-weight:700}'
-  + '.pdf-doc .pdf-tx{flex:1 1 auto;min-width:0}'
-  + '.pdf-doc table{width:100%;border-collapse:collapse;margin:10px 0;font-size:13px}'
-  + '.pdf-doc th,.pdf-doc td{border:1px solid #cbd5e1;padding:6px 8px;text-align:right}'
-  + '.pdf-doc th{background:#f1f5f9}'
-  + '.pdf-doc code{background:#f1f5f9;padding:0 4px;border-radius:4px}'
-  + '.pdf-doc hr{border:0;border-top:1px solid #d8dee9;margin:14px 0}'
-  + '.pdf-doc a{color:#1d4ed8;text-decoration:none}';
-let h2cLoad = null, jspdfLoad = null, pdfBusy = false;
-
-function loadHtml2Canvas() {
-  if (window.html2canvas) return Promise.resolve(window.html2canvas);
-  if (!h2cLoad) h2cLoad = loadScript(H2C_CDN, 20000)
-    .then(() => { if (!window.html2canvas) throw new Error('مكتبة PDF مش موجودة'); return window.html2canvas; })
-    .catch(e => { h2cLoad = null; throw e; });
-  return h2cLoad;
+/* ---------- سطر الترحيب: جزء من الواجهة، مش من الرد ----------
+   الموديل بيبدأ كل رد بسطر الترحيب، وده مكانه في الشاشة مش في الملف اللي المستخدم بيبعته لحد. */
+const GREET_RE = /^[\s\u200e\u200f]*[أاإآ]زيك\s+يا\s+مارو[\s\S]*$/;
+function exportBody(t) {
+  const lines = String((t && t.output) || '').replace(/\r\n?/g, '\n').split('\n');
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i].trim();
+    if (!line) { i++; continue; }
+    if (GREET_RE.test(lines[i])) { i++; continue; }
+    break;
+  }
+  return lines.slice(i).join('\n').replace(/^[\s]+/, '');
 }
+
+/* ---------- PDF: ملف بينزل على الموبايل فعلاً، وبنلفّ السطور بنفسنا ----------
+   ليه مش html2canvas؟ لأنه بيرسم النص من تخطيط المتصفح. وChrome على أندرويد بيعمل
+   "font boosting" جوه أي بلوك أعرض من الشاشة (والـPDF عرضه 688px جوه شاشة 412px)،
+   فبيكبّر الخط ويزوّد المسافات بين الكلمات عشان يحافظ على أماكن قطع السطور — والنتيجة
+   عربي ممدود وسطر واحد طويل. هنا بنقيس كل كلمة بالكانفس وبنقطّع السطور بنفسنا،
+   وكل سطر بيترسم بعرضه الطبيعي ومحاذي لليمين، فمفيش تمديد ومفيش سطر بيخرج بره الصفحة. */
+const JSPDF_CDN = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js';
+const PDF_W = 688;      /* عرض المحتوى: 182mm عند 96dpi */
+const PDF_H = 1016;     /* ارتفاع المحتوى: 269mm */
+const PDF_SCALE = 2;    /* دقة الرسم: 192dpi */
+const PDF_FONT = 'Cairo,"Tajawal",Tahoma,Arial,sans-serif';
+const PDF_INK = '#111827', PDF_MUTED = '#64748B', PDF_RULE = '#D8DEE9', PDF_CELL = '#CBD5E1';
+const PDF_RTL = /[\u0591-\u07FF\u08A0-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+let jspdfLoad = null, pdfMctx = null, pdfBusy = false;
+
 function loadJsPdf() {
   const got = () => (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
   if (got()) return Promise.resolve(got());
@@ -658,100 +653,280 @@ function loadJsPdf() {
     .catch(e => { jspdfLoad = null; throw e; });
   return jspdfLoad;
 }
-function pdfCss() {
-  if (document.getElementById('pdfDocCss')) return;
-  const st = document.createElement('style'); st.id = 'pdfDocCss'; st.textContent = PDF_CSS;
-  document.head.appendChild(st);
+/* الخط لازم يكون متحمّل قبل القياس، وإلا الكلمات بتتقاس بخط تاني والعرض يطلع غلط */
+async function pdfEnsureFonts() {
+  if (!document.fonts || !document.fonts.load) return;
+  const sample = 'ابجد هوّز طيبة 0123 Marketing';
+  try {
+    await Promise.all([
+      document.fonts.load('400 15px Cairo', sample),
+      document.fonts.load('700 15px Cairo', sample)
+    ]);
+  } catch (e) {}
 }
-/* html2canvas مش بيرسم نقط/أرقام القوايم، فبنحوّل كل قايمة لسطور فيها العلامة مكتوبة كنص */
-function flattenPdfLists(root) {
-  Array.prototype.slice.call(root.querySelectorAll('ul,ol')).forEach(list => {
-    const ordered = list.tagName === 'OL';
-    let n = 0;
-    const box = document.createElement('div');
-    box.className = 'pdf-list';
-    Array.prototype.slice.call(list.children).forEach(li => {
-      const row = document.createElement('div');
-      row.className = 'pdf-li';
-      const mk = document.createElement('span');
-      mk.className = 'pdf-mk';
-      mk.textContent = ordered ? (++n) + '.' : '•';
-      const tx = document.createElement('span');
-      tx.className = 'pdf-tx';
-      tx.innerHTML = li.innerHTML;
-      row.appendChild(mk); row.appendChild(tx);
-      box.appendChild(row);
-    });
-    if (list.parentNode) list.parentNode.replaceChild(box, list);
-  });
+function pdfCtx() {
+  if (!pdfMctx) { const c = document.createElement('canvas'); c.width = 8; c.height = 8; pdfMctx = c.getContext('2d'); }
+  return pdfMctx;
 }
-/* بنقيس كل بلوك ونقطّع الصفحات على حدود البلوكات، عشان مفيش سطر بيتقطع نصين */
-function pdfPageNodes(t, a) {
-  pdfCss();
-  const holder = document.createElement('div');
-  holder.style.cssText = 'position:fixed;top:0;left:-12000px;width:' + PDF_W + 'px;background:#fff;z-index:-1';
-  const stage = document.createElement('div');
-  stage.className = 'pdf-doc';
-  stage.setAttribute('dir', 'rtl');
-  stage.innerHTML = '<div class="pdf-head"><div class="t">' + esc(t.title || 'رد الوكيل') + '</div><div class="m">'
-    + esc(exportMeta(t, a)) + '</div></div>' + replyToHTML(t.output);
-  flattenPdfLists(stage);
-  holder.appendChild(stage);
-  document.body.appendChild(holder);
-  const blocks = Array.prototype.slice.call(stage.children);
-  const heights = blocks.map(el => {
-    const cs = getComputedStyle(el);
-    return el.getBoundingClientRect().height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
-  });
-  const groups = []; let cur = [], used = 0;
-  blocks.forEach((el, i) => {
-    const h = heights[i];
-    if (cur.length && used + h > PDF_H) {
-      /* عنوان آخر الصفحة بيفضل لوحده؟ بننقله هو واللي بعده للصفحة الجديدة */
-      const carry = [];
-      while (cur.length > 1 && /^H[1-6]$/.test(blocks[cur[cur.length - 1]].tagName)) carry.unshift(cur.pop());
-      if (cur.length) groups.push(cur);
-      cur = carry;
-      used = carry.reduce((t, k) => t + heights[k], 0);
+function pdfFont(st) {
+  const fam = st.code ? 'ui-monospace,SFMono-Regular,Menlo,monospace' : PDF_FONT;
+  return (st.italic ? 'italic ' : '') + (st.bold ? '700 ' : '400 ') + (st.size || 15) + 'px ' + fam;
+}
+function pdfMeasure(text, st) { const c = pdfCtx(); c.font = pdfFont(st); return c.measureText(text).width; }
+
+/* ماركداون السطر ← أجزاء بأسلوب (عريض/مائل/كود/لينك) */
+function pdfStyledRuns(text) {
+  const s = String(text == null ? '' : text), out = [];
+  const re = /(\*\*|__)([\s\S]*?)\1|`([^`]*)`|~~([\s\S]*?)~~|\[([^\]\n]{1,160})\]\((https?:\/\/[^)\s]+)\)|\*([^*\n]+)\*/g;
+  let last = 0, m;
+  while ((m = re.exec(s))) {
+    if (m.index > last) out.push({ text: s.slice(last, m.index) });
+    if (m[2] != null) out.push({ text: m[2], bold: true });
+    else if (m[3] != null) out.push({ text: m[3], code: true });
+    else if (m[4] != null) out.push({ text: m[4] });
+    else if (m[5] != null) out.push({ text: m[5] });
+    else if (m[7] != null) out.push({ text: m[7], italic: true });
+    last = re.lastIndex;
+  }
+  if (last < s.length) out.push({ text: s.slice(last) });
+  return out.filter(r => r.text !== '');
+}
+/* كل جزء ← مقاطع باتجاه واحد (عربي / لاتيني)، والحروف المحايدة بتلتصق باللي قبلها
+   عشان كلمة زي "Hook" أو رقم زي "٢٥" تترسم كوحدة واحدة مش كلمة كلمة */
+function pdfDirSegs(runs) {
+  const out = [];
+  runs.forEach(r => {
+    const t = r.text;
+    let cur = '', dir = null;
+    const push = () => { if (cur) { out.push({ text: cur, dir: dir || 'rtl', bold: r.bold, italic: r.italic, code: r.code }); cur = ''; dir = null; } };
+    for (let i = 0; i < t.length; i++) {
+      const ch = t[i];
+      const d = PDF_RTL.test(ch) ? 'rtl' : /[A-Za-z]/.test(ch) ? 'ltr' : '';
+      if (!d) { cur += ch; continue; }
+      if (dir && d !== dir) push();
+      dir = d; cur += ch;
     }
-    cur.push(i); used += h;
+    push();
   });
-  if (cur.length) groups.push(cur);
-  holder.remove();
-  return groups.map(idx => {
-    const page = document.createElement('div');
-    page.className = 'pdf-doc';
-    page.setAttribute('dir', 'rtl');
-    page.style.background = '#fff';
-    idx.forEach(i => page.appendChild(blocks[i].cloneNode(true)));
-    return page;
+  return out;
+}
+/* المقاطع ← وحدات قابلة للّف: الكلمة العربية وحدها، والجملة اللاتينية كوحدة واحدة
+   (لو فرّقناها كلمة كلمة، ترتيب الكلمات اللاتينية بيتعكس) */
+function pdfUnits(text, base, maxW) {
+  const st0 = { size: base.size || 15, bold: !!base.bold, italic: !!base.italic, color: base.color || PDF_INK };
+  const units = [];
+  pdfDirSegs(pdfStyledRuns(text)).forEach(sg => {
+    const st = { size: st0.size, bold: st0.bold || !!sg.bold, italic: st0.italic || !!sg.italic, code: !!sg.code, color: st0.color };
+    const words = sg.text.split(/[ \t\u00a0]+/).filter(Boolean);
+    if (!words.length) return;
+    if (sg.dir === 'ltr' && words.length > 1) {
+      const phrase = words.join(' ');
+      const w = pdfMeasure(phrase, st);
+      if (w <= maxW) { units.push({ text: phrase, st: st, w: w }); return; }
+    }
+    words.forEach(wd => units.push({ text: wd, st: st, w: pdfMeasure(wd, st) }));
   });
+  return units;
+}
+/* كلمة واحدة أعرض من السطر (لينك طويل) بتتقطّع بالحرف */
+function pdfSplitWide(units, maxW) {
+  const out = [];
+  units.forEach(u => {
+    if (u.w <= maxW) { out.push(u); return; }
+    let buf = '', bw = 0;
+    for (let i = 0; i < u.text.length; i++) {
+      const cw = pdfMeasure(u.text[i], u.st);
+      if (bw + cw > maxW && buf) { out.push({ text: buf, st: u.st, w: bw }); buf = ''; bw = 0; }
+      buf += u.text[i]; bw += cw;
+    }
+    if (buf) out.push({ text: buf, st: u.st, w: bw });
+  });
+  return out;
+}
+function pdfWrap(units, maxW) {
+  const list = pdfSplitWide(units, maxW), lines = [];
+  let cur = [], w = 0;
+  list.forEach(u => {
+    const sp = cur.length ? pdfMeasure(' ', u.st) : 0;
+    if (cur.length && w + sp + u.w > maxW + 0.5) { lines.push(cur); cur = []; w = 0; }
+    w += (cur.length ? pdfMeasure(' ', u.st) : 0) + u.w;
+    cur.push(u);
+  });
+  if (cur.length) lines.push(cur);
+  return lines;
+}
+/* سطر واحد: بنمشي على الوحدات بترتيبها المنطقي من اليمين للشمال، كل وحدة بخطها */
+function pdfDrawLine(c, units, right, y, st) {
+  let x = right;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (i) x -= pdfMeasure(' ', u.st);
+    x -= u.w;
+    c.font = pdfFont(u.st);
+    c.fillStyle = (u.st && u.st.color) || PDF_INK;
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    c.fillText(u.text, x, y);
+  }
+}
+
+/* الرد ← عناصر بترتيب الصفحة: كل سطر/صف عنصر بارتفاعه، والصفحات بتتقسم على حدودها */
+function pdfBodyItems(t, a) {
+  const items = [];
+  let first = true;
+  const push = it => { items.push(it); first = false; };
+
+  const titleSt = { size: 20, bold: true, color: PDF_INK };
+  pdfWrap(pdfUnits(t.title || 'رد الوكيل', titleSt, PDF_W), PDF_W).forEach(ln => {
+    push({ h: 30, gap: 0, keep: true, draw: (c, y) => pdfDrawLine(c, ln, PDF_W, y + 15, titleSt) });
+  });
+  const metaSt = { size: 12, color: PDF_MUTED };
+  pdfWrap(pdfUnits(exportMeta(t, a), metaSt, PDF_W), PDF_W).forEach(ln => {
+    push({ h: 18, gap: 4, draw: (c, y) => pdfDrawLine(c, ln, PDF_W, y + 9, metaSt) });
+  });
+  push({ h: 18, gap: 6, draw: (c, y) => { c.strokeStyle = PDF_RULE; c.lineWidth = 1; c.beginPath(); c.moveTo(0, y + 9.5); c.lineTo(PDF_W, y + 9.5); c.stroke(); } });
+
+  replyBlocks(exportBody(t)).forEach(b => {
+    if (b.t === 'h') {
+      const size = b.level === 1 ? 21 : b.level === 2 ? 19 : 17;
+      const st = { size: size, bold: true, color: PDF_INK };
+      const lh = Math.round(size * 1.55);
+      const lines = pdfWrap(pdfUnits(b.text, st, PDF_W), PDF_W);
+      lines.forEach((ln, i) => push({ h: lh, gap: i ? 0 : 18, keep: true, draw: (c, y) => pdfDrawLine(c, ln, PDF_W, y + lh / 2, st) }));
+      if (lines.length) push({ h: 4, gap: 0, draw: () => {} });
+      return;
+    }
+    if (b.t === 'hr') {
+      push({ h: 16, gap: 12, draw: (c, y) => { c.strokeStyle = PDF_RULE; c.lineWidth = 1; c.beginPath(); c.moveTo(0, y + 8.5); c.lineTo(PDF_W, y + 8.5); c.stroke(); } });
+      return;
+    }
+    if (b.t === 'table') {
+      pdfTableItems(b.rows).forEach(it => push(it));
+      return;
+    }
+    if (b.t === 'li') {
+      const st = { size: 15, color: PDF_INK };
+      const lh = 27, indent = 24;
+      const lines = pdfWrap(pdfUnits(b.text, st, PDF_W - indent), PDF_W - indent);
+      const mk = b.num ? (b.mark || '1.') : '•';
+      lines.forEach((ln, i) => push({
+        h: lh, gap: i ? 0 : 7,
+        draw: (c, y) => {
+          if (!i) {
+            c.font = pdfFont({ size: 15, bold: true }); c.fillStyle = PDF_INK;
+            c.textAlign = 'right'; c.textBaseline = 'middle'; c.fillText(mk, PDF_W, y + lh / 2);
+          }
+          pdfDrawLine(c, ln, PDF_W - indent, y + lh / 2, st);
+        }
+      }));
+      return;
+    }
+    const st = { size: 15, color: PDF_INK };
+    const lh = 28;
+    b.text.split('\n').forEach(part => {
+      pdfWrap(pdfUnits(part, st, PDF_W), PDF_W).forEach((ln, i) => push({
+        h: lh, gap: i ? 0 : 11,
+        draw: (c, y) => pdfDrawLine(c, ln, PDF_W, y + lh / 2, st)
+      }));
+    });
+  });
+  return items;
+}
+/* الجدول: أعمدة بترتيب من اليمين للشمال، وكل خلية بتتلفّ جوه عمودها */
+function pdfTableItems(rows) {
+  const items = [];
+  if (!rows || !rows.length) return items;
+  const cols = rows.reduce((m, r) => Math.max(m, r.length), 0);
+  const padX = 8, padY = 7, lh = 18;
+  const cellSt = { size: 13, color: PDF_INK };
+  const nat = new Array(cols).fill(56);
+  rows.forEach(r => {
+    for (let i = 0; i < cols; i++) {
+      const txt = String(r[i] == null ? '' : r[i]);
+      nat[i] = Math.max(nat[i], Math.min(pdfMeasure(txt, cellSt), 200) + padX * 2);
+    }
+  });
+  let total = nat.reduce((s, x) => s + x, 0), widths;
+  if (total > PDF_W) widths = nat.map(x => x * PDF_W / total);
+  else { const extra = (PDF_W - total) / cols; widths = nat.map(x => x + extra); }
+  const xOf = new Array(cols); let acc = 0;
+  for (let i = 0; i < cols; i++) { xOf[i] = PDF_W - acc - widths[i]; acc += widths[i]; }   /* العمود الأول على اليمين */
+
+  const cellLines = rows.map((r, ri) => {
+    const st = { size: 13, bold: ri === 0, color: PDF_INK };
+    const out = [];
+    for (let i = 0; i < cols; i++) out.push(pdfWrap(pdfUnits(String(r[i] == null ? '' : r[i]), st, widths[i] - padX * 2), widths[i] - padX * 2));
+    return out;
+  });
+  const rowH = cellLines.map(cl => Math.max.apply(null, cl.map(l => Math.max(1, l.length))) * lh + padY * 2);
+
+  pushTableRow(items, rows.length, (ri, c, y) => {
+    const h = rowH[ri];
+    for (let i = 0; i < cols; i++) {
+      const x = xOf[i], w = widths[i];
+      if (ri === 0) { c.fillStyle = '#F1F5F9'; c.fillRect(x, y, w, h); }
+      c.strokeStyle = PDF_CELL; c.lineWidth = 1;
+      c.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+      const st = { size: 13, bold: ri === 0, color: PDF_INK };
+      cellLines[ri][i].forEach((ln, li) => pdfDrawLine(c, ln, x + w - padX, y + padY + lh / 2 + li * lh, st));
+    }
+  }, rowH);
+  return items;
+
+  function pushTableRow(list, n, drawRow, heights) {
+    for (let ri = 0; ri < n; ri++) {
+      list.push({ h: heights[ri], gap: ri === 0 ? 14 : 0, keep: ri === 0, draw: (c, y) => drawRow(ri, c, y) });
+    }
+    list.push({ h: 12, gap: 0, draw: () => {} });
+  }
+}
+
+function pdfPages(t, a) {
+  const items = pdfBodyItems(t, a);
+  const pages = []; let cur = [], used = 0;
+  items.forEach(it => {
+    const gap = cur.length ? (it.gap || 0) : 0;
+    if (cur.length && used + gap + it.h > PDF_H) {
+      const carry = [];
+      while (cur.length > 1 && cur[cur.length - 1].keep) carry.unshift(cur.pop());
+      pages.push(cur);
+      cur = carry.slice();
+      used = carry.reduce((s, x) => s + x.h + (x.gap || 0), 0);
+    }
+    used += (cur.length ? (it.gap || 0) : 0) + it.h;
+    cur.push(it);
+  });
+  if (cur.length) pages.push(cur);
+  return pages;
+}
+function pdfRenderPage(pageItems) {
+  const c = document.createElement('canvas');
+  c.width = PDF_W * PDF_SCALE; c.height = PDF_H * PDF_SCALE;
+  const g = c.getContext('2d');
+  g.scale(PDF_SCALE, PDF_SCALE);
+  g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, PDF_W, PDF_H);
+  g.direction = 'rtl';
+  let y = 0;
+  pageItems.forEach(it => { y += it.gap || 0; it.draw(g, y, PDF_W); y += it.h; });
+  return c;
 }
 async function buildPdfBlob(t, a) {
-  const html2canvas = await loadHtml2Canvas();
   const JsPDF = await loadJsPdf();
-  if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch (e) {} }
-  const pages = pdfPageNodes(t, a);
+  await pdfEnsureFonts();
+  const pages = pdfPages(t, a);
   if (!pages.length) throw new Error('مفيش محتوى');
-  const wrap = document.createElement('div');
-  wrap.style.cssText = 'position:fixed;top:0;left:-12000px;width:' + PDF_W + 'px;background:#fff;z-index:-1';
-  document.body.appendChild(wrap);
   const pdf = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true });
-  try {
-    for (let i = 0; i < pages.length; i++) {
-      wrap.appendChild(pages[i]);
-      const canvas = await html2canvas(pages[i], { scale: 2, backgroundColor: '#ffffff', logging: false, useCORS: true });
-      const img = canvas.toDataURL('image/jpeg', 0.92);
-      const h = Math.min(269, 182 * (canvas.height / canvas.width));
-      if (i) pdf.addPage();
-      pdf.addImage(img, 'JPEG', 14, 14, 182, h);
-      pdf.setFontSize(8); pdf.setTextColor(120);
-      pdf.text('MONO  ' + (i + 1) + ' / ' + pages.length, 196, 289, { align: 'right' });
-      pages[i].remove();
-    }
-  } finally { wrap.remove(); }
+  for (let i = 0; i < pages.length; i++) {
+    const canvas = pdfRenderPage(pages[i]);
+    const img = canvas.toDataURL('image/jpeg', 0.94);
+    if (i) pdf.addPage();
+    pdf.addImage(img, 'JPEG', 14, 14, 182, 269);
+    pdf.setFontSize(8); pdf.setTextColor(120);
+    pdf.text('MONO  ' + (i + 1) + ' / ' + pages.length, 196, 289, { align: 'right' });
+  }
   return pdf.output('blob');
 }
+
 async function exportPDF(id) {
   const t = task(id); if (!t) return;
   if (!(t.output || '').trim()) return toast('مفيش رد يتصدّر');
@@ -787,7 +962,7 @@ async function buildDocxBlob(t, a) {
   const children = [];
   children.push(para(plain(t.title || 'رد الوكيل'), { spacing: { line: 360, after: 60 } }, { bold: true, size: 30 }));
   children.push(para(exportMeta(t, a), { spacing: { line: 320, after: 260 } }, { size: 19, color: '64748B' }));
-  replyBlocks(t.output).forEach(b => {
+  replyBlocks(exportBody(t)).forEach(b => {
     if (b.t === 'h') {
       const size = b.level === 1 ? 32 : b.level === 2 ? 28 : 25;
       children.push(para(plain(b.text), { spacing: { before: 240, after: 120, line: 360 } }, { bold: true, size }));
@@ -828,7 +1003,7 @@ async function buildDocxBlob(t, a) {
 function wordHTMLDoc(t, a) {
   return '<!doctype html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40" dir="rtl" lang="ar"><head><meta charset="utf-8"><title>'
     + esc(t.title || 'رد الوكيل') + '</title><style>@page{size:A4;margin:18mm 16mm}body{font-family:Cairo,"Segoe UI",Tahoma,Arial,sans-serif;direction:rtl;text-align:right;font-size:12pt;line-height:1.9;color:#111}h1{font-size:16pt}h2{font-size:14pt}h3{font-size:12.5pt}.m{color:#64748b;font-size:10pt;border-bottom:1px solid #ccc;padding-bottom:6px;margin-bottom:12px}</style></head><body dir="rtl">'
-    + '<h1>' + esc(t.title || 'رد الوكيل') + '</h1><div class="m">' + esc(exportMeta(t, a)) + '</div>' + replyToHTML(t.output) + '</body></html>';
+    + '<h1>' + esc(t.title || 'رد الوكيل') + '</h1><div class="m">' + esc(exportMeta(t, a)) + '</div>' + replyToHTML(exportBody(t)) + '</body></html>';
 }
 
 async function exportWord(id) {
@@ -911,7 +1086,7 @@ function deckPlain(s) {
 
 /* الرد ← خطة سلايدات: سلايد غلاف + سلايد لكل عنوان + سلايد جدول لو فيه جدول */
 function deckPlan(t) {
-  const blocks = deckBlocks(t.output || ''), sections = [], intro = [];
+  const blocks = deckBlocks(exportBody(t)), sections = [], intro = [];
   let cur = null;
   blocks.forEach(b => {
     if (b.t === 'h') { cur = { title: b.text, blocks: [] }; sections.push(cur); return; }
