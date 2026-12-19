@@ -361,3 +361,13 @@ button{touch-action:manipulation}
 .gh-sha{font-family:ui-monospace,monospace;font-size:11.5px;color:var(--muted);flex:0 0 auto}
 .gh-row button{padding:6px 12px;font-size:13px;flex:0 0 auto}
 .gh-code{direction:ltr;text-align:left;max-height:58vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;font-family:ui-monospace,monospace;font-size:12px;line-height:1.55;white-space:pre;margin:10px 0 0}
+
+/* ---------- Notion ---------- */
+.nb-cards{display:grid;grid-template-columns:1fr;gap:10px;margin-top:10px}
+.nb-card{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg)}
+.nb-title{font-weight:700;font-size:14.5px;overflow-wrap:anywhere}
+.nb-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.nb-chip{font-size:11.5px;padding:2px 8px;border:1px solid var(--line);border-radius:99px;color:var(--muted);background:var(--card);overflow-wrap:anywhere;max-width:100%}
+.nb-chip b{color:var(--text);font-weight:700}
+.nb-card button{margin-top:8px;padding:6px 12px;font-size:13px}
+.nb-text{max-height:56vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;font-family:"Cairo",system-ui,sans-serif;font-size:13.5px;line-height:1.8;white-space:pre-wrap;margin:10px 0 0;text-align:start}

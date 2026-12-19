@@ -49,7 +49,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '64';
+const APP_V = '65';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -822,6 +822,7 @@ function vSettings() {
   ${trelloCard()}
   ${pixabayCard()}
   ${githubCard()}
+  ${notionCard()}
   ${voSection()}
   <div class="card">
     <h3>مزود الذكاء الاصطناعي</h3>
