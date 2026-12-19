@@ -10,7 +10,9 @@ const T_ERR = {
   auth: 'المفتاح أو التوكن غلط أو اتشال. اعمل توكن جديد من trello.com/app-key والصقه هنا.',
   rate: 'طلبات كتير على Trello في وقت قصير. استنى دقيقة وجرب تاني.',
   gone: 'الحاجة دي مش موجودة في Trello — ممكن اتشالت أو الحساب مالوش صلاحية عليها.',
-  empty: 'لسه مش متظبط: اكتب المفتاح والتوكن الأول.'
+  empty: 'لسه مش متظبط: اكتب المفتاح والتوكن الأول.',
+  reject: 'Trello رفض التعديل. اتأكد إن اسم الكارت مش فاضي، وإن التوكن صلاحيته تعديل مش قراءة بس.',
+  readonly: 'التوكن اللي مربوط صلاحيته قراءة بس، فالتعديل مش هيشتغل. اعمل توكن جديد من trello.com/app-key بصلاحية Read and Write والصقه في الإعدادات.'
 };
 
 let tConn = null;
@@ -20,32 +22,54 @@ function tSave(c) { tConn = c; try { localStorage.setItem(T_STORE, JSON.stringif
 function tForget() { tConn = null; try { localStorage.removeItem(T_STORE); } catch (e) {} }
 function tReady() { if (!tConn) tConn = tLoad(); return !!(tConn && tConn.key && tConn.token); }
 function tUser() { const c = tConn || tLoad(); return (c && c.username) || ''; }
+/* صلاحية التعديل: بنعرفها من Trello نفسه وقت الربط، ولو لسه مش معروفة بنفترض إنها موجودة */
+function tCanWrite() { const c = tConn || tLoad(); return !!(c && c.perm && c.perm.write === false ? false : true); }
+function tPermKnown() { const c = tConn || tLoad(); return !!(c && c.perm); }
 
-/* أي نداء لـTrello — المفتاح والتوكن بيروحوا مع الطلب، والأخطاء بتترجم للعربي */
-async function tApi(path, params) {
+/* أي نداء لـTrello — المفتاح والتوكن بيروحوا مع الطلب، والأخطاء بتترجم للعربي
+   opts.method: GET (الافتراضي) أو POST/PUT — والتعديل بيروح في جسم الطلب JSON */
+async function tApi(path, params, opts) {
   if (!tReady()) throw new Error(T_ERR.empty);
+  const o = opts || {};
   const u = new URL(T_API + path);
   u.searchParams.set('key', tConn.key);
   u.searchParams.set('token', tConn.token);
   if (params) Object.keys(params).forEach(k => { if (params[k] != null) u.searchParams.set(k, params[k]); });
+  const init = { method: o.method || 'GET' };
+  if (o.json) { init.headers = { 'Content-Type': 'application/json' }; init.body = JSON.stringify(o.json); }
   let res;
-  try { res = await fetch(u.toString()); } catch (e) { throw new Error(T_ERR.offline); }
+  try { res = await fetch(u.toString(), init); } catch (e) { throw new Error(T_ERR.offline); }
   if (res.status === 401 || res.status === 403) throw new Error(T_ERR.auth);
   if (res.status === 429) throw new Error(T_ERR.rate);
   if (res.status === 404) throw new Error(T_ERR.gone);
+  if (res.status === 400) throw new Error(T_ERR.reject);
   if (!res.ok) throw new Error('Trello رجّع خطأ (' + res.status + '). جرب تاني.');
+  if (res.status === 204) return null;
   try { return await res.json(); } catch (e) { return null; }
+}
+
+/* بنسأل Trello عن صلاحيات التوكن نفسه (قراءة/تعديل) وانتهاء صلاحيته */
+async function tCheckPerm() {
+  if (!tReady()) return null;
+  try {
+    const tk = await tApi('/tokens/' + encodeURIComponent(tConn.token), { fields: 'permissions,dateExpires' });
+    const perms = (tk && tk.permissions) || [];
+    const write = perms.some(p => p && p.write);
+    tSave(Object.assign({}, tConn, { perm: { write, dateExpires: (tk && tk.dateExpires) || null } }));
+    return write;
+  } catch (e) { return null; }
 }
 
 /* كارت Trello في الإعدادات */
 function trelloCard() {
   const on = tReady();
   const u = tUser();
+  const perm = (tConn || tLoad() || {}).perm;
   if (on) return `<div class="card g-card">
     <div class="row between"><h3>Trello (بوردات المحتوى)</h3><span class="g-dot on"></span></div>
     <p class="muted">متصل${u ? ' بحساب <b dir="ltr">@' + esc(u) + '</b>' : ''}. MONO بيقرا بورداتك وقوايمها وكروتها، والمفتاح والتوكن متخزنين على الجهاز ده بس.</p>
     <div class="row"><button class="primary" data-tact="tBoards">افتح بورداتي</button><button data-tact="tEdit">تغيير المفتاح</button><button class="danger" data-tact="tOff">قطع الربط</button></div>
-    <p class="muted" style="margin:10px 0 0">الصلاحية قراءة بس: MONO مش بيعدّل ولا يمسح أي كارت.</p>
+    <p class="muted" style="margin:10px 0 0">${perm && perm.write === false ? 'التوكن ده صلاحيته <b>قراءة بس</b>، فالتعديل متوقف لحد ما تربط توكن فيه Read and Write.' : 'الصلاحية: <b>قراءة وتعديل</b> — تعدّل نص الكارت، تنقله لقايمة، وتضيف كارت جديد. المسح مش موجود.'}${perm && perm.dateExpires ? ' التوكن بينتهي ' + tDate(perm.dateExpires) + '.' : ''}</p>
   </div>`;
   return `<div class="card g-card">
     <div class="row between"><h3>Trello (بوردات المحتوى)</h3><span class="g-dot"></span></div>
@@ -67,8 +91,10 @@ async function tConnect() {
   try {
     const me = await tApi('/members/me', { fields: 'fullName,username' });
     tSave({ key, token, username: (me && me.username) || '', name: (me && me.fullName) || '' });
-    logEvt('ربط Trello', (me && me.username) || '', true);
-    render(); toast('اتربط Trello ✓');
+    const write = await tCheckPerm();
+    logEvt('ربط Trello', ((me && me.username) || '') + (write === false ? ' — قراءة بس' : ''), true);
+    render();
+    toast(write === false ? 'اتربط ✓ بس التوكن قراءة بس — التعديل مش هيشتغل' : 'اتربط Trello ✓ — قراءة وتعديل');
   } catch (e) {
     tConn = prev;
     if (prev) tSave(prev); else tForget();
@@ -94,6 +120,13 @@ document.addEventListener('click', e => {
   else if (a === 'tOff') tDisconnect();
   else if (a === 'tEdit') { tForget(); render(); }
   else if (a === 'tBoards') tBoardsSheet();
+  else if (a === 'tBackCard') tCardSheet();
+  else if (a === 'tCardEdit') tCardEditSheet();
+  else if (a === 'tSaveCard') tSaveCardEdit();
+  else if (a === 'tMove') tMoveSheet();
+  else if (a === 'tDoMove') tMoveTo(el.dataset.id);
+  else if (a === 'tNew') tNewCardSheet(el.dataset.id);
+  else if (a === 'tSaveNew') tAddCard();
   else if (a === 'tBoard') tOpenBoard(el.dataset.id);
   else if (a === 'tCard') tOpenCard(el.dataset.id);
   else if (a === 'tBack') tBoardsSheet();
@@ -120,6 +153,7 @@ async function tBoardsSheet() {
     <div id="tList" class="g-list"><div class="empty">بجيب بورداتك…</div></div>
     <div class="row" style="margin-top:12px"><button data-tact="tClose">إغلاق</button></div>`);
   try {
+    await tCheckPerm();
     tBoards = await tApi('/members/me/boards', { fields: 'name,dateLastActivity,closed', filter: 'open' });
     tBoards = (tBoards || []).sort((a, b) => String(b.dateLastActivity || '').localeCompare(String(a.dateLastActivity || '')));
     paintBoards();
@@ -162,7 +196,7 @@ function tBoardSheet() {
   const html = lists.map(l => {
     const inList = cards.filter(c => c.idList === l.id);
     return `<div class="t-list">
-      <div class="t-list-h"><b dir="auto">${esc(l.name || 'قايمة')}</b><span class="muted">${inList.length} كارت</span></div>
+      <div class="t-list-h"><b dir="auto">${esc(l.name || 'قايمة')}</b><span class="row" style="gap:8px"><span class="muted">${inList.length} كارت</span>${tCanWrite() ? `<button class="t-add" data-tact="tNew" data-id="${esc(l.id)}">+ كارت</button>` : ''}</span></div>
       ${inList.length ? inList.map(c => `<div class="g-row">
           <div class="g-main"><div class="g-name" dir="auto">${esc(c.name || 'كارت')}</div>
             <div class="muted">${c.due ? 'ميعاد ' + tDate(c.due) : 'مفتوح'}</div></div>
@@ -171,6 +205,7 @@ function tBoardSheet() {
     </div>`;
   }).join('');
   openSheet(`<div class="row between"><h2 dir="auto">${esc(b.name || 'بورد')}</h2><span class="muted">${lists.length} قايمة • ${cards.length} كارت</span></div>
+    ${tCanWrite() ? '' : '<p class="muted">التوكن قراءة بس — التعديل متوقف. اربط توكن فيه Read and Write عشان تضيف أو تعدّل.</p>'}
     ${b.desc ? `<p class="muted" dir="auto">${esc(b.desc).slice(0, 300)}</p>` : ''}
     <div class="g-list t-board">${html || '<div class="empty">البورد مفيهوش قوايم.</div>'}</div>
     <div class="row" style="margin-top:12px"><button data-tact="tBack">رجوع للبوردات</button><button data-tact="tClose">إغلاق</button></div>`);
@@ -182,15 +217,8 @@ async function tOpenCard(id) {
   try {
     const c = await tApi('/cards/' + encodeURIComponent(id), { fields: 'name,desc,due,closed,url,labels,dateLastActivity,idList' });
     const list = ((tBoard && tBoard.lists) || []).find(l => l.id === (c && c.idList));
-    const labels = ((c && c.labels) || []).map(l => l.name).filter(Boolean);
-    const lines = [];
-    lines.push('الكارت: ' + ((c && c.name) || ''));
-    if (list) lines.push('القايمة: ' + list.name);
-    if (labels.length) lines.push('التصنيفات: ' + labels.join('، '));
-    if (c && c.due) lines.push('الميعاد: ' + tDate(c.due));
-    lines.push('');
-    lines.push((c && c.desc) ? c.desc.trim() : '(مفيش وصف في الكارت)');
-    tCur = { card: c || {}, text: lines.join('\n') };
+    tCur = { card: c || {} };
+    tCur.text = tCardText(c || {});
     tCardSheet();
     logEvt('قراءة كارت Trello', (c && c.name) || id, true);
   } catch (e) {
@@ -198,6 +226,19 @@ async function tOpenCard(id) {
       <div class="row" style="margin-top:12px"><button data-tact="tBackBoard">رجوع للبورد</button><button data-tact="tClose">إغلاق</button></div>`);
     logEvt('قراءة كارت Trello', e.message, false);
   }
+}
+
+function tCardText(c) {
+  const list = ((tBoard && tBoard.lists) || []).find(l => l.id === (c && c.idList));
+  const labels = ((c && c.labels) || []).map(l => l.name).filter(Boolean);
+  const lines = [];
+  lines.push('الكارت: ' + ((c && c.name) || ''));
+  if (list) lines.push('القايمة: ' + list.name);
+  if (labels.length) lines.push('التصنيفات: ' + labels.join('، '));
+  if (c && c.due) lines.push('الميعاد: ' + tDate(c.due));
+  lines.push('');
+  lines.push((c && c.desc) ? c.desc.trim() : '(مفيش وصف في الكارت)');
+  return lines.join('\n');
 }
 
 function tCardSheet() {
@@ -208,7 +249,8 @@ function tCardSheet() {
     ${labels.length ? `<div class="chips" style="margin-bottom:8px">${labels.map(n => '<span class="chip">' + esc(n) + '</span>').join('')}</div>` : ''}
     <div class="output g-read" dir="auto">${esc((c.desc || '').trim() || '(مفيش وصف في الكارت)')}</div>
     <div class="row" style="margin-top:12px">
-      <button class="primary" data-tact="tAttach">إرفاق بمهمة</button>
+      ${tCanWrite() ? '<button class="primary" data-tact="tCardEdit">تعديل الكارت</button><button data-tact="tMove">نقل لقايمة</button>' : ''}
+      <button data-tact="tAttach">إرفاق بمهمة</button>
       <button data-tact="tCopy">نسخ النص</button>
       <button data-tact="tBackBoard">رجوع للبورد</button>
       <button data-tact="tClose">إغلاق</button>
@@ -227,4 +269,119 @@ function tAttachToTask() {
   if ($('#tTitle') && !$('#tTitle').value) $('#tTitle').value = nm.slice(0, 80);
   renderAttChip();
   toast('الكارت اترفق بالمهمة — اكتب المطلوب واحفظ');
+}
+
+/* ---------- تعديل في Trello: نص الكارت، نقله، وكارت جديد ---------- */
+/* بنجيب حالة البورد من جديد بعد أي تعديل، عشان اللي بيظهر يبقى هو اللي في Trello */
+async function tReloadBoard() {
+  if (!tBoard) return;
+  const id = tBoard.b.id;
+  const lists = await tApi('/boards/' + encodeURIComponent(id) + '/lists', { fields: 'name,pos', filter: 'open' });
+  const cards = await tApi('/boards/' + encodeURIComponent(id) + '/cards', { fields: 'name,idList,pos,due,closed', filter: 'open' });
+  tBoard.lists = (lists || []).sort((x, y) => x.pos - y.pos);
+  tBoard.cards = cards || [];
+}
+
+function tCardEditSheet() {
+  if (!tCur || !tCur.card) return;
+  if (!tCanWrite()) return toast(T_ERR.readonly);
+  const c = tCur.card;
+  openSheet(`<h2>تعديل الكارت</h2>
+    <label>اسم الكارت</label><input id="tcName" dir="auto" value="${esc(c.name || '')}">
+    <label>الوصف</label><textarea id="tcDesc" dir="auto" style="min-height:170px" placeholder="تفاصيل الكارت">${esc(c.desc || '')}</textarea>
+    <div class="row" style="margin-top:14px"><button class="primary" data-tact="tSaveCard">حفظ التعديل</button><button data-tact="tBackCard">إلغاء</button></div>
+    <p class="muted" style="margin:10px 0 0">التعديل بيروح لـTrello على طول، وبيبان عندك على الموبايل والكمبيوتر.</p>`);
+}
+
+async function tSaveCardEdit() {
+  if (!tCur || !tCur.card || !tCur.card.id) return;
+  if (!tCanWrite()) return toast(T_ERR.readonly);
+  const name = (val('tcName') || '').trim();
+  const desc = (val('tcDesc') || '');
+  if (!name) return toast('اسم الكارت مش ينفع يكون فاضي');
+  toast('بحفظ التعديل…');
+  try {
+    const c = await tApi('/cards/' + encodeURIComponent(tCur.card.id), null, { method: 'PUT', json: { name, desc } });
+    tCur.card = Object.assign({}, tCur.card, { name, desc });
+    await tReloadBoard().catch(() => {});
+    tCur.text = tCardText(tCur.card);
+    tCardSheet();
+    logEvt('تعديل كارت Trello', name, true);
+    toast('اتحفظ التعديل ✓');
+  } catch (e) {
+    logEvt('تعديل كارت Trello', e.message, false);
+    toast(e.message);
+  }
+}
+
+function tMoveSheet() {
+  if (!tCur || !tCur.card) return;
+  if (!tCanWrite()) return toast(T_ERR.readonly);
+  const cur = tCur.card.idList || '';
+  const lists = (tBoard && tBoard.lists) || [];
+  const rows = lists.map(l => {
+    const n = ((tBoard && tBoard.cards) || []).filter(c => c.idList === l.id).length;
+    return `<div class="g-row">
+      <div class="g-main"><div class="g-name" dir="auto">${esc(l.name || 'قايمة')}</div>
+        <div class="muted">${l.id === cur ? 'الكارت هنا دلوقتي' : n + ' كارت'}</div></div>
+      ${l.id === cur ? '<span class="muted">—</span>' : `<button class="primary" data-tact="tDoMove" data-id="${esc(l.id)}">انقل هنا</button>`}
+    </div>`;
+  }).join('');
+  openSheet(`<h2>نقل الكارت</h2>
+    <p class="muted" dir="auto">${esc(tCur.card.name || '')}</p>
+    <div class="g-list">${rows || '<div class="empty">البورد مفيهوش قوايم تانية.</div>'}</div>
+    <div class="row" style="margin-top:12px"><button data-tact="tBackCard">رجوع للكارت</button><button data-tact="tClose">إغلاق</button></div>`);
+}
+
+async function tMoveTo(listId) {
+  const card = tCur && tCur.card;
+  if (!card || !card.id) return;
+  if (!tCanWrite()) return toast(T_ERR.readonly);
+  const target = ((tBoard && tBoard.lists) || []).find(l => l.id === listId);
+  toast('بنقل الكارت…');
+  try {
+    await tApi('/cards/' + encodeURIComponent(card.id), null, { method: 'PUT', json: { idList: listId } });
+    tCur.card = Object.assign({}, card, { idList: listId });
+    await tReloadBoard().catch(() => {});
+    tCur.text = tCardText(tCur.card);
+    tCardSheet();
+    logEvt('نقل كارت Trello', (card.name || '') + ' → ' + ((target && target.name) || ''), true);
+    toast('اتنقل لقايمة ' + ((target && target.name) || '') + ' ✓');
+  } catch (e) {
+    logEvt('نقل كارت Trello', e.message, false);
+    toast(e.message);
+  }
+}
+
+let tNewList = '';
+
+function tNewCardSheet(listId) {
+  if (!tBoard) return tBoardsSheet();
+  if (!tCanWrite()) return toast(T_ERR.readonly);
+  const list = (tBoard.lists || []).find(l => l.id === listId);
+  tNewList = listId;
+  openSheet(`<h2>كارت جديد</h2>
+    <p class="muted" dir="auto">هيتضاف في قايمة: ${esc((list && list.name) || '')}</p>
+    <label>اسم الكارت</label><input id="tnName" dir="auto" placeholder="اكتب اسم الكارت">
+    <label>الوصف (اختياري)</label><textarea id="tnDesc" dir="auto" placeholder="تفاصيل الكارت"></textarea>
+    <div class="row" style="margin-top:14px"><button class="primary" data-tact="tSaveNew">أضف الكارت</button><button data-tact="tBackBoard">إلغاء</button></div>`);
+}
+
+async function tAddCard() {
+  if (!tNewList) return tBoardSheet();
+  if (!tCanWrite()) return toast(T_ERR.readonly);
+  const name = (val('tnName') || '').trim();
+  const desc = (val('tnDesc') || '').trim();
+  if (!name) return toast('اكتب اسم الكارت الأول');
+  toast('بضيف الكارت…');
+  try {
+    await tApi('/cards', null, { method: 'POST', json: { idList: tNewList, name, desc, pos: 'bottom' } });
+    await tReloadBoard().catch(() => {});
+    tBoardSheet();
+    logEvt('كارت جديد Trello', name, true);
+    toast('اتضاف الكارت ✓');
+  } catch (e) {
+    logEvt('كارت جديد Trello', e.message, false);
+    toast(e.message);
+  }
 }
