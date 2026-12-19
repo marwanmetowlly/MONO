@@ -131,7 +131,8 @@ const SHAPES = [
   ['circle', 'دايرة'], ['square', 'مربع'], ['drop', 'قطرة'], ['star', 'نجمة'], ['heart', 'قلب'],
   ['triangle', 'مثلث'], ['briefcase', 'شنطة'], ['badge', 'بريزة'], ['flower', 'وردة']
 ];
-const EYES = [['normal', 'عادي'], ['angry', 'حواجب غضب'], ['sleepy', 'نايم'], ['glasses', 'نظارة'], ['smile', 'مبتسم'], ['dot', 'نقط']];
+const EYES = [['plain', 'سادة'], ['relaxed', 'مرتاح'], ['wink', 'غمزة'], ['serious', 'جاد'], ['dot', 'نقط'],
+  ['angry', 'غضب'], ['calm', 'هادي'], ['worried', 'قلق'], ['squint', 'مرح'], ['friendly', 'ودود']];
 const DROP_D =
   'M66.2 20.2C66.2 20.3 66.3 20.5 66.2 20.6' +
   'C66.1 20.7 67.9 20.8 65.7 20.9C63.5 20.9 55.4 20.9 53.2 20.9' +
@@ -240,42 +241,93 @@ const SHAPE_SVG = {
   badge: '<path d="M50 4l40 25v42L50 96 10 71V29Z"/>',
   flower: '<circle cx="50" cy="24" r="20"/><circle cx="76" cy="44" r="20"/><circle cx="66" cy="74" r="20"/><circle cx="34" cy="74" r="20"/><circle cx="24" cy="44" r="20"/><circle cx="50" cy="50" r="22"/>'
 };
-/* عيون Cue بالظبط: بياض بيضاوي كبير بحدقة سودا ناصفة (زي Cue مش مستطيلات).
-   كل الأرقام مقاسة بالبكسل من صورة Cue نفسها ومحولة لوحدة ١٠٠ = ارتفاع الشكل:
-   مركز العين ٣٣.١٦ و٦٢.٤٤، نصف القطر ١٢.٤٤×١٤.٤ (٢٩.٧٪ من عرض الشكل)،
-   الحدقة ١٢.٤٤×١٦.٥ بنصف قطر ٦.٢٢ = ٥٠٪ من عرض العين و٥٧٪ من طولها،
-   الحاجب شريط ٧.٦ منحني، وحواجب Cue مش متماثلة: الشمال ٢١.٥→٤٠.٢ واليمين ٥٦→٧٢.٣ أعلى منها. */
+/* ---------- العشرة أشكال تعبيرات Cue ----------
+   كل تعبير فيهم مقاس من صورة Cue نفسها (شبكة العشرة) بنفس وحدة الـ١٠٠ = ارتفاع الشكل:
+   العين مركزها ٣٣.١٦ و٦٢.٤٤ ونصف قطرها ١٢.٤٤×١٤.٤، والحدقة ١٢.٤٤×١٦.٥،
+   والحاجب شريط ٧.٦ منحني بأطراف مدوّرة. اللي بيتغيّر من تعبير لتعبير هو ارتفاع الحاجب
+   وزاويته والمسافة بينه وبين العين وشكل الفم — عشان كل واحد يقول شخصية، زي Cue بالظبط. */
 const EYE_WHITES = '<ellipse cx="33.16" cy="45.85" rx="12.44" ry="14.4"/><ellipse cx="62.44" cy="45.85" rx="12.44" ry="14.4"/>';
 const EYE_PUPILS = '<rect x="26.94" y="37.6" width="12.44" height="16.51" rx="6.22"/><rect x="56.22" y="37.6" width="12.44" height="16.51" rx="6.22"/>';
-const BROW_L = 'M21.5 26.9Q31.2 33.1 40.2 32.5', BROW_R = 'M56 24.4Q63.4 24 72.3 20.2';
-/* الحاجبين موجودين في كل الحالات زي Cue — مش في الغضب بس.
-   الحاجب الشمال هو نفسه اللي كان في b7ac4ca بالظبط (٢١.٥→٤٠.٢)، واليمين ٥٦→٧٢.٣.
-   الغضب بس بينزّل الحاجبين ~٢.٧ وحدة ويشدّهم لتحت شوية عشان يفضل مختلف عن العادي. */
-const BROW_L_HOT = 'M21.5 29.6Q31.2 35.8 40.2 35.2', BROW_R_HOT = 'M56 27.2Q63.4 26.8 72.3 23';
-const brows = (l, r) => `<path d="${l}${r}" fill="none" stroke="#0B1020" stroke-width="7.6" stroke-linecap="round"/>`;
-const BROWS = brows(BROW_L, BROW_R), BROWS_HOT = brows(BROW_L_HOT, BROW_R_HOT);
+/* الودود عينه مرفوعة ~٣.٤ وحدة زي Cue */
+const EYE_WHITES_HI = '<ellipse cx="33.16" cy="42.45" rx="12.44" ry="14.4"/><ellipse cx="62.44" cy="42.45" rx="12.44" ry="14.4"/>';
+const EYE_PUPILS_HI = '<rect x="26.94" y="34.2" width="12.44" height="16.51" rx="6.22"/><rect x="56.22" y="34.2" width="12.44" height="16.51" rx="6.22"/>';
+/* الغمزة والمرح: عين شمال بس، والتانية شرطة/سهم */
+const EYE_L_WHITE = '<ellipse cx="33.16" cy="45.85" rx="12.44" ry="14.4"/>';
+const EYE_L_PUPIL = '<rect x="26.94" y="37.6" width="12.44" height="16.51" rx="6.22"/>';
+const BROW_W = 7.6;
+const brows = (d, w) => `<path d="${d}" fill="none" stroke="#0B1020" stroke-width="${w || BROW_W}" stroke-linecap="round" stroke-linejoin="round"/>`;
 const EYE_SVG = {
-  normal: { white: EYE_WHITES, pupils: EYE_PUPILS, accent: () => BROWS },
-  angry: { white: EYE_WHITES, pupils: EYE_PUPILS, accent: () => BROWS_HOT },
-  sleepy: { white: '<path d="M22.6 45.9h21.1M52 45.9h21.1" fill="none" stroke="#fff" stroke-width="6.2" stroke-linecap="round"/>', pupils: '', accent: () => BROWS },
-  glasses: {
+  /* ١) سادة: عينين مدورتين وفم مفتوح، من غير حواجب */
+  plain: {
     white: EYE_WHITES, pupils: EYE_PUPILS,
-    accent: () => '<g fill="none" stroke="#0B1020" stroke-width="3"><ellipse cx="33.16" cy="45.85" rx="14.3" ry="16.1"/><ellipse cx="62.44" cy="45.85" rx="14.3" ry="16.1"/><path d="M19.2 40.5 13.8 37.2M76.4 40.5 81.8 37.2" stroke-linecap="round"/></g>'
+    accent: (fc) => '<ellipse cx="50" cy="65.2" rx="10.2" ry="4.9" fill="#fff"/><ellipse cx="50" cy="67.3" rx="3.9" ry="2.6" fill="' + fc + '"/>'
   },
-  smile: { white: EYE_WHITES, pupils: EYE_PUPILS, accent: () => BROWS + '<path d="M41 66.5q6.8 6.2 13.6 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>' },
+  /* ٢) مرتاح (ده اللي Cue مختاره): الشمال مايل لفوق من برّه ونازل للنص، واليمين أفقي أعلى منه */
+  relaxed: {
+    white: EYE_WHITES, pupils: EYE_PUPILS,
+    accent: () => brows('M21.5 26.9Q31.2 33.1 40.2 32.5M56 24.4Q63.4 24 72.3 20.2')
+  },
+  /* ٣) غمزة: عين شمال مفتوحة، اليمين شرطة، وفم مايل */
+  wink: {
+    white: EYE_L_WHITE, pupils: EYE_L_PUPIL,
+    accent: () => brows('M52.8 45.85H76') + brows('M57.2 60.8L47 66.4')
+  },
+  /* ٤) جاد/مشكّك: حاجب شمال مرفوع أفقي، ويمين واطي لازق في العين */
+  serious: {
+    white: EYE_WHITES, pupils: EYE_PUPILS,
+    accent: () => brows('M25.5 23.6Q35 24.8 46 24.2M53.4 30.4Q64 31.6 74.6 31')
+  },
+  /* ٥) نقط: عين صغيرة من غير حواجب */
   dot: {
     white: '<circle cx="33.16" cy="45.85" r="8.3"/><circle cx="62.44" cy="45.85" r="8.3"/>',
-    pupils: '<circle cx="33.16" cy="45.85" r="4.5"/><circle cx="62.44" cy="45.85" r="4.5"/>',
-    accent: () => BROWS
+    pupils: '<circle cx="33.16" cy="45.85" r="4.5"/><circle cx="62.44" cy="45.85" r="4.5"/>'
+  },
+  /* ٦) غضب: الحاجبين تقيلين ومايلين لتحت من النص */
+  angry: {
+    white: EYE_WHITES, pupils: EYE_PUPILS,
+    accent: () => brows('M23.8 22.8Q34.4 27.4 45.8 34.2M76.2 22.8Q65.6 27.4 54.2 34.2')
+  },
+  /* ٧) هادي: حاجبين واطيين أفقيين لازقين في العين + فم شرطة */
+  calm: {
+    white: EYE_WHITES, pupils: EYE_PUPILS,
+    accent: () => brows('M24.2 31.2H45.8M52.4 31.2H75.6') +
+      '<path d="M41 64.4H59" fill="none" stroke="#fff" stroke-width="7.2" stroke-linecap="round"/>'
+  },
+  /* ٨) قلق/زعل: حاجب واحد عريض بينزل في النص فوق العينين */
+  worried: {
+    white: EYE_WHITES, pupils: EYE_PUPILS,
+    accent: () => brows('M21.5 26.2Q50 39 78.5 26.2')
+  },
+  /* ٩) مرح: عين شمال مفتوحة واليمين سهم < */
+  squint: {
+    white: EYE_L_WHITE, pupils: EYE_L_PUPIL,
+    accent: () => '<path d="M71.4 33.2L54.6 43.6L71.4 54.6" fill="none" stroke="#0B1020" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="miter"/>'
+  },
+  /* ١٠) ودود: عينين مرفوعين وفم ابتسامة */
+  friendly: {
+    white: EYE_WHITES_HI, pupils: EYE_PUPILS_HI,
+    accent: () => '<path d="M44.6 63.6Q50 70.4 57 63" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"/>'
+  },
+  /* حالتين قديمين لسه بيترسموا للوكلاء القدامى (مش في قايمة الاختيار) */
+  sleepy: {
+    white: '<path d="M22.6 45.9h21.1M52 45.9h21.1" fill="none" stroke="#fff" stroke-width="6.2" stroke-linecap="round"/>', pupils: '',
+    accent: () => brows('M24.2 31.2H45.8M52.4 31.2H75.6')
+  },
+  glasses: {
+    white: EYE_WHITES, pupils: EYE_PUPILS,
+    accent: () => brows('M25.5 23.6Q35 24.8 46 24.2M53.4 30.4Q64 31.6 74.6 31') +
+      '<g fill="none" stroke="#0B1020" stroke-width="3"><ellipse cx="33.16" cy="45.85" rx="14.3" ry="16.1"/><ellipse cx="62.44" cy="45.85" rx="14.3" ry="16.1"/><path d="M19.2 40.5 13.8 37.2M76.4 40.5 81.8 37.2" stroke-linecap="round"/></g>'
   }
 };
-const LEGACY_EYES = { big: 'normal', line: 'sleepy' };
+/* مركز العين في كل تعبير — الرمشة بتقفل حواليه */
+const EYE_CY = { friendly: 42.45 };
+const LEGACY_EYES = { big: 'relaxed', line: 'sleepy', normal: 'relaxed', smile: 'friendly' };
 let EYE_SEQ = 0;
 /* العين متقسّمة جروبين عشان الحركة: .eye-ball (البياض + الحدقة) بيتقفل في الرمشة،
    و.eye-pupil (الحدقة لوحدها) بيتحرك جوّه البياض ومقصوص على حدوده.
    الحواجب/النظارة/الفم برّه الجروبين فمش بيتمطّوا مع الرمشة. الرسم نفسه زي ما هو بالظبط. */
 function eyeMarkup(name, faceCol) {
-  const eyes = EYE_SVG[name] || EYE_SVG.normal;
+  const eyes = EYE_SVG[name] || EYE_SVG.relaxed;
   const cid = 'eyec' + (++EYE_SEQ);
   return (eyes.pupils ? `<clipPath id="${cid}">${eyes.white}</clipPath>` : '') +
     `<g class="eye-ball"><g fill="#fff">${eyes.white}</g>` +
@@ -283,7 +335,7 @@ function eyeMarkup(name, faceCol) {
     `</g>` + (eyes.accent ? eyes.accent(esc(faceCol)) : '');
 }
 function eyeThumb(name) {
-  return `<svg class="eye-thumb" viewBox="17 13.5 66 54.5" width="34" height="28" aria-hidden="true" focusable="false"><rect x="0" y="0" width="100" height="100" rx="50" fill="#3B82F6"/>${eyeMarkup(name, '#3B82F6')}</svg>`;
+  return `<svg class="eye-thumb" viewBox="17 17 66 55" width="34" height="28" aria-hidden="true" focusable="false"><rect x="0" y="0" width="100" height="100" rx="50" fill="#3B82F6"/>${eyeMarkup(name, '#3B82F6')}</svg>`;
 }
 /* ---------- حركة العيون: رمشة + الحدقة بتلف + بصة على الجنب ----------
    مفيش مكتبة ولا صور متحركة: transform على الـSVG بس.
@@ -381,10 +433,10 @@ let AV_SEQ = 0;
 function svgAvatar(a, size) {
   const n = size || 40;
   const sh = SHAPE_SVG[shapeOf(a)] || SHAPE_SVG.circle;
-  const eyeStyle = eyesOf(a) || 'normal';
+  const eyeStyle = eyesOf(a) || 'relaxed';
   const col = colorOf(a);
   const clip = 'avclip' + (++AV_SEQ);
-  return `<span class="av av-svg" data-eyes="${eyeStyle}" style="width:${n}px;height:${n}px;background:transparent;box-shadow:none" title="${esc((a && a.name) || '')}">` +
+  return `<span class="av av-svg" data-eyes="${eyeStyle}" style="width:${n}px;height:${n}px;--eo:${(EYE_CY[eyeStyle] || 45.85)}px;background:transparent;box-shadow:none" title="${esc((a && a.name) || '')}">` +
     `<svg viewBox="0 0 100 100" width="${n}" height="${n}" aria-hidden="true" focusable="false">` +
     `<clipPath id="${clip}">${sh}</clipPath>` +
     `<g fill="${esc(col)}">${sh}</g>` +
@@ -705,7 +757,7 @@ function vSettings() {
 /* ---------- نماذج ---------- */
 function agentForm(a) {
   a = a || { name: '', role: '', instructions: '' };
-  formLook = { av: a.av || '', col: colorOf(a), shape: shapeOf(a) || 'circle', eyes: eyesOf(a) || 'normal' };
+  formLook = { av: a.av || '', col: colorOf(a), shape: shapeOf(a) || 'circle', eyes: eyesOf(a) || 'relaxed' };
   const pitch = a.pitch ? Number(a.pitch) : 1;
   openSheet(`<h2>${a.id ? 'تعديل وكيل' : 'وكيل جديد'}</h2>
     <div class="row" style="gap:12px;margin:4px 0 2px"><span id="avPrev">${avHTML({ av: formLook.av, col: formLook.col, shape: formLook.shape, eyes: formLook.eyes, name: a.name || 'و' }, 56)}</span><span class="muted">الاسم + الشكل + العينين + اللون + الصوت + الدور = وكيل تعرفه من نظرة.</span></div>
