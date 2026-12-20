@@ -390,16 +390,20 @@ async function replyTo(env, chatId, userText, media) {
 
   // الميديا: صور/فيديو/فويس من تيليجرام + لينكات يوتيوب (بتتبعت للموديل مع الرسالة دي بس)
   let mediaParts = [];
+  let uploads = [];
   if (media) {
     const placeholder = media.kind === 'photo' ? '[صورة]' : media.kind === 'audio' ? '[رسالة صوتية]' : '[فيديو]';
     if (!userText) userText = placeholder;
     try {
       const got = await mediaPart(env, media);
-      mediaParts.push(got);
+      mediaParts.push(got.part);
+      uploads = got.uploads || [];
     } catch (e) {
       const why = (e && e.message) || 'خطأ غير معروف';
       await tg(env, 'sendMessage', { chat_id: chatId, text: why }).catch(() => {});
       if (!userText || userText === placeholder) return;   // مفيش نص نتكلم عليه
+      const kindAr = media.kind === 'photo' ? 'صورة' : media.kind === 'audio' ? 'صوت' : 'فيديو';
+      userText += '\n\n[ملاحظة: مرفق ' + kindAr + ' اتبعت بس مقدرتش أقراه: ' + why + ']';
     }
   }
   for (const y of youtubeUrls(userText)) mediaParts.push({ fileData: { fileUri: y } });
@@ -417,6 +421,7 @@ async function replyTo(env, chatId, userText, media) {
     answer = friendlyError(e);
     failed = true;                 // رسالة الخطأ بتتبعت لمروان بس، مش بتتحفظ في الذاكرة
   }
+  if (uploads.length) await geminiDeleteFiles(env, uploads).catch(() => {});
 
   // وسم المشاعر: بيتشال من الرد قبل ما يتبعت أو يتحفظ في الهيستوري.
   let mood = 'plain';
@@ -1054,8 +1059,9 @@ function friendlyError(e) {
 /* ---------- تيليجرام ---------- */
 /* حدود الميديا: تيليجرام نفسه مابيسيبهاش تنزّل أكتر من 20 ميجا للبوت،
    وجيميني بياخد الملف جوّه الطلب (inline) فالحد العملي أقل عشان الذاكرة والـCPU. */
-const TG_FILE_MAX = 20 * 1024 * 1024;
-const MEDIA_LIMITS = { photo: 5 * 1024 * 1024, audio: 10 * 1024 * 1024, video: 10 * 1024 * 1024 };
+const TG_FILE_MAX = 20 * 1024 * 1024;                       // حد Bot API نفسه للتنزيل
+const MEDIA_LIMITS = { photo: 10 * 1024 * 1024, audio: 20 * 1024 * 1024, video: 20 * 1024 * 1024 };
+const INLINE_MAX = 4 * 1024 * 1024;                         // فوق كده بنرفع على Files API بدل inline
 
 /* بيستخرج الميديا من رسالة تيليجرام: صورة/فيديو/فيديو-نوت/فويس/صوت/ملف وسائط */
 function tgMedia(msg) {
@@ -1083,25 +1089,78 @@ function bytesToBase64(bytes) {
   return btoa(bin);
 }
 
-/* بينزّل الملف من تيليجرام ويرجّعه للموديل كـinlineData (الحدود متطبّقة) */
+/* رفع على Gemini Files API: للملفات الكبيرة (فيديو/صوت فوق 4 ميجا) — مفيش base64 ولا حد الـinline */
+async function geminiUpload(env, bytes, mime, name) {
+  const startRes = await fetch('https://generativelanguage.googleapis.com/upload/v1beta/files', {
+    method: 'POST',
+    headers: {
+      'x-goog-api-key': env.GEMINI_API_KEY,
+      'X-Goog-Upload-Protocol': 'resumable',
+      'X-Goog-Upload-Command': 'start',
+      'X-Goog-Upload-Header-Content-Length': String(bytes.byteLength),
+      'X-Goog-Upload-Header-Content-Type': mime,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ file: { display_name: String(name || 'mono-media').slice(0, 80) } })
+  });
+  const upUrl = startRes.headers.get('x-goog-upload-url');
+  if (!upUrl) {
+    const t = await startRes.text().catch(() => '');
+    throw new Error('مقدرتش أبدأ رفع الملف لجيميني (' + startRes.status + ') ' + t.slice(0, 120));
+  }
+  const upRes = await fetch(upUrl, {
+    method: 'POST',
+    headers: {
+      'x-goog-api-key': env.GEMINI_API_KEY,
+      'X-Goog-Upload-Command': 'upload, finalize',
+      'X-Goog-Upload-Offset': '0',
+      'Content-Type': mime
+    },
+    body: bytes
+  });
+  let d = null;
+  try { d = await upRes.json(); } catch (e) { d = null; }
+  const f = d && d.file;
+  if (!upRes.ok || !f || !f.uri) {
+    const why = (d && d.error && d.error.message) || ('HTTP ' + upRes.status);
+    throw new Error('رفع الملف لجيميني فشل: ' + String(why).slice(0, 140));
+  }
+  return { uri: f.uri, name: f.name || '', state: f.state || '' };
+}
+
+/* بيمسح الملفات المرفوعة على Files API بعد الرد (بتتمسح لوحدها بعد 48 ساعة برضه) */
+async function geminiDeleteFiles(env, names) {
+  for (const n of names || []) {
+    if (!n) continue;
+    try { await fetch('https://generativelanguage.googleapis.com/v1beta/' + n, { method: 'DELETE', headers: { 'x-goog-api-key': env.GEMINI_API_KEY } }); } catch (e) {}
+  }
+}
+
+/* بينزّل الملف من تيليجرام ويرجّعه للموديل: صغير = inlineData، كبير = Files API */
 async function mediaPart(env, media) {
   const limit = MEDIA_LIMITS[media.kind] || MEDIA_LIMITS.audio;
   const mb = (n) => Math.round((n / (1024 * 1024)) * 10) / 10;
   const label = media.kind === 'photo' ? 'الصورة' : media.kind === 'audio' ? 'الصوت' : 'الفيديو';
-  if (media.size && media.size > TG_FILE_MAX) throw new Error(label + ' حجمه ' + mb(media.size) + ' ميجا، وتيليجرام نفسه مابيسيبني أنزّل أكتر من 20 ميجا للبوت. ابعته أصغر أو حط لينك.');
-  if (media.size && media.size > limit) throw new Error(label + ' حجمه ' + mb(media.size) + ' ميجا، وأنا بقرا لحد ' + mb(limit) + ' ميجا. ابعته أصغر أو حط لينك (يوتيوب بيتقري من اللينك على طول).');
+  if (media.size && media.size > TG_FILE_MAX) throw new Error(label + ' حجمه ' + mb(media.size) + ' ميجا، وتيليجرام نفسه مابيسيبني أنزّل أكتر من 20 ميجا للبوت. ابعته أصغر، أو اعمله ضغط، أو حط لينك يوتيوب.');
+  if (media.size && media.size > limit) throw new Error(label + ' حجمه ' + mb(media.size) + ' ميجا، وأنا بقرا لحد ' + mb(limit) + ' ميجا. ابعته أصغر أو حط لينك.');
 
   const f = await tg(env, 'getFile', { file_id: media.fileId });
   const path = f && f.file_path;
   if (!path) throw new Error('تيليجرام مارجّعش مسار ' + label + '.');
   const size = Number((f && f.file_size) || media.size || 0);
-  if (size > limit) throw new Error(label + ' حجمه ' + mb(size) + ' ميجا، وأنا بقرا لحد ' + mb(limit) + ' ميجا.');
+  if (size > TG_FILE_MAX) throw new Error(label + ' حجمه ' + mb(size) + ' ميجا، وتيليجرام مابيسيبني أنزّله.');
 
   const r = await fetch('https://api.telegram.org/file/bot' + env.TELEGRAM_TOKEN + '/' + path);
   if (!r.ok) throw new Error('مقدرتش أنزّل ' + label + ' من تيليجرام (HTTP ' + r.status + ').');
   const buf = await r.arrayBuffer();
-  if (buf.byteLength > limit) throw new Error(label + ' حجمه ' + mb(buf.byteLength) + ' ميجا، وأنا بقرا لحد ' + mb(limit) + ' ميجا.');
-  return { inlineData: { mimeType: media.mime || 'application/octet-stream', data: bytesToBase64(new Uint8Array(buf)) } };
+  if (buf.byteLength > TG_FILE_MAX) throw new Error(label + ' حجمه ' + mb(buf.byteLength) + ' ميجا، وتيليجرام مابيسيبني أنزّله.');
+  const mime = media.mime || 'application/octet-stream';
+
+  if (buf.byteLength <= INLINE_MAX) {
+    return { part: { inlineData: { mimeType: mime, data: bytesToBase64(new Uint8Array(buf)) } }, uploads: [] };
+  }
+  const up = await geminiUpload(env, buf, mime, media.name || 'mono-media');
+  return { part: { fileData: { fileUri: up.uri, mimeType: mime } }, uploads: [up.name] };
 }
 
 async function tg(env, method, payload) {
