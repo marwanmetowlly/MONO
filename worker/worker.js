@@ -658,6 +658,53 @@ async function onXoMove(env, chatId, cb) {
   } catch (e) { /* اللعبة مش حرجة */ }
 }
 
+/* ================= v85: قسم الألعاب ================= */
+
+/* كل لعبة سطر واحد هنا — أي لعبة جديدة تتضاف بنفس الشكل */
+const GAMES = [
+  { id: 'challenge', emoji: '🧠', label: 'تحدي التسويق اليومي', start: (env, chatId) => dailyChallenge(env, chatId) },
+  { id: 'xo', emoji: '🎮', label: 'X/O', start: (env, chatId) => xoStart(env, chatId) }
+];
+
+async function gamesText(env, chatId) {
+  const lines = ['🎮 الألعاب', ''];
+  for (const g of GAMES) {
+    let extra = '';
+    if (g.id === 'challenge') {
+      const l = chalStatsLine((await chalLoad(env, chatId)).stats);
+      extra = l ? '\n   ' + l : '\n   لسه ما بدأتش';
+    } else if (g.id === 'xo') {
+      const st = (await xoLoad(env, chatId)).stats;
+      extra = '\n   ' + xoStatsLine(st);
+    }
+    lines.push(g.emoji + ' ' + g.label + extra);
+  }
+  lines.push('');
+  lines.push('اختار لعبة من الأزرار تحت 👇');
+  return lines.join('\n');
+}
+
+function gamesKeyboard() {
+  return { inline_keyboard: GAMES.map((g) => ([{ text: g.emoji + ' ' + g.label, callback_data: 'game:' + g.id }])) };
+}
+
+async function gamesMenu(env, chatId) {
+  await tg(env, 'sendMessage', { chat_id: chatId, text: await gamesText(env, chatId), reply_markup: gamesKeyboard() });
+}
+
+async function onGameButton(env, chatId, cb) {
+  try {
+    const id = str(cb && cb.data).slice(5);
+    const g = GAMES.find((x) => x.id === id);
+    if (!g) {
+      await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'اللعبة دي مش موجودة' }).catch(() => {});
+      return;
+    }
+    await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'يلا 👇' }).catch(() => {});
+    await g.start(env, chatId);
+  } catch (e) { /* الألعاب مش حرجة */ }
+}
+
 /* ---------- استقبال تحديث تيليجرام ---------- */
 async function onWebhook(request, env, ctx) {
   const got = request.headers.get('X-Telegram-Bot-Api-Secret-Token') || '';
@@ -729,7 +776,9 @@ async function onWebhook(request, env, ctx) {
 
 async function onCommand(env, chatId, cmd, rest) {
   try {
-    if (cmd === '/xo' || cmd === '/x_o' || cmd === '/اكس') {
+    if (cmd === '/games' || cmd === '/العاب' || cmd === '/ألعاب') {
+      await gamesMenu(env, chatId);
+    } else if (cmd === '/xo' || cmd === '/x_o' || cmd === '/اكس') {
       await xoStart(env, chatId);
     } else if (cmd === '/تحدي' || cmd === '/challenge' || cmd === '/تحدى') {
       await dailyChallenge(env, chatId);
@@ -956,8 +1005,7 @@ async function onCommand(env, chatId, cmd, rest) {
           '🧩 /apps التطبيقات المربوطة · 📊 /balance الرصيد والاستهلاك\n' +
           '🔎 /find بحث في المحادثات والمهام والسجل · 💾 /save احفظ فكرة\n' +
           '⏰ /remind تذكير · 🗓 /summary ملخص الأسبوع\n' +
-          '🧠 /تحدي تحدي تسويق يومي — سؤال و٤ اختيارات في ٣٠ ثانية\n' +
-          '🎮 /xo العب X/O معايا — شبكة ٣×٣\n' +
+          '🎮 /games الألعاب — تحدي التسويق اليومي وX/O\n' +
           '📱 /app رابط التطبيق · 🔗 /auth ربط صلاحيات جوجل (جيميل + درايف)\n' +
           '🧠 /memory اللي فاكره عنك · /forget امسحه\n' +
           '🔁 /reset امسح آخر 10 رسايل · 🔊 /voice on|off · 🙂 /stickers on|off\n\n' +
@@ -994,6 +1042,10 @@ async function onProjectButton(env, chatId, cb) {
   try {
     await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
     const data = str(cb && cb.data);
+    if (/^game:/.test(data)) {
+      await onGameButton(env, chatId, cb);
+      return;
+    }
     if (/^xo:/.test(data)) {
       await onXoMove(env, chatId, cb);
       return;
@@ -1044,6 +1096,7 @@ const KEY_ROUTES = [
   { label: 'التطبيقات', cmd: '/apps' },
   { label: 'الرصيد', cmd: '/balance' },
   { label: 'تذكير', cmd: '/remind' },
+  { label: '🎮 الألعاب', cmd: '/games' },
   { label: 'التطبيق', cmd: '/app' }
 ];
 
@@ -1059,8 +1112,7 @@ const MY_COMMANDS = [
   { command: 'save', description: 'حفظ فكرة' },
   { command: 'remind', description: 'تذكير بعد شوية' },
   { command: 'summary', description: 'ملخص الأسبوع' },
-  { command: 'challenge', description: 'تحدي تسويق يومي' },
-  { command: 'xo', description: 'لعبة X/O' },
+  { command: 'games', description: 'الألعاب' },
   { command: 'app', description: 'فتح التطبيق' },
   { command: 'auth', description: 'ربط/تجديد صلاحيات جوجل' },
   { command: 'help', description: 'كل الأوامر' }
@@ -1084,7 +1136,7 @@ function kbExpanded() {
     keyboard: [
       [{ text: '📁 المشاريع' }, { text: '✅ المهام' }, { text: '🤖 الوكلاء' }],
       [{ text: '🧩 التطبيقات' }, { text: '📊 الرصيد' }, { text: '⏰ تذكير' }],
-      [{ text: KB_APP }, { text: KB_HIDE }]
+      [{ text: '🎮 الألعاب' }, { text: KB_APP }, { text: KB_HIDE }]
     ],
     resize_keyboard: true,
     is_persistent: true
