@@ -1247,9 +1247,9 @@ const FIGHT = (function () {
           </div>
         </div>
         <div class="ft-pad">
-          <div class="ft-row ft-row4">
-            <button class="ft-btn" id="ftLeft" aria-label="شمال">◀</button>
+          <div class="ft-dpad">
             <button class="ft-btn ft-jump" id="ftJump" aria-label="نطة">▲</button>
+            <button class="ft-btn" id="ftLeft" aria-label="شمال">◀</button>
             <button class="ft-btn ft-duck" id="ftDuck" aria-label="انخفاض">▼</button>
             <button class="ft-btn" id="ftRight" aria-label="يمين">▶</button>
           </div>
