@@ -91,12 +91,15 @@ const SHIFT = (function () {
 
       <div class="sh-forms" id="shForms"></div>
       <div class="sh-pad">
-        <button class="sh-btn" id="shLeft" aria-label="شمال">◀</button>
-        <button class="sh-btn" id="shRight" aria-label="يمين">▶</button>
-        <button class="sh-btn sh-tf" id="shTf" aria-label="تحوّل">تحوّل</button>
+        <div class="sh-dpad">
+          <button class="sh-btn sh-jump" id="shJump" aria-label="قفزة"><span class="sh-g">▲</span><span class="sh-lb">قفزة</span></button>
+          <button class="sh-btn" id="shLeft" aria-label="شمال">◀</button>
+          <button class="sh-btn sh-tf" id="shTf" aria-label="تحوّل"><span class="sh-g">▼</span><span class="sh-lb">تحوّل</span></button>
+          <button class="sh-btn" id="shRight" aria-label="يمين">▶</button>
+        </div>
         <button class="sh-btn sh-hit" id="shHit" aria-label="اضرب">اضرب</button>
       </div>
-      <p class="muted sn-hint">اختار شكلك من اللي فوق · المتر بيتملي بالضرب · التحوّل 20 ثانية وبترجع ولد · كل موجة بتفتح شكلين جداد</p>
+      <p class="muted sn-hint">اختار شكلك من اللي فوق · المتر بيتملي بالضرب · التحوّل 20 ثانية وبترجع ولد · ▲ قفزة بتعدّي الزواحف · كل موجة بتفتح شكلين جداد</p>
     </div>`;
   }
 
@@ -126,7 +129,9 @@ const SHIFT = (function () {
 
   /* ---------- الصور ---------- */
   function loadSprites() {
-    const files = ['boy'].concat(FORMS.map(f => f.id), ['e-flyer', 'e-brute', 'e-crawler', 'e-sorcerer', 'e-scientist', 'e-boss']);
+    const base = ['boy'].concat(FORMS.map(f => f.id), ['e-flyer', 'e-brute', 'e-crawler', 'e-sorcerer', 'e-scientist', 'e-boss']);
+    const frames = ['w1', 'w2', 'j1', 'j2', 'j3', 'atk', 'hurt', 'tf'];
+    const files = base.concat([].concat.apply([], base.map(k => frames.map(fr => k + '-' + fr))));
     files.forEach(k => {
       if (IMG[k]) return;
       const im = new Image();
@@ -158,7 +163,8 @@ const SHIFT = (function () {
     P = {
       x: VW / 2, y: GROUND, face: 1, hp: 100, maxHp: 100, meter: 0,
       form: null, formT: 0, atkCd: 0, atkT: 0, hurtT: 0, invT: 0, diveT: 0, dashT: 0, dashDir: 1,
-      step: 0, amp: 0, moving: false, tfPop: 0, tfFx: 0
+      step: 0, amp: 0, moving: false, tfPop: 0, tfFx: 0,
+      air: 0, jv: 0, landT: 0
     };
     enemies = []; shots = []; parts = []; floats = [];
     wave = 0; score = 0; shake = 0; mode = 'play'; clearT = 0; banner = ''; bannerT = 0;
@@ -225,6 +231,15 @@ const SHIFT = (function () {
       score += 1;
       for (let i = 0; i < 10; i++) parts.push({ x: e.x, y: e.y - e.h * 0.5, vx: (Math.random() - 0.5) * 170, vy: (Math.random() - 0.7) * 170, life: 0.6, c: '#FDBA74' });
     }
+  }
+
+  /* ---------- القفزة ---------- */
+  function doJump() {
+    if (mode !== 'play' || !P || P.hurtT > 0) return;
+    if (P.form && P.form.fly) { P.diveT = 0.42; return; }   /* الأشكال الطايرة: النطة = غطسة */
+    if (P.air > 0) return;
+    P.jv = 340; P.air = 0.1; P.landT = 0;
+    for (let i = 0; i < 3; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 12, y: GROUND - 1, vx: (Math.random() - 0.5) * 44, vy: -18 - Math.random() * 20, life: 0.3, c: '#D9E2F2' });
   }
 
   function doHit() {
@@ -369,7 +384,7 @@ const SHIFT = (function () {
       P.amp += ((P.moving ? 1 : 0) - P.amp) * Math.min(1, dt * 9);
       if (P.moving) {
         const prevStep = P.step;
-        P.step += dt * 9.5 * (f ? Math.max(0.7, f.spd) : 1);
+        P.step += dt * 11 * (f ? Math.max(0.7, f.spd) : 1);
         if (Math.floor(prevStep / Math.PI) !== Math.floor(P.step / Math.PI)) {
           for (let i = 0; i < 2; i++) parts.push({ x: P.x - P.face * 4 + (Math.random() - 0.5) * 8, y: GROUND - 1, vx: -P.face * (16 + Math.random() * 28), vy: -22 - Math.random() * 26, life: 0.3, c: '#D9E2F2' });
         }
@@ -387,6 +402,17 @@ const SHIFT = (function () {
       } else {
         P.y += (targetY - P.y) * Math.min(1, dt * 9);
       }
+
+      /* القفزة: طلوع بقوة ثابتة وجاذبية ترجّعه، والهبوط بيفرقع تراب */
+      if (P.air > 0 || P.jv > 0) {
+        P.air += P.jv * dt;
+        P.jv -= 930 * dt;
+        if (P.air <= 0) {
+          P.air = 0; P.jv = 0; P.landT = 0.16;
+          for (let i = 0; i < 4; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 16, y: GROUND - 1, vx: (Math.random() - 0.5) * 76, vy: -16 - Math.random() * 24, life: 0.32, c: '#D9E2F2' });
+        }
+      }
+      if (P.landT > 0) P.landT -= dt;
 
       if (P.atkCd > 0) P.atkCd -= dt;
       if (P.atkT > 0) P.atkT -= dt;
@@ -412,7 +438,7 @@ const SHIFT = (function () {
         if (e.touchCd > 0) e.touchCd -= dt;
         if (e.hp <= 0 || e.freeze > 0) return;
         const reach = (e.w + pw) * 0.55;
-        const vgap = Math.abs(e.y - P.y);
+        const vgap = Math.abs(e.y - (P.y - P.air));
         const canReach = (f && f.ghost) ? false : (f && f.fly) ? (e.d.fly || e.type === 'boss' ? vgap < 60 : false) : vgap < 52;
         if (canReach && Math.abs(e.x - P.x) < reach && e.touchCd <= 0) {
           e.touchCd = 0.85;
@@ -483,7 +509,7 @@ const SHIFT = (function () {
       s.life -= dt;
       if (s.g) { s.vy += s.g * dt; if (s.y >= GROUND - 4) { s.life = 0; boom(s); } }
       if (P && s.life > 0) {
-        const hitY = Math.abs(s.y - (P.y - 26)) < 30;
+        const hitY = Math.abs(s.y - (P.y - P.air - 26)) < 30;
         if (Math.abs(s.x - P.x) < 16 && hitY) {
           if (!(P.form && P.form.ghost)) { hurtPlayer(s.dmg, 0); s.life = 0; boom(s); }
         }
@@ -740,9 +766,9 @@ const SHIFT = (function () {
     if (P) {
       const f = P.form;
       const key = f ? f.id : 'boy';
-      const h = f ? f.h : 54;
+      const h = f ? f.h * 1.04 : 56;
       const alpha = f && f.ghost ? 0.62 : 1;
-      shadow(P.x, GROUND, (f && f.small ? 10 : 16), f && f.fly ? 0.08 : 0.16);
+      shadow(P.x, GROUND, (f && f.small ? 10 : 16) * (1 - Math.min(0.45, P.air / 160)), f && f.fly ? 0.08 : 0.16);
       const A = P.amp || 0, ph = P.step;
       let pdy = 0, psx = 1, psy = 1, ptilt = 0, lx = 0;
       pdy += -Math.abs(Math.sin(ph)) * 6 * A + Math.sin(tAcc * 2.2) * 1.1 * (1 - A);
@@ -761,8 +787,28 @@ const SHIFT = (function () {
         const s = 1 - 0.32 * Math.exp(-k * 7) * Math.cos(k * 13);
         psy *= s; psx *= (2 - s) * 0.99;
       }
+      if (P.air > 0) {                     /* في الهوا: استطالة في الطلوع، انضغاط بسيط في النزول */
+        const rise = Math.max(0, Math.min(1, P.jv / 340));
+        psy *= 1 + rise * 0.11; psx *= 1 - rise * 0.08;
+        pdy -= rise * 3;
+      }
+      if (P.landT > 0) {                   /* لحظة الهبوط: سكواتش */
+        const k = P.landT / 0.16;
+        psy *= 1 - 0.17 * k; psx *= 1 + 0.15 * k;
+      }
+      /* اختيار الفريم المرسوم لو موجود، وإلا الصورة الأساسية بالأنيميشن الإجرائي */
+      const hasF = (k2) => { const im2 = IMG[k2]; return !!(im2 && im2.complete && im2.naturalWidth); };
+      const pickF = (suf) => hasF(key + '-' + suf) ? key + '-' + suf : '';
+      let fkey = '';
+      if (P.hurtT > 0) fkey = pickF('hurt');
+      else if (P.atkT > 0) fkey = pickF('atk');
+      else if (P.tfPop > 0) fkey = pickF('tf');
+      else if (P.air > 0) fkey = pickF(P.jv > 90 ? 'j1' : (P.jv > -90 ? 'j2' : 'j3'));
+      else if (P.landT > 0) fkey = pickF('j3');
+      else if (P.moving || A > 0.2) fkey = pickF(Math.sin(P.step) >= 0 ? 'w1' : 'w2');
+      if (fkey) { pdy = 0; psx = 1; psy = 1; ptilt = 0; lx = 0; }
       const hurtW = P.hurtT > 0 ? Math.min(0.7, P.hurtT * 3) : 0;
-      drawSprite(key, P.x + lx, P.y, h, P.face, alpha, { dy: pdy, sx: psx, sy: psy, tilt: ptilt, white: hurtW });
+      drawSprite(fkey || key, P.x + lx, P.y - P.air, h, P.face, alpha, { dy: pdy, sx: psx, sy: psy, tilt: ptilt, white: hurtW });
       if (P.atkT > 0) {                    /* خطوط سرعة ورا الضربة */
         const k = Math.sin(Math.min(1, 1 - P.atkT / 0.16) * Math.PI);
         ctx.save();
@@ -770,7 +816,7 @@ const SHIFT = (function () {
         ctx.strokeStyle = f ? formColor(f.id) : '#93C5FD';
         ctx.lineCap = 'round';
         for (let i = 0; i < 3; i++) {
-          const yy = P.y - h * (0.34 + i * 0.18);
+          const yy = P.y - P.air - h * (0.34 + i * 0.18);
           ctx.lineWidth = 3 - i * 0.6;
           ctx.beginPath();
           ctx.moveTo(P.x + P.face * (11 + i * 2), yy);
@@ -1010,6 +1056,7 @@ const SHIFT = (function () {
     };
     hold('shLeft', () => { keys.left = true; }, () => { keys.left = false; });
     hold('shRight', () => { keys.right = true; }, () => { keys.right = false; });
+    hold('shJump', () => doJump(), null);
     hold('shHit', () => doHit(), null);
     hold('shTf', () => doTransform(), null);
     const ob = q('shOvBtn');
@@ -1024,7 +1071,8 @@ const SHIFT = (function () {
     if (k === 'ArrowLeft' || k === 'a') { e.preventDefault(); keys.left = down; return; }
     if (k === 'ArrowRight' || k === 'd') { e.preventDefault(); keys.right = down; return; }
     if (!down) return;
-    if (k === 'z' || k === 'j' || k === ' ') { e.preventDefault(); doHit(); return; }
+    if (k === 'ArrowUp' || k === 'w' || k === ' ') { e.preventDefault(); doJump(); return; }
+    if (k === 'z' || k === 'j') { e.preventDefault(); doHit(); return; }
     if (k === 'x' || k === 'k') { e.preventDefault(); doTransform(); return; }
   }
   const onKeyDown = (e) => onKey(e, true);
@@ -1074,6 +1122,8 @@ const SHIFT = (function () {
       fill: () => { if (P) P.meter = 100; },
       hit: () => doHit(),
       tf: () => doTransform(),
+      jump: () => doJump(),
+      get air() { return P ? P.air : 0; },
       setForm: (i) => { sel = i; unlocked = Math.max(unlocked, i + 1); },
       setWave: (i) => { startWave(i); mode = 'play'; },
       spawn: (t, side) => { enemies.push(mkEnemy(t, side || -1)); },
