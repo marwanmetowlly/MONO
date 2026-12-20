@@ -481,6 +481,186 @@ async function onChallengeAnswer(env, chatId, cb) {
   } catch (e) { /* التحدي مش حرج */ }
 }
 
+/* ================= v84: لعبة X/O ================= */
+
+const XO_GAME = (chatId) => 'xo:' + chatId;
+const XO_STATS = (chatId) => 'xostats:' + chatId;
+const XO_X = '❌';
+const XO_O = '⭕';
+const XO_EMPTY = '·';
+const XO_LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+const XO_SLIP = 0.1;   // نسبة إنه يسيب أفضل حركة وياخد التانية (عشان يبقى بيتغلّب)
+
+function xoWinner(b) {
+  for (const l of XO_LINES) {
+    if (b[l[0]] && b[l[0]] === b[l[1]] && b[l[0]] === b[l[2]]) return b[l[0]];
+  }
+  return b.every((c) => c) ? 'D' : '';
+}
+
+/* مينيماكس: البوت O بيكسب، اللاعب X بيقلل النتيجة، والتعادل صفر */
+function xoScore(b, turn, depth) {
+  const w = xoWinner(b);
+  if (w === 'O') return 10 - depth;
+  if (w === 'X') return depth - 10;
+  if (w === 'D') return 0;
+  const moves = [];
+  for (let i = 0; i < 9; i++) if (!b[i]) moves.push(i);
+  if (turn === 'O') {
+    let best = -Infinity;
+    for (const m of moves) {
+      b[m] = 'O';
+      best = Math.max(best, xoScore(b, 'X', depth + 1));
+      b[m] = '';
+    }
+    return best;
+  }
+  let best = Infinity;
+  for (const m of moves) {
+    b[m] = 'X';
+    best = Math.min(best, xoScore(b, 'O', depth + 1));
+    b[m] = '';
+  }
+  return best;
+}
+
+/* اختيار حركة البوت: أفضل حركة أغلب الوقت، وأحيانًا الحركة التانية
+   عشان يبقى بيتغلّب بس مش ساذج */
+function xoBotMove(board) {
+  const b = board.slice();
+  const scored = [];
+  for (let i = 0; i < 9; i++) {
+    if (b[i]) continue;
+    b[i] = 'O';
+    scored.push({ i, s: xoScore(b, 'X', 1) });
+    b[i] = '';
+  }
+  if (!scored.length) return -1;
+  scored.sort((x, y) => y.s - x.s);
+  const slip = Math.random() < XO_SLIP && scored.length > 1;
+  return (slip ? scored[1] : scored[0]).i;
+}
+
+function xoKeyboard(board) {
+  const rows = [];
+  for (let r = 0; r < 3; r++) {
+    const row = [];
+    for (let c = 0; c < 3; c++) {
+      const i = r * 3 + c;
+      row.push({ text: board[i] === 'X' ? XO_X : board[i] === 'O' ? XO_O : XO_EMPTY, callback_data: 'xo:' + i });
+    }
+    rows.push(row);
+  }
+  return { inline_keyboard: rows };
+}
+
+function xoStatsLine(st) {
+  return 'فوز ' + (Number(st.w) || 0) + ' · خسارة ' + (Number(st.l) || 0) + ' · تعادل ' + (Number(st.d) || 0);
+}
+
+function xoHeader() {
+  return '🎮 X/O — إنت ' + XO_X + ' وأنا ' + XO_O;
+}
+
+function xoBody(state) {
+  if (!state.done) return xoHeader() + '\n\nدورك — دوس على مربع فاضي.';
+  const head = state.result === 'X' ? '✅ كسبتني! 🎉' : state.result === 'O' ? '❌ كسبت المرة دي' : '🤝 تعادل';
+  return xoHeader() + '\n\n' + head + '\n' + xoStatsLine(state.stats || {}) + '\n\nلعبة جديدة: /xo';
+}
+
+async function xoLoad(env, chatId) {
+  let state = null;
+  let stats = null;
+  try { state = await env.MONO_KV.get(XO_GAME(chatId), 'json'); } catch (e) {}
+  try { stats = await env.MONO_KV.get(XO_STATS(chatId), 'json'); } catch (e) {}
+  return { state, stats: stats || { w: 0, l: 0, d: 0 } };
+}
+
+async function xoSave(env, chatId, state, stats) {
+  if (state) {
+    try { await env.MONO_KV.put(XO_GAME(chatId), JSON.stringify(state), { expirationTtl: 604800 }); } catch (e) {}
+  }
+  if (stats) {
+    try { await env.MONO_KV.put(XO_STATS(chatId), JSON.stringify(stats)); } catch (e) {}
+  }
+}
+
+/* /xo — لعبة جديدة */
+async function xoStart(env, chatId) {
+  const { stats } = await xoLoad(env, chatId);
+  const state = { board: ['', '', '', '', '', '', '', '', ''], done: false, result: '', at: Date.now(), msgId: null };
+  const sent = await tg(env, 'sendMessage', {
+    chat_id: chatId,
+    text: xoBody(state),
+    reply_markup: xoKeyboard(state.board)
+  }).catch(() => null);
+  state.msgId = (sent && sent.message_id) || null;
+  await xoSave(env, chatId, state, null);
+}
+
+/* ضغطة على مربع */
+async function onXoMove(env, chatId, cb) {
+  try {
+    const data = str(cb && cb.data);
+    const m = data.match(/^xo:(\d)$/);
+    const { state, stats } = await xoLoad(env, chatId);
+    if (!m || !state || !Array.isArray(state.board) || state.board.length !== 9) {
+      await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'ابعت /xo تبدأ لعبة' }).catch(() => {});
+      return;
+    }
+    if (state.done) {
+      await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'اللعبة دي خلصت — ابعت /xo' }).catch(() => {});
+      return;
+    }
+    const pos = Number(m[1]);
+    if (state.board[pos]) {
+      await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'المربع ده مشغول' }).catch(() => {});
+      return;
+    }
+
+    const board = state.board.slice();
+    board[pos] = 'X';
+    let result = xoWinner(board);
+    if (!result) {
+      const bot = xoBotMove(board);
+      if (bot >= 0) board[bot] = 'O';
+      result = xoWinner(board);
+    }
+
+    const st = Object.assign({}, stats);
+    let body;
+    if (result) {
+      if (result === 'X') st.w = (Number(st.w) || 0) + 1;
+      else if (result === 'O') st.l = (Number(st.l) || 0) + 1;
+      else st.d = (Number(st.d) || 0) + 1;
+      const next = Object.assign({}, state, { board, done: true, result, stats: st, at: Date.now() });
+      body = xoBody(next);
+      await xoSave(env, chatId, next, st);
+      await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: result === 'X' ? 'كسبتني 🎉' : result === 'O' ? 'كسبت 😄' : 'تعادل 🤝' }).catch(() => {});
+    } else {
+      const next = Object.assign({}, state, { board, at: Date.now() });
+      body = xoBody(next);
+      await xoSave(env, chatId, next, null);
+      await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'دوري…' }).catch(() => {});
+    }
+
+    const msgId = state.msgId || (cb.message && cb.message.message_id);
+    const kb = result ? { inline_keyboard: [] } : xoKeyboard(board);
+    if (msgId) {
+      const ok = await tg(env, 'editMessageText', { chat_id: chatId, message_id: msgId, text: body, reply_markup: kb }).catch(() => null);
+      if (!ok) {
+        const sent = await tg(env, 'sendMessage', { chat_id: chatId, text: body, reply_markup: kb }).catch(() => null);
+        if (sent && sent.message_id) {
+          const cur = await xoLoad(env, chatId);
+          if (cur.state && !cur.state.done) { cur.state.msgId = sent.message_id; await xoSave(env, chatId, cur.state, null); }
+        }
+      }
+    } else {
+      await tg(env, 'sendMessage', { chat_id: chatId, text: body, reply_markup: kb }).catch(() => {});
+    }
+  } catch (e) { /* اللعبة مش حرجة */ }
+}
+
 /* ---------- استقبال تحديث تيليجرام ---------- */
 async function onWebhook(request, env, ctx) {
   const got = request.headers.get('X-Telegram-Bot-Api-Secret-Token') || '';
@@ -552,7 +732,9 @@ async function onWebhook(request, env, ctx) {
 
 async function onCommand(env, chatId, cmd, rest) {
   try {
-    if (cmd === '/تحدي' || cmd === '/challenge' || cmd === '/تحدى') {
+    if (cmd === '/xo' || cmd === '/x_o' || cmd === '/اكس') {
+      await xoStart(env, chatId);
+    } else if (cmd === '/تحدي' || cmd === '/challenge' || cmd === '/تحدى') {
       await dailyChallenge(env, chatId);
     } else if (cmd === '/stickers') {
       const arg = str(rest).toLowerCase();
@@ -778,6 +960,7 @@ async function onCommand(env, chatId, cmd, rest) {
           '🔎 /find بحث في المحادثات والمهام والسجل · 💾 /save احفظ فكرة\n' +
           '⏰ /remind تذكير · 🗓 /summary ملخص الأسبوع\n' +
           '🧠 /تحدي تحدي تسويق يومي — سؤال و٤ اختيارات في ٣٠ ثانية\n' +
+          '🎮 /xo العب X/O معايا — شبكة ٣×٣\n' +
           '📱 /app رابط التطبيق · 🔗 /auth ربط صلاحيات جوجل (جيميل + درايف)\n' +
           '🧠 /memory اللي فاكره عنك · /forget امسحه\n' +
           '🔁 /reset امسح آخر 10 رسايل · 🔊 /voice on|off · 🙂 /stickers on|off\n\n' +
@@ -814,6 +997,10 @@ async function onProjectButton(env, chatId, cb) {
   try {
     await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
     const data = str(cb && cb.data);
+    if (/^xo:/.test(data)) {
+      await onXoMove(env, chatId, cb);
+      return;
+    }
     if (/^chal:/.test(data)) {
       await onChallengeAnswer(env, chatId, cb);
       return;
@@ -876,6 +1063,7 @@ const MY_COMMANDS = [
   { command: 'remind', description: 'تذكير بعد شوية' },
   { command: 'summary', description: 'ملخص الأسبوع' },
   { command: 'challenge', description: 'تحدي تسويق يومي' },
+  { command: 'xo', description: 'لعبة X/O' },
   { command: 'app', description: 'فتح التطبيق' },
   { command: 'auth', description: 'ربط/تجديد صلاحيات جوجل' },
   { command: 'help', description: 'كل الأوامر' }
