@@ -4038,7 +4038,7 @@ async function toolMakeFile(env, a) {
     if (!blocks.length) throw new Error('محتاج محتوى الشرائح');
     const s = await slidesBuild(env, title, blocks);
     source = { id: s.id, name: title, link: 'https://docs.google.com/presentation/d/' + s.id + '/edit', where: 'slides' };
-    notes.push(s.slides + ' شريحة');
+    notes.push(blocks.length + ' شريحة');
   }
 
   const bytes = await driveExportBytes(env, source.id, OFFICE[format]);
