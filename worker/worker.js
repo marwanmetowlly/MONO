@@ -422,6 +422,10 @@ async function replyTo(env, chatId, userText, media) {
     answer = friendlyError(e);
     failed = true;                 // رسالة الخطأ بتتبعت لمروان بس، مش بتتحفظ في الذاكرة
   }
+  if (failed && mediaParts && mediaParts.length) {
+    const what = mediaParts.some(p => p && p.fileData) ? 'الفيديو' : 'المرفق';
+    answer += '\n\n(مقدرتش أشوف ' + what + ' اللي في الرسالة دي — الرد اللي فوق مبني على الكلام المكتوب بس.)';
+  }
   if (uploads.length) await geminiDeleteFiles(env, uploads).catch(() => {});
 
   // وسم المشاعر: بيتشال من الرد قبل ما يتبعت أو يتحفظ في الهيستوري.
@@ -1060,7 +1064,7 @@ function toContents(history) {
 
 function friendlyError(e) {
   const status = e && e.status;
-  if (status === 429) return 'وصلنا لحد الاستخدام المجاني عند Gemini دلوقتي. استنى شوية وجرّب تاني.';
+  if (status === 429) return 'وصلنا لحد الاستخدام المجاني عند Gemini دلوقتي (429)، فالرسالة دي — وأي فيديو أو لينك فيها — مقرتهاش. الحصة اليومية بترجع ١٠ الصبح بتوقيت القاهرة.';
   if (status === 401 || status === 403) return 'مفتاح Gemini مرفوض. راجع GEMINI_API_KEY في إعدادات الـWorker.';
   if (status === 404) return 'اسم الموديل مش موجود عند Gemini. غيّر GEMINI_MODEL (مثلاً gemini-3.6-flash).';
   return 'معلش، مردش عليك: ' + ((e && e.message) || 'خطأ غير معروف');
@@ -1600,6 +1604,9 @@ async function webRead(rawUrl) {
 
 /* أداة البوت: نفس القراءة بس بشكل مختصر للموديل */
 async function toolWebRead(url) {
+  if (isYoutubeUrl(url)) {
+    return { ok: false, error: 'لينك يوتيوب — الفيديو نفسه مرفق مع الرسالة، متستدعيش web_read عليه. جاوب من محتوى الفيديو.' };
+  }
   const r = await webRead(url);
   return {
     ok: true,
@@ -1629,7 +1636,7 @@ function isYoutubeUrl(s) { const t = String(s || '').trim(); YT_RE.lastIndex = 0
 
 /* ---------- أدوات حقيقية: Trello + Pixabay (function calling) ---------- */
 const TOOL_ROUNDS_MAX = 3;                     // أقصى 3 دورات أدوات في الرسالة الواحدة
-const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيتقرا تلقائي كفيديو، فمتستدعيش web_read عليه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.';
+const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيوصلك مرفق كفيديو، فمتستدعيش web_read عليه أبدًا واستخدم محتواه (الصوت والصورة) في الرد. لو مش شايف محتوى الفيديو لأي سبب، قول صريح: «مقدرتش أشوف الفيديو، وده اللي فهمته من العنوان والوصف بس» — ومتقولش أبدًا إنك شاهدت فيديو مش شايفه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.';
 
 const TOOL_DECLS = [
   { name: 'trello_boards', description: 'بوردات Trello المفتوحة في حساب مروان.', parameters: { type: 'OBJECT', properties: {} } },
