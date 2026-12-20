@@ -37,14 +37,19 @@ const MEM_SUMMARY_CHARS = 1200;
 /* الصلاحيات اللي البوت بيطلبها مرة واحدة من /auth:
    - drive.appdata: ملفات البوت المخفية في درايف (mono-memory.json / mono-telegram.json) — دي اللي شغالة من الأول
    - gmail.readonly: قراءة الإيميلات والمرفقات
+   - drive.readonly: قراءة/عرض/تنزيل ملفات درايف (قراءة بس)
+   - drive.file: إنشاء ملفات جديدة بس (مش تعديل موجود)
    - gmail.compose: إنشاء مسودات بس — الكود ده مابيبعتش إيميل خالص
    - calendar.events: المواعيد
-   ملحوظة: مفيش صلاحية drive كاملة — البوت مش شايف ملفات مروان العادية، بس ملفاته هو. */
+   ملحوظة: مفيش صلاحية drive كاملة — البوت بيقرا وينزّل بس، وبيرفع ملفات جديدة بس.
+   مفيش مسح ولا تعديل لملف موجود ولا تغيير صلاحيات، لا في الصلاحيات ولا في الكود. */
 const SCOPE_APPDATA = 'https://www.googleapis.com/auth/drive.appdata';
+const SCOPE_DRIVE_READ = 'https://www.googleapis.com/auth/drive.readonly';
+const SCOPE_DRIVE_FILE = 'https://www.googleapis.com/auth/drive.file';
 const SCOPE_GMAIL_READ = 'https://www.googleapis.com/auth/gmail.readonly';
 const SCOPE_GMAIL_DRAFT = 'https://www.googleapis.com/auth/gmail.compose';
 const SCOPE_CALENDAR = 'https://www.googleapis.com/auth/calendar.events';
-const GOOGLE_SCOPES = [SCOPE_APPDATA, SCOPE_GMAIL_READ, SCOPE_GMAIL_DRAFT, SCOPE_CALENDAR];
+const GOOGLE_SCOPES = [SCOPE_APPDATA, SCOPE_DRIVE_READ, SCOPE_DRIVE_FILE, SCOPE_GMAIL_READ, SCOPE_GMAIL_DRAFT, SCOPE_CALENDAR];
 const DRIVE_SCOPE = GOOGLE_SCOPES.join(' ');
 const OAUTH_KEY = 'oauth:google';            // {refresh_token, access_token, expires_at}
 const OAUTH_STATE_KEY = 'oauth:state';       // حالة مؤقتة للتحقق من الـcallback
@@ -464,11 +469,11 @@ async function onCommand(env, chatId, cmd, rest) {
       await tg(env, 'sendMessage', {
         chat_id: chatId,
         disable_web_page_preview: true,
-        text: '🔗 ربط جوجل (جيميل + كالندر):\n' + WORKER_URL + '/auth\n\n' +
+        text: '🔗 ربط جوجل (جيميل + درايف + كالندر):\n' + WORKER_URL + '/auth\n\n' +
           'هتفتح شاشة جوجل وتختار حساب digital.mktg.journey. لو ظهرت شاشة "Google hasn\'t verified this app" دوس Advanced ← Go to MONO (unsafe) ← Continue.\n' +
           'بعد الموافقة هتوصلك رسالة هنا إن الربط تمام.\n\n' +
           'الحالة دلوقتي: ' + (gs.linked
-            ? 'جيميل ' + (gs.gmail ? '✅' : '❌') + ' · كالندر ' + (gs.calendar ? '✅' : '❌')
+            ? 'جيميل ' + (gs.gmail ? '✅' : '❌') + ' · درايف ' + (gs.drive ? '✅' : '❌') + ' · كالندر ' + (gs.calendar ? '✅' : '❌')
             : 'مفيش ربط جوجل محفوظ')
       });
     } else if (cmd === '/apps') {
@@ -530,7 +535,7 @@ async function onCommand(env, chatId, cmd, rest) {
           '🧩 /apps التطبيقات المربوطة · 📊 /balance الرصيد والاستهلاك\n' +
           '🔎 /find بحث في المحادثات والمهام والسجل · 💾 /save احفظ فكرة\n' +
           '⏰ /remind تذكير · 🗓 /summary ملخص الأسبوع\n' +
-          '📱 /app رابط التطبيق · 🔗 /auth ربط صلاحيات جوجل (جيميل)\n' +
+          '📱 /app رابط التطبيق · 🔗 /auth ربط صلاحيات جوجل (جيميل + درايف)\n' +
           '🧠 /memory اللي فاكره عنك · /forget امسحه\n' +
           '🔁 /reset امسح آخر 10 رسايل · 🔊 /voice on|off · 🙂 /stickers on|off\n\n' +
           'والأزرار تحت خانة الكتابة بتعمل نفس الحاجات.'
@@ -804,6 +809,7 @@ const APP_LIST = [
   { key: 'notion', label: 'Notion', emoji: '📝', what: 'بحث في الصفحات والداتابيز، وقراءة محتوى أي صفحة.' },
   { key: 'ticktick', label: 'TickTick', emoji: '✅', what: 'مشاريع TickTick، مهامها، وإضافة مهمة بموعد.' },
   { key: 'calendar', label: 'Google Calendar', emoji: '📅', what: 'مواعيد النهاردة والجاي، وإضافة موعد.' },
+  { key: 'drive', label: 'Google Drive', emoji: '📂', what: 'بحث وعرض ملفاتك، قراءة ملف، تنزيله في تيليجرام، ورفع ملف جديد — من غير مسح أو تعديل.' },
   { key: 'gmail', label: 'Gmail', emoji: '✉️', what: 'ملخص الجديد، بحث، قراءة إيميل ومرفقاته، ورد كمسودة (مش إرسال).' },
   { key: 'pixabay', label: 'Pixabay', emoji: '🔍', what: 'بحث صور وفيديو مجاني مع اسم المصوّر.' },
   { key: 'buffer', label: 'Buffer', emoji: '🔁', what: 'قنوات Buffer والبوستات المجدولة (قراءة بس).' },
@@ -827,7 +833,8 @@ async function appStatus(env) {
     github: !!envStr(env, 'GITHUB_TOKEN'),
     ticktick: false,
     calendar: false,
-    gmail: false
+    gmail: false,
+    drive: false
   };
   try {
     const t = await env.MONO_KV.get(TT_OAUTH_KEY, 'json');
@@ -837,6 +844,7 @@ async function appStatus(env) {
     const gs = await googleStatus(env);
     st.calendar = gs.linked && gs.calendar;
     st.gmail = gs.linked && gs.gmail;
+    st.drive = gs.linked && gs.drive;
   } catch (e) { /* KV مش متاح */ }
   return st;
 }
@@ -871,6 +879,7 @@ async function appDetail(env, key) {
     const why = a.key === 'ticktick' ? 'مفيش توكن TickTick محفوظ (محتاج ربط OAuth من /ticktick/start)'
       : a.key === 'calendar' ? 'مفيش ربط جوجل محفوظ (محتاج /auth)'
       : a.key === 'gmail' ? 'محتاج توافق جوجل على صلاحية جيميل (اكتب /auth ووافق)'
+      : a.key === 'drive' ? 'محتاج توافق جوجل على صلاحية درايف للقراءة والرفع (اكتب /auth ووافق)'
       : 'مفيش مفتاح متظبط على السيرفر';
     return a.emoji + ' ' + a.label + '\nمش متظبط دلوقتي: ' + why + '.';
   }
@@ -897,6 +906,9 @@ async function appDetail(env, key) {
     } else if (a.key === 'zernio') {
       const z = await toolZernioAccounts(env);
       lines.push('الحسابات: ' + ((z && z.count) || 0) + (z && z.accounts && z.accounts.length ? ' (' + z.accounts.map((x) => x.name || x.platform).join(' · ') + ')' : ''));
+    } else if (a.key === 'drive') {
+      lines.push('الصلاحيات: عرض وقراءة وتنزيل + رفع ملف جديد بس.');
+      lines.push('مفيش مسح ولا تعديل لملف موجود ولا تغيير صلاحيات.');
     } else if (a.key === 'gmail') {
       const u = await gmailList(env, 'is:unread in:inbox', 1);
       lines.push('غير المقروء في الإنبوكس: ~' + num(u.estimatedTotal));
@@ -1671,6 +1683,7 @@ async function googleStatus(env) {
     scopes: scope.split(/\s+/).filter(Boolean),
     gmail: hasScope(scope, SCOPE_GMAIL_READ) && hasScope(scope, SCOPE_GMAIL_DRAFT),
     appdata: legacy || hasScope(scope, SCOPE_APPDATA),
+    drive: hasScope(scope, SCOPE_DRIVE_READ) && hasScope(scope, SCOPE_DRIVE_FILE),
     calendar: legacy || hasScope(scope, SCOPE_CALENDAR)
   };
 }
@@ -2291,10 +2304,10 @@ async function webhookStatus(url, env) {
   }
   try {
     const info = await tg(env, 'getWebhookInfo', {});
-    let gs = { linked: false, scopes: [], gmail: false, appdata: false, calendar: false };
+    let gs = { linked: false, scopes: [], gmail: false, drive: false, appdata: false, calendar: false };
     try { gs = await googleStatus(env); } catch (e) { /* KV مش متاح */ }
     return text(JSON.stringify(Object.assign({}, info, {
-      google: { linked: gs.linked, scopes: gs.scopes, gmail: gs.gmail, appdata: gs.appdata, calendar: gs.calendar }
+      google: { linked: gs.linked, scopes: gs.scopes, gmail: gs.gmail, drive: gs.drive, appdata: gs.appdata, calendar: gs.calendar }
     }), null, 2));
   } catch (e) {
     return text('خطأ: ' + ((e && e.message) || ''), 500);
@@ -2546,7 +2559,7 @@ function isYoutubeUrl(s) { const t = String(s || '').trim(); YT_RE.lastIndex = 0
 
 /* ---------- أدوات حقيقية: Trello + Pixabay (function calling) ---------- */
 const TOOL_ROUNDS_MAX = 4;                     // أقصى 4 دورات أدوات في الرسالة الواحدة (جيميل محتاجة بحث ← قراءة ← مسودة)
-const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيوصلك مرفق كفيديو، فمتستدعيش web_read عليه أبدًا واستخدم محتواه (الصوت والصورة) في الرد. لو مش شايف محتوى الفيديو لأي سبب، قول صريح: «مقدرتش أشوف الفيديو، وده اللي فهمته من العنوان والوصف بس» — ومتقولش أبدًا إنك شاهدت فيديو مش شايفه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.\n\nعندك كمان جيميل: gmail_inbox (الجديد/غير المقروء)، gmail_search، gmail_read (إيميل كامل + مرفقاته)، gmail_attachment، وgmail_draft. قاعدة صارمة: إنت مابتبعتش إيميل أبدًا ومتقولش إنك بعتت — كل اللي تعمله مسودة، وقبل ما تعملها اعرض النص على مروان واستنى موافقته. لو أي أداة جيميل رجّعت خطأ صلاحية أو تفعيل، قول لمروان إنه محتاج يفتح /auth (أو لينك التفعيل اللي رجع) وكمل عادي.';
+const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيوصلك مرفق كفيديو، فمتستدعيش web_read عليه أبدًا واستخدم محتواه (الصوت والصورة) في الرد. لو مش شايف محتوى الفيديو لأي سبب، قول صريح: «مقدرتش أشوف الفيديو، وده اللي فهمته من العنوان والوصف بس» — ومتقولش أبدًا إنك شاهدت فيديو مش شايفه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.\n\nعندك كمان جيميل: gmail_inbox (الجديد/غير المقروء)، gmail_search، gmail_read (إيميل كامل + مرفقاته)، gmail_attachment، وgmail_draft. قاعدة صارمة: إنت مابتبعتش إيميل أبدًا ومتقولش إنك بعتت — كل اللي تعمله مسودة، وقبل ما تعملها اعرض النص على مروان واستنى موافقته. ودرايف: drive_find (بحث/قايمة) وdrive_read (قراءة) وdrive_send (تنزيل وتبعته في تيليجرام) وdrive_upload (رفع ملف جديد). قواعد صارمة على درايف: ممنوع تمسح أي ملف، وممنوع تعدّل أو تكتب فوق ملف موجود — الرفع ملف جديد بس، ولو في ملف بنفس الاسم قول لمروان يختار اسم تاني. ممنوع تغيّر صلاحيات أو تشارك أي ملف، ومتقولش إنك عملت أي حاجة من دي. لو أي أداة جيميل/درايف رجّعت خطأ صلاحية أو تفعيل، قول لمروان إنه محتاج يفتح /auth (أو لينك التفعيل اللي رجع) وكمل عادي.';
 
 const TOOL_DECLS = [
   { name: 'trello_boards', description: 'بوردات Trello المفتوحة في حساب مروان.', parameters: { type: 'OBJECT', properties: {} } },
@@ -2571,6 +2584,10 @@ const TOOL_DECLS = [
   { name: 'buffer_scheduled', description: 'البوستات المجدولة حالياً على Buffer (قراءة بس) — من الحسابين أو حساب واحد.', parameters: { type: 'OBJECT', properties: { account: { type: 'STRING', description: 'اختياري: digital أو fable.' } } } },
   { name: 'buffer_preview_post', description: 'معاينة بوست قبل الجدولة: بيرجّع معاينة + كود تأكيد. مش بيجدول أي حاجة.', parameters: { type: 'OBJECT', properties: { account: { type: 'STRING', description: 'الحساب: digital أو fable' }, channel: { type: 'STRING', description: 'اسم القناة زي instagram أو tiktok' }, text: { type: 'STRING', description: 'نص البوست' }, due_at: { type: 'STRING', description: 'وقت النشر بتوقيت القاهرة زي 2026-12-21T09:00' } }, required: ['account', 'channel', 'text', 'due_at'] } },
   { name: 'buffer_confirm_post', description: 'تنفيذ الجدولة بعد ما مروان يأكد بكود المعاينة. متستخدموش غير لما مروان يبعت الكود بنفسه.', parameters: { type: 'OBJECT', properties: { code: { type: 'STRING', description: 'كود التأكيد اللي ظهر في المعاينة' } }, required: ['code'] } },
+  { name: 'drive_find', description: 'بحث في ملفات درايف بالاسم (أحدث الأول). من غير كلمة بحث بيرجّع آخر الملفات المعدّلة.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING', description: 'اسم الملف أو جزء منه (اختياري)' }, count: { type: 'NUMBER', description: 'عدد النتايج، الافتراضي 10' } } } },
+  { name: 'drive_read', description: 'قراءة ملف من درايف كنص: مستند جوجل أو شيت أو سلايدات أو ملف نصي.', parameters: { type: 'OBJECT', properties: { file: { type: 'STRING', description: 'اسم الملف أو الـid' } }, required: ['file'] } },
+  { name: 'drive_send', description: 'تنزيل ملف من درايف وتبعته لمروان في تيليجرام كملف (مستند جوجل وسلايدات بيتحولوا PDF، والشيت CSV).', parameters: { type: 'OBJECT', properties: { file: { type: 'STRING', description: 'اسم الملف أو الـid' } }, required: ['file'] } },
+  { name: 'drive_upload', description: 'رفع ملف نصي جديد على درايف. ملف جديد بس — لو في ملف بنفس الاسم بيرفض، ومفيش تعديل أو كتابة فوق ملف موجود.', parameters: { type: 'OBJECT', properties: { name: { type: 'STRING', description: 'اسم الملف الجديد (مثلاً خطة-ديسمبر.md)' }, content: { type: 'STRING', description: 'النص الكامل اللي هيتحفظ' } }, required: ['name', 'content'] } },
   { name: 'gmail_inbox', description: 'ملخص الإيميلات في جيميل (المرسل، الموضوع، التاريخ، أول سطر). الافتراضي غير المقروء في الإنبوكس.', parameters: { type: 'OBJECT', properties: { count: { type: 'NUMBER', description: 'عدد الإيميلات، الافتراضي 10 والأقصى 12' }, unread_only: { type: 'BOOLEAN', description: 'true = غير المقروء بس (الافتراضي)، false = آخر إيميلات الإنبوكس' } } } },
   { name: 'gmail_search', description: 'بحث في جيميل بصيغة بحث جوجل زي from:client@x.com أو subject:فاتورة أو after:2026/12/01 أو has:attachment.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING', description: 'نص البحث بصيغة جيميل' }, count: { type: 'NUMBER', description: 'عدد النتايج، الافتراضي 10 والأقصى 12' } }, required: ['query'] } },
   { name: 'gmail_read', description: 'قراءة إيميل واحد كامل (نص الرسالة + قايمة المرفقات) بالـid أو بالبحث عنه.', parameters: { type: 'OBJECT', properties: { message: { type: 'STRING', description: 'id الإيميل، أو نص تدور بيه عليه (زي اسم المرسل أو الموضوع)' } }, required: ['message'] } },
@@ -2718,6 +2735,10 @@ async function runTool(env, name, args, chatId) {
     if (name === 'pixabay_search') return { ok: true, result: await toolPixabay(env, a.query, a.count) };
     if (name === 'web_read') return await toolWebRead(a.url);
     if (name === 'pixabay_sfx') return { ok: true, result: toolPixabaySfx(a.query) };
+    if (name === 'drive_find') return { ok: true, result: await toolDriveFind(env, a) };
+    if (name === 'drive_read') return { ok: true, result: await toolDriveRead(env, a) };
+    if (name === 'drive_send') return { ok: true, result: await toolDriveSend(env, a) };
+    if (name === 'drive_upload') return { ok: true, result: await toolDriveUpload(env, a) };
     if (name === 'gmail_inbox') return { ok: true, result: await toolGmailInbox(env, a) };
     if (name === 'gmail_search') return { ok: true, result: await toolGmailSearch(env, a) };
     if (name === 'gmail_read') return { ok: true, result: await toolGmailRead(env, a) };
@@ -3401,6 +3422,225 @@ async function toolGmailDraft(env, a) {
     to,
     subject,
     note: 'اتحفظت مسودة في جيميل — مفيش إرسال. مروان يراجعها ويبعتها بنفسه.'
+  };
+}
+
+/* ---------- درايف (نسخة ضيقة: عرض · قراءة · تنزيل · رفع ملف جديد) ----------
+   مسموح: قايمة/بحث في الملفات، قراءة ملف كنص، تنزيل ملف وتبعيته على تيليجرام، ورفع ملف جديد.
+   ممنوع تمامًا: مسح أي ملف، تعديل أو الكتابة فوق ملف موجود، تغيير صلاحيات أو مشاركة.
+   الكود ده مابيعملش أي نداء من النوع ده على ملفات مروان: مفيش DELETE ولا PATCH ولا permissions.
+   (الـPATCH الوحيد في الملف ده هو كتابة البوت في ملف ذاكرته هو في appdata — مش ملف لمروان.) */
+const DRIVE_API = 'https://www.googleapis.com/drive/v3';
+const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
+const DRIVE_TEXT_CHARS = 8000;             // أقصى طول نص ملف بنبعته للموديل
+const DRIVE_MAX_BYTES = 400000;            // أكبر ملف نصي نقراه كله
+const DRIVE_SEND_MAX = 20 * 1024 * 1024;   // حد تيليجرام للإرسال من البوت
+
+function driveTypeLabel(mt) {
+  const m = String(mt || '');
+  if (m === 'application/vnd.google-apps.document') return 'Google Doc';
+  if (m === 'application/vnd.google-apps.spreadsheet') return 'Google Sheet';
+  if (m === 'application/vnd.google-apps.presentation') return 'Google Slides';
+  if (m === 'application/vnd.google-apps.folder') return 'فولدر';
+  if (m === 'application/pdf') return 'PDF';
+  if (/^image\//.test(m)) return 'صورة';
+  if (/^video\//.test(m)) return 'فيديو';
+  if (/^audio\//.test(m)) return 'صوت';
+  if (/^text\//.test(m)) return 'نص';
+  return m || 'ملف';
+}
+
+function driveEscape(s) { return String(s || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
+
+function driveFileRow(f) {
+  return {
+    id: f.id,
+    name: f.name || '',
+    type: driveTypeLabel(f.mimeType),
+    mimeType: f.mimeType || '',
+    modified: String(f.modifiedTime || '').slice(0, 10),
+    size: Number(f.size || 0) || 0,
+    link: f.webViewLink || ''
+  };
+}
+
+/* بحث بالاسم، أو آخر الملفات المعدّلة لو مفيش كلمة بحث */
+async function driveSearch(env, query, count) {
+  const n = Math.min(20, Math.max(1, Math.round(Number(count) || 10)));
+  const q = String(query || '').trim();
+  const params = new URLSearchParams({
+    q: q ? "name contains '" + driveEscape(q) + "' and trashed=false" : 'trashed=false',
+    pageSize: String(n),
+    orderBy: 'modifiedTime desc',
+    fields: 'files(id,name,mimeType,modifiedTime,size,webViewLink)'
+  });
+  const r = await googleApiFetch(env, DRIVE_API + '/files?' + params.toString());
+  const d = await r.json().catch(() => null);
+  return ((d && d.files) || []).map(driveFileRow);
+}
+
+async function toolDriveFind(env, a) {
+  const q = String(a.query || '').trim();
+  const files = await driveSearch(env, q, a.count);
+  return {
+    query: q,
+    count: files.length,
+    files,
+    note: files.length ? '' : (q ? 'مفيش ملف بالاسم ده.' : 'مفيش ملفات.')
+  };
+}
+
+async function driveFindExactName(env, name) {
+  const params = new URLSearchParams({
+    q: "name='" + driveEscape(name) + "' and trashed=false",
+    pageSize: '5',
+    fields: 'files(id,name,mimeType,modifiedTime,size,webViewLink)'
+  });
+  const r = await googleApiFetch(env, DRIVE_API + '/files?' + params.toString());
+  const d = await r.json().catch(() => null);
+  const files = ((d && d.files) || []).filter((f) => f.mimeType !== 'application/vnd.google-apps.folder');
+  return files[0] || null;
+}
+
+async function driveResolveFile(env, ref) {
+  const s = String(ref || '').trim();
+  if (/^[A-Za-z0-9_-]{20,}$/.test(s)) {
+    try {
+      const r = await googleApiFetch(env, DRIVE_API + '/files/' + encodeURIComponent(s) + '?fields=id,name,mimeType,modifiedTime,size,webViewLink');
+      const d = await r.json().catch(() => null);
+      if (d && d.id) return d;
+    } catch (e) { /* يمكن ده اسم شبه الـid، نكمل بحث */ }
+  }
+  const files = (await driveSearch(env, s, 20)).filter((f) => f.mimeType !== 'application/vnd.google-apps.folder');
+  if (!files.length) return null;
+  const exact = files.find((f) => String(f.name).toLowerCase() === s.toLowerCase());
+  if (exact) return exact;
+  if (files.length === 1) return files[0];
+  throw new Error('في أكتر من ملف بالاسم ده: ' + files.map((f) => f.name).join(' / ') + ' — حدد اسم أدق');
+}
+
+async function driveExportBytes(env, id, mime) {
+  const r = await googleApiFetch(env, DRIVE_API + '/files/' + encodeURIComponent(id) + '/export?mimeType=' + encodeURIComponent(mime));
+  return new Uint8Array(await r.arrayBuffer());
+}
+
+async function driveMediaBytes(env, id) {
+  const r = await googleApiFetch(env, DRIVE_API + '/files/' + encodeURIComponent(id) + '?alt=media');
+  return new Uint8Array(await r.arrayBuffer());
+}
+
+/* قراءة ملف كنص: مستند جوجل، شيت، سلايدات، أو ملف نصي */
+async function toolDriveRead(env, a) {
+  const ref = String(a.file || '').trim();
+  if (!ref) throw new Error('محتاج اسم الملف أو الـid');
+  const meta = await driveResolveFile(env, ref);
+  if (!meta) throw new Error('مش لاقي ملف بالاسم: ' + ref);
+  const mt = String(meta.mimeType || '');
+  let text = '';
+  let how = '';
+  if (mt === 'application/vnd.google-apps.document') {
+    const r = await googleApiFetch(env, DRIVE_API + '/files/' + encodeURIComponent(meta.id) + '/export?mimeType=' + encodeURIComponent('text/plain'));
+    text = await r.text(); how = 'مستند جوجل → نص';
+  } else if (mt === 'application/vnd.google-apps.spreadsheet') {
+    const r = await googleApiFetch(env, DRIVE_API + '/files/' + encodeURIComponent(meta.id) + '/export?mimeType=' + encodeURIComponent('text/csv'));
+    text = await r.text(); how = 'شيت → CSV';
+  } else if (mt === 'application/vnd.google-apps.presentation') {
+    const r = await googleApiFetch(env, DRIVE_API + '/files/' + encodeURIComponent(meta.id) + '/export?mimeType=' + encodeURIComponent('text/plain'));
+    text = await r.text(); how = 'سلايدات → نص';
+  } else if (mt === 'application/vnd.google-apps.folder') {
+    throw new Error('ده فولدر مش ملف');
+  } else if (/^text\/|json|xml|csv/i.test(mt) || /\.(txt|md|csv|json|html|log|srt|vtt)$/i.test(meta.name || '')) {
+    if (Number(meta.size || 0) > DRIVE_MAX_BYTES) throw new Error('الملف كبير (' + Math.round(Number(meta.size) / 1024) + ' كيلو) ومش هينفع أقراه كله هنا — أقدر أبعتهولك في تيليجرام بدل كده.');
+    const r = await googleApiFetch(env, DRIVE_API + '/files/' + encodeURIComponent(meta.id) + '?alt=media');
+    text = await r.text();
+    if (/html/i.test(mt) || /\.html?$/i.test(meta.name || '')) text = mailHtmlToText(text);
+    how = 'ملف نصي';
+  } else if (mt === 'application/pdf') {
+    throw new Error('الملف PDF ومش بعرف أقراه كنص. أقدر أبعتهولك في تيليجرام وتقراه بنفسك، أو تبعتهولي كملف هنا.');
+  } else {
+    throw new Error('نوع الملف (' + driveTypeLabel(mt) + ') مش نص فمش هقدر أقراه — بس أقدر أبعتهولك في تيليجرام.');
+  }
+  return {
+    id: meta.id,
+    name: meta.name || '',
+    type: driveTypeLabel(mt),
+    how,
+    chars: text.length,
+    text: text.slice(0, DRIVE_TEXT_CHARS),
+    truncated: text.length > DRIVE_TEXT_CHARS
+  };
+}
+
+/* تنزيل الملف وتبعيته في تيليجرام (مستند جوجل/سلايدات → PDF، شيت → CSV) */
+async function toolDriveSend(env, a) {
+  const ref = String(a.file || '').trim();
+  if (!ref) throw new Error('محتاج اسم الملف أو الـid');
+  const chatId = String(env.ALLOWED_CHAT_ID || '').trim();
+  if (!chatId) throw new Error('مفيش شات متظبط على السيرفر');
+  const meta = await driveResolveFile(env, ref);
+  if (!meta) throw new Error('مش لاقي ملف بالاسم: ' + ref);
+  const mt = String(meta.mimeType || '');
+  let bytes = null;
+  let filename = meta.name || 'file';
+  let mime = mt || 'application/octet-stream';
+  let note = '';
+  if (mt === 'application/vnd.google-apps.document' || mt === 'application/vnd.google-apps.presentation') {
+    bytes = await driveExportBytes(env, meta.id, 'application/pdf');
+    filename = (meta.name || 'document') + '.pdf';
+    mime = 'application/pdf';
+    note = 'اتحوّل PDF';
+  } else if (mt === 'application/vnd.google-apps.spreadsheet') {
+    bytes = await driveExportBytes(env, meta.id, 'text/csv');
+    filename = (meta.name || 'sheet') + '.csv';
+    mime = 'text/csv';
+    note = 'اتحوّل CSV';
+  } else if (mt === 'application/vnd.google-apps.folder') {
+    throw new Error('ده فولدر — أقدر أبعت ملف واحد بس');
+  } else if (/^application\/vnd\.google-apps\./.test(mt)) {
+    throw new Error('النوع ده من ملفات جوجل مش بيتنزّل');
+  } else {
+    bytes = await driveMediaBytes(env, meta.id);
+  }
+  if (!bytes || !bytes.length) throw new Error('الملف فاضي أو مقدرتش أنزّله');
+  if (bytes.length > DRIVE_SEND_MAX) {
+    throw new Error('الملف ' + Math.round(bytes.length / 1048576) + ' ميجا وأكبر من حد تيليجرام (' + Math.round(DRIVE_SEND_MAX / 1048576) + ' ميجا). نزّله من درايف مباشرة.');
+  }
+  const caption = '📂 ' + (meta.name || '') + (note ? ' · ' + note : '');
+  const ok = await tgUpload(env, 'sendDocument', 'document', filename, mime, bytes, { chat_id: chatId, caption });
+  if (!ok) throw new Error('تيليجرام رفض الملف');
+  return { ok: true, sent: filename, bytes: bytes.length, from: meta.name || '', note: note ? note + ' واتبعت في تيليجرام' : 'اتبعت في تيليجرام' };
+}
+
+/* رفع ملف جديد بس — لو في ملف بنفس الاسم بنرفض بدل ما نكتب فوقه */
+async function toolDriveUpload(env, a) {
+  const name = String(a.name || '').trim();
+  const content = String(a.content == null ? '' : a.content);
+  if (!name) throw new Error('محتاج اسم الملف');
+  if (!content.trim()) throw new Error('محتاج المحتوى اللي هيرتفع');
+  const existing = await driveFindExactName(env, name);
+  if (existing) {
+    throw new Error('في ملف على درايف بنفس الاسم (' + existing.name + ') — مش بكتب فوق ملف موجود. اختار اسم تاني.');
+  }
+  const meta = { name, mimeType: /\.md$/i.test(name) ? 'text/markdown' : 'text/plain' };
+  const boundary = 'monob' + Date.now();
+  const body = '--' + boundary + '\r\n' +
+    'Content-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta) + '\r\n' +
+    '--' + boundary + '\r\n' +
+    'Content-Type: ' + meta.mimeType + '; charset=UTF-8\r\n\r\n' + content + '\r\n' +
+    '--' + boundary + '--';
+  const r = await googleApiFetch(env, DRIVE_UPLOAD_API + '/files?uploadType=multipart&fields=id,name,webViewLink', {
+    method: 'POST',
+    headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
+    body
+  });
+  const d = await r.json().catch(() => null);
+  return {
+    ok: true,
+    created: true,
+    id: (d && d.id) || '',
+    name: (d && d.name) || name,
+    link: (d && d.webViewLink) || '',
+    note: 'ملف جديد اتحفظ على درايف.'
   };
 }
 

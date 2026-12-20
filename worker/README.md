@@ -101,16 +101,19 @@ curl -X PUT "https://api.cloudflare.com/client/v4/accounts/$ACC/workers/scripts/
   -F 'worker.js=@worker/worker.js;filename=worker.js;type=application/javascript+module'
 ```
 
-## جيميل (v79)
-- **الصلاحيات:** `/auth` بقى بيطلب `drive.appdata` + `gmail.readonly` + `gmail.compose` + `calendar.events`.
-  مفيش صلاحية `drive` كاملة — البوت مش شايف ملفات مروان العادية، بس ملفاته المخفية (mono-memory / mono-telegram).
-  الموافقة الجديدة بتحل محل القديمة، والـ`scope` الممنوح فعلاً بيتخزن مع التوكن في `oauth:google`،
-  و`/status?key=...` بيرجّع `google.scopes` مع الحالة.
-- **الأدوات:** `gmail_inbox` (غير المقروء أو آخر الإنبوكس) · `gmail_search` (صيغة بحث جيميل) ·
-  `gmail_read` (نص الرسالة + قايمة المرفقات) · `gmail_attachment` (المرفقات النصية بس) · `gmail_draft` (مسودة).
-  **مفيش إرسال في الكود خالص** — الكتابة الوحيدة في جيميل هي إنشاء مسودة، والبرومبت بيقول للموديل يعرض النص
-  على مروان الأول ويستنى موافقته.
-- **حدود معروفة:** مرفقات PDF مش بتتقرا (يتبعت الملف في تيليجرام ويتقري هناك)؛ قايمة الإيميلات بحد أقصى 12
-  عشان عدد الـsubrequests في الطلب الواحد.
-- **`/auth`:** أمر في البوت بيبعت لينك الموافقة + حالة الصلاحيات (جيميل/كالندر ✅❌).
+## جيميل ودرايف (v79)
+- **الصلاحيات:** `/auth` بيطلب `drive.appdata` + `drive.readonly` + `drive.file` + `gmail.readonly` +
+  `gmail.compose` + `calendar.events`. مفيش صلاحية `drive` كاملة. الـ`scope` الممنوح فعلاً بيتخزن مع التوكن
+  في `oauth:google`، و`/status?key=...` بيرجّع `google.scopes` مع الحالة.
+- **جيميل:** `gmail_inbox` · `gmail_search` · `gmail_read` · `gmail_attachment` · `gmail_draft`.
+  **مفيش إرسال في الكود خالص** — الكتابة الوحيدة في جيميل هي إنشاء مسودة.
+- **درايف (نسخة ضيقة):** `drive_find` (بحث/آخر الملفات) · `drive_read` (مستند/شيت/سلايدات/نص) ·
+  `drive_send` (تنزيل وتبعته في تيليجرام: مستند وسلايدات → PDF، شيت → CSV، والباقي زي ما هو) ·
+  `drive_upload` (ملف جديد بس).
+  **ممنوع في الكود:** مسح أي ملف، تعديل أو الكتابة فوق ملف موجود، تغيير صلاحيات أو مشاركة.
+  مفيش DELETE ولا PATCH على ملفات المستخدم — الـPATCH الوحيد هو كتابة البوت في ملف ذاكرته في appdata.
+  و`drive_upload` بيرفض لو في ملف بنفس الاسم بدل ما يكتب فوقه.
+- **حدود معروفة:** قراءة PDF كنص مش مدعومة (يتنزّل ويتبعت في تيليجرام ويتقري هناك)؛ حد إرسال الملفات
+  على تيليجرام من البوت 20 ميجا؛ قايمة الإيميلات بحد أقصى 12 عشان عدد الـsubrequests في الطلب الواحد.
+- **`/auth`:** أمر في البوت بيبعت لينك الموافقة + حالة الصلاحيات (جيميل/درايف/كالندر ✅❌).
   شاشة جوجل بتظهر «Google hasn't verified this app» → Advanced → Go to MONO (unsafe) → Continue.
