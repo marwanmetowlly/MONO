@@ -489,7 +489,6 @@ const XO_X = '❌';
 const XO_O = '⭕';
 const XO_EMPTY = '·';
 const XO_LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
-const XO_SLIP = 0.1;   // نسبة إنه يسيب أفضل حركة وياخد التانية (عشان يبقى بيتغلّب)
 
 function xoWinner(b) {
   for (const l of XO_LINES) {
@@ -524,8 +523,7 @@ function xoScore(b, turn, depth) {
   return best;
 }
 
-/* اختيار حركة البوت: أفضل حركة أغلب الوقت، وأحيانًا الحركة التانية
-   عشان يبقى بيتغلّب بس مش ساذج */
+/* اختيار حركة البوت: مينيماكس كامل، دايماً أفضل حركة */
 function xoBotMove(board) {
   const b = board.slice();
   const scored = [];
@@ -536,9 +534,8 @@ function xoBotMove(board) {
     b[i] = '';
   }
   if (!scored.length) return -1;
-  scored.sort((x, y) => y.s - x.s);
-  const slip = Math.random() < XO_SLIP && scored.length > 1;
-  return (slip ? scored[1] : scored[0]).i;
+  scored.sort((x, y) => y.s - x.s || x.i - y.i);
+  return scored[0].i;
 }
 
 function xoKeyboard(board) {
