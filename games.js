@@ -391,6 +391,7 @@ window.MonoGames = {
     const ch = window.MonoChess ? window.MonoChess.cardHTML() : '';
     const pl = window.MonoPlatformer ? window.MonoPlatformer.cardHTML() : '';
     const rn = window.MonoRunner ? window.MonoRunner.cardHTML() : '';
+    const ft = window.MonoFight ? window.MonoFight.cardHTML() : '';
     return `
     <div class="row between" style="margin-bottom:10px">
       <h2 style="margin:0">🎮 الألعاب</h2>
@@ -401,6 +402,7 @@ window.MonoGames = {
     ${ch}
     ${pl}
     ${rn}
+    ${ft}
     <div class="card">
       <h3>قريب</h3>
       <p class="muted">المزيد من الألعاب جاي هنا.</p>
@@ -413,6 +415,7 @@ window.MonoGames = {
     if (window.MonoChess) window.MonoChess.afterRender(tab);
     if (window.MonoPlatformer) window.MonoPlatformer.afterRender(tab);
     if (window.MonoRunner) window.MonoRunner.afterRender(tab);
+    if (window.MonoFight) window.MonoFight.afterRender(tab);
   }
 };
 
