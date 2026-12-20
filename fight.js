@@ -433,9 +433,7 @@ const FIGHT = (function () {
     ctx.save();
     if (ko) {
       const p = Math.min(1, f.t / 0.5);
-      ctx.translate(cx, by);
-      ctx.rotate(-f.face * p * 1.35);
-      ctx.translate(-cx, -by);
+      ctx.translate(cx, by); ctx.rotate(-f.face * p * 1.35); ctx.translate(-cx, -by);
     }
     ctx.fillStyle = 'rgba(0,0,0,.30)';
     ctx.beginPath(); ctx.ellipse(cx, by + 2, dm.bw * 0.55, 4, 0, 0, 7); ctx.fill();
@@ -443,76 +441,9 @@ const FIGHT = (function () {
     const flash = f.flash > 0 || f.flashBlock > 0;
     const bodyTop = by - 14 - dm.bh;
     const headTop = bodyTop - dm.hh - 2;
+    const bodyCol = flash ? '#FFE4E6' : null;
 
-    /* رجلين */
-    ctx.fillStyle = ch.c3;
-    const legW = ch.id === 'lama' ? 5 : ch.id === 'sakhr' ? 11 : 8;
-    rr(cx - dm.bw * 0.36 - legW / 2, by - 15 + Math.max(0, walk * 1.6), legW, 15, 3); ctx.fill();
-    rr(cx + dm.bw * 0.36 - legW / 2, by - 15 + Math.max(0, -walk * 1.6), legW, 15, 3); ctx.fill();
-
-    /* كتاف صخر */
-    if (ch.id === 'sakhr') {
-      ctx.fillStyle = flash ? '#FFE4E6' : ch.c3;
-      rr(cx - dm.bw / 2 - 5, bodyTop - 2, 10, 14, 4); ctx.fill();
-      rr(cx + dm.bw / 2 - 5, bodyTop - 2, 10, 14, 4); ctx.fill();
-    }
-
-    /* دراع ورا */
-    ctx.fillStyle = ch.c3;
-    rr(cx - f.face * (dm.bw / 2) - 3, bodyTop + 6, 7, 20, 3.5); ctx.fill();
-
-    /* جسم */
-    const g = ctx.createLinearGradient(cx - dm.bw / 2, bodyTop, cx + dm.bw / 2, bodyTop + dm.bh);
-    g.addColorStop(0, ch.c1); g.addColorStop(1, ch.c2);
-    ctx.fillStyle = flash ? '#FFE4E6' : g;
-    rr(cx - dm.bw / 2 + lean, bodyTop, dm.bw, dm.bh, ch.id === 'sakhr' ? 6 : 8); ctx.fill();
-    ctx.strokeStyle = 'rgba(11,16,32,.55)'; ctx.lineWidth = 1; ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,.18)';
-    rr(cx - dm.bw / 2 + 3 + lean, bodyTop + 4, dm.bw - 6, 6, 3); ctx.fill();
-
-    /* راس */
-    ctx.fillStyle = flash ? '#FFE4E6' : g;
-    rr(cx - dm.hw / 2 + lean * 1.4, headTop, dm.hw, dm.hh, 6); ctx.fill();
-    ctx.strokeStyle = 'rgba(11,16,32,.55)'; ctx.stroke();
-
-    if (ch.id === 'lama') {
-      /* فيزور */
-      ctx.fillStyle = f.st === 'hit' ? '#FCA5A5' : ch.eye;
-      rr(cx - dm.hw / 2 + 3 + lean * 1.4, headTop + dm.hh * 0.34, dm.hw - 6, 4, 2); ctx.fill();
-      /* هوائيين */
-      ctx.strokeStyle = ch.c1; ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.moveTo(cx - 4 + lean, headTop); ctx.lineTo(cx - 8, headTop - 7); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(cx + 4 + lean, headTop); ctx.lineTo(cx + 8, headTop - 7); ctx.stroke();
-      ctx.fillStyle = ch.eye;
-      ctx.beginPath(); ctx.arc(cx - 8, headTop - 7.6, 1.5, 0, 7); ctx.fill();
-      ctx.beginPath(); ctx.arc(cx + 8, headTop - 7.6, 1.5, 0, 7); ctx.fill();
-    } else if (ch.id === 'sakhr') {
-      /* عين عريضة + حواجب */
-      ctx.fillStyle = '#0B1020';
-      rr(cx - 7 + lean * 1.4, headTop + dm.hh * 0.3, 14, 6, 3); ctx.fill();
-      ctx.fillStyle = f.st === 'hit' ? '#FCA5A5' : ch.eye;
-      rr(cx - 5 + lean * 1.4, headTop + dm.hh * 0.34, 10, 3, 1.5); ctx.fill();
-      ctx.fillStyle = ch.c3;
-      rr(cx - 8 + lean * 1.4, headTop + dm.hh * 0.18, 16, 3, 1.5); ctx.fill();
-      /* زعنفة */
-      ctx.fillStyle = ch.c1;
-      ctx.beginPath();
-      ctx.moveTo(cx - 2 + lean, headTop);
-      ctx.lineTo(cx + 6 + lean, headTop - 8);
-      ctx.lineTo(cx + 8 + lean, headTop);
-      ctx.closePath(); ctx.fill();
-    } else {
-      /* عين واحدة + هوائي */
-      const ex = cx + lean * 1.4 + f.face * 2.4, ey = headTop + dm.hh * 0.5;
-      ctx.fillStyle = '#0B1020';
-      rr(ex - 6, ey - 3.5, 12, 7, 3.5); ctx.fill();
-      ctx.fillStyle = f.st === 'hit' ? '#FCA5A5' : ch.eye;
-      ctx.beginPath(); ctx.arc(ex + f.face * 1.6, ey, 2.1, 0, 7); ctx.fill();
-      ctx.strokeStyle = ch.c1; ctx.lineWidth = 1.3;
-      ctx.beginPath(); ctx.moveTo(cx + lean, headTop); ctx.lineTo(cx - f.face * 3, headTop - 8); ctx.stroke();
-      ctx.fillStyle = '#FBBF24';
-      ctx.beginPath(); ctx.arc(cx - f.face * 3, headTop - 8.6, 2, 0, 7); ctx.fill();
-    }
+    drawBody(f, ch, dm, cx, by, bodyTop, headTop, flash, lean, walk, bodyCol);
 
     /* الدراع القدام / الضربة / البلوك / السوبر */
     const shoulderY = bodyTop + 10;
@@ -544,11 +475,260 @@ const FIGHT = (function () {
       }
     } else if (f.st === 'super') {
       drawSuper(f, cx, by, bodyTop, shoulderY, dm);
+    } else if (f.st === 'skill') {
+      drawSkill(f, cx, by, bodyTop, shoulderY, dm);
     } else {
       ctx.fillStyle = ch.c2;
       rr(cx + f.face * 6, bodyTop + 6, 8, 22, 3.5); ctx.fill();
     }
     ctx.restore();
+  }
+
+  /* ---------- أشكال الشخصيات ---------- */
+  function drawBody(f, ch, dm, cx, by, bodyTop, headTop, flash, lean, walk, bodyCol) {
+    const g = ctx.createLinearGradient(cx - dm.bw / 2, bodyTop, cx + dm.bw / 2, bodyTop + dm.bh);
+    g.addColorStop(0, ch.c1); g.addColorStop(1, ch.c2);
+    const fill = bodyCol || g;
+    const shape = ch.shape;
+
+    if (shape === 'snake') {
+      /* جسم ملفوف + جسم واقف + قلنسوة */
+      ctx.fillStyle = ch.c2;
+      ctx.beginPath(); ctx.ellipse(cx, by - 7, dm.bw * 0.95, 8, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = ch.c1;
+      ctx.beginPath(); ctx.ellipse(cx - 3, by - 14, dm.bw * 0.72, 6, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(cx - 9, by - 16); ctx.quadraticCurveTo(cx - 4, bodyTop + 16, cx - 4, headTop + 6);
+      ctx.lineTo(cx + 6, headTop + 6); ctx.quadraticCurveTo(cx + 8, bodyTop + 16, cx + 11, by - 16);
+      ctx.closePath(); ctx.fill();
+      /* قلنسوة */
+      ctx.fillStyle = ch.c2;
+      ctx.beginPath();
+      ctx.moveTo(cx + lean, headTop - 12);
+      ctx.quadraticCurveTo(cx - 24, headTop + 2, cx - 17, headTop + 22);
+      ctx.lineTo(cx + 17, headTop + 22);
+      ctx.quadraticCurveTo(cx + 24, headTop + 2, cx + lean, headTop - 12);
+      ctx.closePath(); ctx.fill();
+      /* راس */
+      ctx.fillStyle = flash ? '#FFE4E6' : ch.c1;
+      rr(cx - 9 + lean, headTop + 4, 18, 14, 6); ctx.fill();
+      ctx.fillStyle = '#0B1020'; rr(cx - 7 + lean, headTop + 9, 5, 4, 2); ctx.fill();
+      rr(cx + 2 + lean, headTop + 9, 5, 4, 2); ctx.fill();
+      ctx.fillStyle = ch.eye; rr(cx - 6 + lean, headTop + 10, 3, 2, 1); ctx.fill();
+      rr(cx + 3 + lean, headTop + 10, 3, 2, 1); ctx.fill();
+      /* لسان */
+      ctx.strokeStyle = '#F43F5E'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(cx + lean, headTop + 18); ctx.lineTo(cx - 2 + lean, headTop + 26);
+      ctx.moveTo(cx + lean, headTop + 18); ctx.lineTo(cx + 3 + lean, headTop + 26); ctx.stroke();
+      return;
+    }
+
+    if (shape === 'bird') {
+      /* رجلين + جسم + جناحين + راس بمنقار */
+      ctx.strokeStyle = ch.c3; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(cx - 4, by - 14); ctx.lineTo(cx - 6, by); ctx.moveTo(cx + 4, by - 14); ctx.lineTo(cx + 6, by); ctx.stroke();
+      ctx.strokeStyle = ch.c1; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(cx - 9, by); ctx.lineTo(cx - 3, by); ctx.moveTo(cx + 3, by); ctx.lineTo(cx + 9, by); ctx.stroke();
+      ctx.fillStyle = fill;
+      ctx.beginPath(); ctx.ellipse(cx, bodyTop + dm.bh * 0.55, dm.bw * 0.5, dm.bh * 0.6, 0, 0, 7); ctx.fill();
+      /* جناحين */
+      ctx.fillStyle = ch.c3;
+      const flap = Math.sin(f.walkPh * 0.6) * 4;
+      ctx.beginPath(); ctx.moveTo(cx - dm.bw * 0.45, bodyTop + 8);
+      ctx.quadraticCurveTo(cx - dm.bw * 1.4, bodyTop + 2 - flap, cx - dm.bw * 1.5, bodyTop + 26);
+      ctx.quadraticCurveTo(cx - dm.bw * 0.9, bodyTop + 20, cx - dm.bw * 0.4, bodyTop + 24); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(cx + dm.bw * 0.45, bodyTop + 8);
+      ctx.quadraticCurveTo(cx + dm.bw * 1.4, bodyTop + 2 - flap, cx + dm.bw * 1.5, bodyTop + 26);
+      ctx.quadraticCurveTo(cx + dm.bw * 0.9, bodyTop + 20, cx + dm.bw * 0.4, bodyTop + 24); ctx.closePath(); ctx.fill();
+      /* راس + منقار */
+      ctx.fillStyle = flash ? '#FFE4E6' : ch.c1;
+      ctx.beginPath(); ctx.arc(cx + lean, headTop + 8, 9, 0, 7); ctx.fill();
+      ctx.fillStyle = ch.c2;
+      ctx.beginPath(); ctx.moveTo(cx + lean + f.face * 7, headTop + 5); ctx.lineTo(cx + lean + f.face * 19, headTop + 10);
+      ctx.lineTo(cx + lean + f.face * 7, headTop + 13); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#0B1020';
+      ctx.beginPath(); ctx.arc(cx + lean + f.face * 3, headTop + 6, 2.1, 0, 7); ctx.fill();
+      return;
+    }
+
+    if (shape === 'beast') {
+      /* رجلين + جسم عريض + شعر + قرون/لبدة + عينين + سنان */
+      ctx.fillStyle = ch.c3;
+      rr(cx - dm.bw * 0.36 - 5, by - 18, 10, 18, 4); ctx.fill();
+      rr(cx + dm.bw * 0.36 - 5, by - 18, 10, 18, 4); ctx.fill();
+      ctx.fillStyle = fill;
+      ctx.beginPath(); ctx.ellipse(cx, bodyTop + dm.bh * 0.5, dm.bw * 0.55, dm.bh * 0.58, 0, 0, 7); ctx.fill();
+      /* شعر/لبدة على الحدود */
+      ctx.fillStyle = ch.c3;
+      for (let i = 0; i < 9; i++) {
+        const a = Math.PI * 0.12 + i * 0.34;
+        ctx.beginPath(); ctx.arc(cx + Math.cos(a) * dm.bw * 0.5, bodyTop + dm.bh * 0.5 + Math.sin(a) * dm.bh * 0.52, 4, 0, 7); ctx.fill();
+      }
+      /* راس */
+      ctx.fillStyle = flash ? '#FFE4E6' : ch.c1;
+      rr(cx - dm.hw / 2 + lean, headTop, dm.hw, dm.hh, 7); ctx.fill();
+      if (ch.id === 'asad') {
+        /* ودان أسد + خطم */
+        ctx.fillStyle = ch.c3;
+        ctx.beginPath(); ctx.arc(cx - dm.hw / 2 + 2, headTop + 1, 4, 0, 7); ctx.fill();
+        ctx.beginPath(); ctx.arc(cx + dm.hw / 2 - 2, headTop + 1, 4, 0, 7); ctx.fill();
+        ctx.fillStyle = '#FDE68A';
+        ctx.beginPath(); ctx.ellipse(cx + lean + f.face * 4, headTop + dm.hh * 0.72, 6, 4.5, 0, 0, 7); ctx.fill();
+      } else {
+        ctx.fillStyle = '#E2E8F0';
+        ctx.beginPath(); ctx.moveTo(cx - dm.hw / 2 + 2, headTop + 2); ctx.lineTo(cx - dm.hw / 2 - 6, headTop - 10);
+        ctx.lineTo(cx - dm.hw / 2 + 8, headTop - 2); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(cx + dm.hw / 2 - 2, headTop + 2); ctx.lineTo(cx + dm.hw / 2 + 6, headTop - 10);
+        ctx.lineTo(cx + dm.hw / 2 - 8, headTop - 2); ctx.closePath(); ctx.fill();
+      }
+      /* عينين + فم */
+      ctx.fillStyle = ch.eye; rr(cx - 8 + lean, headTop + 5, 6, 4, 2); ctx.fill(); rr(cx + 2 + lean, headTop + 5, 6, 4, 2); ctx.fill();
+      ctx.fillStyle = '#0B1020'; rr(cx - 7 + lean, headTop + 11, 14, 4, 2); ctx.fill();
+      return;
+    }
+
+    if (shape === 'scorpion') {
+      /* جسم منخفض + كلابات + ذيل مرفوع */
+      ctx.strokeStyle = ch.c3; ctx.lineWidth = 2.2;
+      for (let i = 0; i < 3; i++) {
+        const yy = by - (9 + i * 4);
+        ctx.beginPath(); ctx.moveTo(cx - 10, yy); ctx.lineTo(cx - 22, yy - 6); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx + 10, yy); ctx.lineTo(cx + 22, yy - 6); ctx.stroke();
+      }
+      ctx.fillStyle = fill;
+      ctx.beginPath(); ctx.ellipse(cx, by - 15, dm.bw * 0.5, 11, 0, 0, 7); ctx.fill();
+      /* ذيل */
+      ctx.strokeStyle = ch.c2; ctx.lineWidth = 6; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(cx + f.face * 8, by - 22);
+      ctx.quadraticCurveTo(cx + f.face * 34, by - 30, cx + f.face * 30, by - 52);
+      ctx.quadraticCurveTo(cx + f.face * 26, by - 66, cx + f.face * 14, by - 66); ctx.stroke();
+      ctx.lineCap = 'butt';
+      ctx.fillStyle = ch.c1;
+      ctx.beginPath(); ctx.moveTo(cx + f.face * 14, by - 66); ctx.lineTo(cx + f.face * 8, by - 74);
+      ctx.lineTo(cx + f.face * 18, by - 72); ctx.closePath(); ctx.fill();
+      /* كلابات */
+      ctx.fillStyle = ch.c2;
+      ctx.beginPath(); ctx.moveTo(cx - 14, by - 22); ctx.quadraticCurveTo(cx - 28, by - 30, cx - 26, by - 42);
+      ctx.quadraticCurveTo(cx - 20, by - 36, cx - 14, by - 30); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(cx + 14, by - 22); ctx.quadraticCurveTo(cx + 28, by - 30, cx + 26, by - 42);
+      ctx.quadraticCurveTo(cx + 20, by - 36, cx + 14, by - 30); ctx.closePath(); ctx.fill();
+      /* عينين */
+      ctx.fillStyle = ch.eye;
+      ctx.beginPath(); ctx.arc(cx - 4, by - 18, 2.2, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(cx + 4, by - 18, 2.2, 0, 7); ctx.fill();
+      return;
+    }
+
+    if (shape === 'human') {
+      /* بشري: نينجا أو فرعون */
+      ctx.fillStyle = ch.c3;
+      rr(cx - 9, by - 28, 7, 28, 3); ctx.fill();
+      rr(cx + 2, by - 28, 7, 28, 3); ctx.fill();
+      const isNinja = ch.id === 'zell';
+      /* جسم */
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(cx - 11 + lean, bodyTop);
+      ctx.lineTo(cx + 11 + lean, bodyTop);
+      ctx.lineTo(cx + 9, by - 26);
+      ctx.lineTo(cx - 9, by - 26);
+      ctx.closePath(); ctx.fill();
+      if (isNinja) {
+        ctx.fillStyle = '#B91C1C'; rr(cx - 10, by - 34, 20, 5, 2); ctx.fill();
+        /* وشاح */
+        ctx.fillStyle = '#DC2626';
+        ctx.beginPath(); ctx.moveTo(cx + f.face * 8, bodyTop + 2);
+        ctx.quadraticCurveTo(cx + f.face * 26, bodyTop + 6, cx + f.face * 30, bodyTop + 20);
+        ctx.quadraticCurveTo(cx + f.face * 20, bodyTop + 14, cx + f.face * 9, bodyTop + 12);
+        ctx.closePath(); ctx.fill();
+        /* سيف على الضهر */
+        ctx.strokeStyle = '#94A3B8'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(cx - f.face * 11, bodyTop + 4); ctx.lineTo(cx - f.face * 20, bodyTop - 28); ctx.stroke();
+        /* راس بقناع */
+        ctx.fillStyle = ch.c3; rr(cx - 9 + lean, headTop, 18, 20, 8); ctx.fill();
+        ctx.fillStyle = '#D9A066'; rr(cx - 6 + lean, headTop + 5, 12, 10, 4); ctx.fill();
+        ctx.fillStyle = '#0B1020'; rr(cx - 5 + lean, headTop + 8, 10, 3.4, 1.6); ctx.fill();
+      } else {
+        /* فرعون: نقبة + صدر + غطاء راس */
+        ctx.fillStyle = '#F8FAFC';
+        ctx.beginPath(); ctx.moveTo(cx - 12, by - 44); ctx.lineTo(cx + 12, by - 44);
+        ctx.lineTo(cx + 9, by - 20); ctx.lineTo(cx - 9, by - 20); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = ch.c1; ctx.lineWidth = 1.4; ctx.stroke();
+        ctx.fillStyle = '#D9A066'; rr(cx - 8 + lean, headTop + 2, 16, 16, 6); ctx.fill();
+        ctx.fillStyle = ch.c2;
+        ctx.beginPath(); ctx.moveTo(cx - 13 + lean, headTop - 2); ctx.lineTo(cx + 13 + lean, headTop - 2);
+        ctx.lineTo(cx + 15 + lean, headTop + 15); ctx.lineTo(cx - 15 + lean, headTop + 15); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#F8FAFC';
+        for (let i = 0; i < 3; i++) { rr(cx - 12 + i * 8 + lean, headTop - 2, 3, 17, 1); ctx.fill(); }
+        ctx.fillStyle = '#0B1020'; rr(cx - 6 + lean, headTop + 6, 4, 3, 1.5); ctx.fill(); rr(cx + 2 + lean, headTop + 6, 4, 3, 1.5); ctx.fill();
+        ctx.fillStyle = ch.c2; rr(cx - 2 + lean, headTop + 15, 4, 8, 2); ctx.fill();
+      }
+      return;
+    }
+
+    /* روبوت (افتراضي) */
+    ctx.fillStyle = ch.c3;
+    const legW = shape === 'slim' ? 5 : shape === 'heavy' ? 11 : 8;
+    rr(cx - dm.bw * 0.36 - legW / 2, by - 15 + Math.max(0, walk * 1.6), legW, 15, 3); ctx.fill();
+    rr(cx + dm.bw * 0.36 - legW / 2, by - 15 + Math.max(0, -walk * 1.6), legW, 15, 3); ctx.fill();
+    if (shape === 'heavy') {
+      ctx.fillStyle = flash ? '#FFE4E6' : ch.c3;
+      rr(cx - dm.bw / 2 - 5, bodyTop - 2, 10, 14, 4); ctx.fill();
+      rr(cx + dm.bw / 2 - 5, bodyTop - 2, 10, 14, 4); ctx.fill();
+    }
+    ctx.fillStyle = ch.c3;
+    rr(cx - f.face * (dm.bw / 2) - 3, bodyTop + 6, 7, 20, 3.5); ctx.fill();
+    ctx.fillStyle = fill;
+    rr(cx - dm.bw / 2 + lean, bodyTop, dm.bw, dm.bh, shape === 'heavy' ? 6 : 8); ctx.fill();
+    ctx.strokeStyle = 'rgba(11,16,32,.55)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.18)';
+    rr(cx - dm.bw / 2 + 3 + lean, bodyTop + 4, dm.bw - 6, 6, 3); ctx.fill();
+    ctx.fillStyle = flash ? '#FFE4E6' : g;
+    rr(cx - dm.hw / 2 + lean * 1.4, headTop, dm.hw, dm.hh, 6); ctx.fill();
+    ctx.strokeStyle = 'rgba(11,16,32,.55)'; ctx.stroke();
+    if (shape === 'slim') {
+      ctx.fillStyle = f.st === 'hit' ? '#FCA5A5' : ch.eye;
+      rr(cx - dm.hw / 2 + 3 + lean * 1.4, headTop + dm.hh * 0.34, dm.hw - 6, 4, 2); ctx.fill();
+      ctx.strokeStyle = ch.c1; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(cx - 4 + lean, headTop); ctx.lineTo(cx - 8, headTop - 7); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx + 4 + lean, headTop); ctx.lineTo(cx + 8, headTop - 7); ctx.stroke();
+      ctx.fillStyle = ch.eye;
+      ctx.beginPath(); ctx.arc(cx - 8, headTop - 7.6, 1.5, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(cx + 8, headTop - 7.6, 1.5, 0, 7); ctx.fill();
+    } else if (shape === 'heavy') {
+      ctx.fillStyle = '#0B1020';
+      rr(cx - 7 + lean * 1.4, headTop + dm.hh * 0.3, 14, 6, 3); ctx.fill();
+      ctx.fillStyle = f.st === 'hit' ? '#FCA5A5' : ch.eye;
+      rr(cx - 5 + lean * 1.4, headTop + dm.hh * 0.34, 10, 3, 1.5); ctx.fill();
+      ctx.fillStyle = ch.c3;
+      rr(cx - 8 + lean * 1.4, headTop + dm.hh * 0.18, 16, 3, 1.5); ctx.fill();
+      ctx.fillStyle = ch.c1;
+      ctx.beginPath(); ctx.moveTo(cx - 2 + lean, headTop); ctx.lineTo(cx + 6 + lean, headTop - 8);
+      ctx.lineTo(cx + 8 + lean, headTop); ctx.closePath(); ctx.fill();
+    } else {
+      const ex = cx + lean * 1.4 + f.face * 2.4, ey = headTop + dm.hh * 0.5;
+      ctx.fillStyle = '#0B1020';
+      rr(ex - 6, ey - 3.5, 12, 7, 3.5); ctx.fill();
+      ctx.fillStyle = f.st === 'hit' ? '#FCA5A5' : ch.eye;
+      ctx.beginPath(); ctx.arc(ex + f.face * 1.6, ey, 2.1, 0, 7); ctx.fill();
+      ctx.strokeStyle = ch.c1; ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.moveTo(cx + lean, headTop); ctx.lineTo(cx - f.face * 3, headTop - 8); ctx.stroke();
+      ctx.fillStyle = '#FBBF24';
+      ctx.beginPath(); ctx.arc(cx - f.face * 3, headTop - 8.6, 2, 0, 7); ctx.fill();
+    }
+  }
+
+  function drawSkill(f, cx, by, bodyTop, shoulderY, dm) {
+    const sk = f.ch.skill || {};
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = f.ch.c2;
+    rr(cx + f.face * 8, shoulderY, f.face * 18, 8, 4); ctx.fill();
+    ctx.globalAlpha = 1;
+    if (sk.effect === 'bolt') {
+      ctx.fillStyle = f.ch.eye;
+      ctx.beginPath(); ctx.arc(cx + f.face * 34, shoulderY + 4, 4, 0, 7); ctx.fill();
+    }
   }
 
   function drawSuper(f, cx, by, bodyTop, shoulderY, dm) {
