@@ -166,9 +166,35 @@ async function memFetch(path, opts) {
   return res;
 }
 
+/* كل ملفات الذاكرة في مساحة التطبيق، الأحدث الأول.
+   بنبحث بالوسم appProperties أولًا (الاسم ممكن يتغيّر)، وبعدين بالاسم للنسخ القديمة
+   اللي اتعملت قبل ما الوسم يتضاف. الترتيب مقصود: `files[0]` من غير ترتيب كان
+   بيخلي كل جهاز يمسك نسخة مختلفة لما يبقى فيه أكتر من ملف. */
+async function memFindAll() {
+  const seen = new Map();
+  const add = (arr) => (arr || []).forEach(f => {
+    if (!f || !f.id || seen.has(f.id)) return;
+    seen.set(f.id, { id: f.id, name: f.name, modified: f.modifiedTime, size: Number(f.size || 0) });
+  });
+  const queries = [
+    "appProperties has { key='mono' and value='memory' } and trashed=false",
+    "name='" + MEM_FILE + "' and trashed=false"
+  ];
+  for (const q of queries) {
+    try {
+      const r = await memFetch('/drive/v3/files?spaces=appDataFolder&fields=files(id,name,modifiedTime,size)&orderBy=modifiedTime desc&pageSize=20&q=' + encodeURIComponent(q));
+      const d = await r.json().catch(() => null);
+      add(d && d.files);
+    } catch (e) { /* لو استعلام فشل، التاني بيكمّل */ }
+  }
+  return Array.from(seen.values());
+}
+
+/* الأحدث ملف واحد (باقي الكود بيستخدمه زي mono-keys.json) */
 async function memFind(name) {
+  if (name === MEM_FILE) { const all = await memFindAll(); return all.length ? all[0] : null; }
   const q = encodeURIComponent("name='" + name + "' and trashed=false");
-  const r = await memFetch('/drive/v3/files?spaces=appDataFolder&fields=files(id,name,modifiedTime)&q=' + q);
+  const r = await memFetch('/drive/v3/files?spaces=appDataFolder&fields=files(id,name,modifiedTime)&orderBy=modifiedTime desc&pageSize=5&q=' + q);
   const d = await r.json().catch(() => null);
   const f = d && d.files && d.files[0];
   return f ? { id: f.id, name: f.name, modified: f.modifiedTime } : null;
@@ -215,7 +241,7 @@ async function memBackup(remote) {
   } catch (e) { return null; }   /* النسخة الاحتياطية مش حرجة — مانفشلش المزامنة بسببها */
 }
 
-async function memWrite(name, obj, existingId) {
+async function memWrite(name, obj, existingId, guarded) {
   const content = JSON.stringify(obj);
   if (existingId) {
     try {
@@ -231,7 +257,13 @@ async function memWrite(name, obj, existingId) {
       /* الملف اتشال من برّه — بنعمله من جديد */
     }
   }
-  const mp = memMultipart({ name: name, parents: ['appDataFolder'] }, content);
+  /* حارس قبل الإنشاء: لو فيه أي ملف ذاكرة موجود، بنكتب عليه بدل ما نعمل واحد جديد.
+     ده اللي كان بيخلي نسختين يتكوّنوا لما البحث يرجّع فاضي في لحظة معيّنة. */
+  if (!guarded) {
+    const existing = await memFindAll().catch(() => []);
+    if (existing.length) return await memWrite(name, obj, existing[0].id, true);
+  }
+  const mp = memMultipart({ name: name, parents: ['appDataFolder'], appProperties: { mono: 'memory' } }, content);
   const r = await memFetch('/upload/drive/v3/files?uploadType=multipart&fields=id,name', {
     method: 'POST',
     headers: { 'Content-Type': mp.contentType },
@@ -321,6 +353,95 @@ function memRecord(ok, extra) {
   memRenderStatus();
 }
 
+/* بنسيب آخر ٥ نسخ احتياطية بس (الباقي بيتحول لسلة المهملات، مش بيتمسح نهائي) */
+const MEM_BACKUP_KEEP = 5;
+async function memPruneBackups(keep) {
+  const n = Number(keep || MEM_BACKUP_KEEP);
+  try {
+    const q = encodeURIComponent("name contains '" + MEM_BACKUP_PREFIX + "' and trashed=false");
+    const r = await memFetch('/drive/v3/files?spaces=appDataFolder&fields=files(id,name,createdTime)&orderBy=createdTime desc&pageSize=100&q=' + q);
+    const d = await r.json().catch(() => null);
+    const files = (d && d.files) || [];
+    for (const f of files.slice(n)) {
+      try {
+        await memFetch('/drive/v3/files/' + encodeURIComponent(f.id), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ trashed: true })
+        });
+      } catch (e) {}
+    }
+    return Math.max(0, files.length - n);
+  } catch (e) { return 0; }
+}
+
+/* ---------- توحيد النسخ ----------
+   لو لقينا أكتر من ملف ذاكرة (حصل لما جهاز يبدأ بذاكرة فاضية قبل ما يلاقي الملف
+   الموجود)، بنقرا الكل، الأساس هو الأحدث داخليًا، وبنضم اللي مش موجود:
+   وكلاء/مشاريع/مهام بالـid، المحادثات بالمفتاح، والسجل اتحاد مرتب بالتاريخ.
+   بعدها بنكتب على ملف الأساس وبنغيّر اسم الباقي (اسم جديد، مش مسح) عشان
+   مفيش جهاز يلاقي أكتر من ملف. */
+async function memRepairOnce(list) {
+  const loaded = [];
+  for (const f of (list || [])) {
+    try {
+      const o = await memRead(f.id);
+      if (o && o.state) loaded.push({ f: f, o: o });
+    } catch (e) {}
+  }
+  if (loaded.length < 2) return false;
+  loaded.sort((a, b) => Number(b.o.updatedAt || 0) - Number(a.o.updatedAt || 0));
+  const base = loaded[0];
+  const state = Object.assign({}, base.o.state || {});
+  const byId = (arr) => { const m = new Map(); (arr || []).forEach(x => { if (x && x.id && !m.has(x.id)) m.set(x.id, x); }); return m; };
+  ['agents', 'projects', 'tasks'].forEach(key => {
+    const m = byId(base.o.state && base.o.state[key]);
+    loaded.slice(1).forEach(other => ((other.o.state || {})[key] || []).forEach(x => { if (x && x.id && !m.has(x.id)) m.set(x.id, x); }));
+    state[key] = Array.from(m.values());
+  });
+  const chats = Object.assign({}, (base.o.state || {}).chats || {});
+  loaded.slice(1).forEach(other => {
+    const oc = (other.o.state || {}).chats || {};
+    Object.keys(oc).forEach(k => { if (!chats[k]) chats[k] = oc[k]; });
+  });
+  state.chats = chats;
+  const seen = new Set();
+  const log = [];
+  [].concat.apply([], loaded.map(x => (x.o.state || {}).log || []))
+    .sort((a, b) => Number(b.t || 0) - Number(a.t || 0))
+    .forEach(e => {
+      const k = Number(e.t || 0) + '|' + String(e.action || '') + '|' + String(e.detail || '');
+      if (seen.has(k)) return;
+      seen.add(k); log.push(e);
+    });
+  state.log = log.slice(0, 200);
+  state.updatedAt = Math.max.apply(null, loaded.map(x => Number((x.o.state || {}).updatedAt || 0)));
+
+  const merged = {
+    v: 1,
+    app: 'MONO',
+    updatedAt: Math.max.apply(null, loaded.map(x => Number(x.o.updatedAt || 0))),
+    device: base.o.device,
+    state: state
+  };
+  await memBackup(base.o);
+  const id = await memWrite(MEM_FILE, merged, base.f.id, true);
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  for (const other of loaded.slice(1)) {
+    try {
+      await memFetch('/drive/v3/files/' + encodeURIComponent(other.f.id), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'mono-memory.merged-' + stamp + '.json' })
+      });
+    } catch (e) {}
+  }
+  memSaveState({ files: { memory: id } });
+  try { logEvt('مزامنة سحابية', 'كان فيه ' + loaded.length + ' نسخ من ملف الذاكرة — اتوحدوا على الأحدث (' + state.agents.length + ' وكيل، ' + state.tasks.length + ' مهمة)', true); } catch (e) {}
+  try { toast('كان فيه نسخ متكررة من ملف الذاكرة — اتوحدوا على أحدث نسخة'); } catch (e) {}
+  return true;
+}
+
 /* ---------- المزامنة ---------- */
 async function memSync(opts) {
   const o = opts || {};
@@ -329,13 +450,16 @@ async function memSync(opts) {
   memBusy = true;
   try {
     const st = memLoad();
-    const files = st.files || {};
-    /* 1) الحالة (الوكلاء والمهام والإعدادات) */
-    let remote = null, remoteId = files.memory || null;
-    if (!remoteId) {
-      const f = await memFind(MEM_FILE);
-      if (f) { remoteId = f.id; }
+    const pinned = (st.files || {}).memory || null;
+    /* 0) لو فيه أكتر من ملف ذاكرة: نوحّدهم على الأحدث قبل أي قراءة أو كتابة */
+    let list = await memFindAll();
+    if (list.length > 1) {
+      await memRepairOnce(list);
+      list = await memFindAll();
     }
+    /* 1) الحالة (الوكلاء والمهام والإعدادات) */
+    let remote = null;
+    let remoteId = (pinned && list.some(f => f.id === pinned)) ? pinned : (list.length ? list[0].id : null);
     if (remoteId) {
       try { remote = await memRead(remoteId); }
       catch (e) { if (!e.notFound) throw e; remoteId = null; remote = null; }
@@ -365,7 +489,7 @@ async function memSync(opts) {
     let needPush = !firstSync && !merged && (!remote || (localAt > remoteAt && (localSub > 0 || remoteSub === 0)));
     let memId = remoteId;
     if (needPush) {
-      if (remote) await memBackup(remote);
+      if (remote) { await memBackup(remote); await memPruneBackups(MEM_BACKUP_KEEP); }
       memId = await memWrite(MEM_FILE, memMemoryPayload(), remoteId);
     }
 
