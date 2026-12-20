@@ -106,6 +106,10 @@ const MEM_EXTRACTOR = `إنت مستخرج معلومات لمساعد شخصي 
 
 /* ---------- نقطة الدخول ---------- */
 export default {
+  /* cron كل ٥ دقايق: تذكيرات مستحقة + الملخص الأسبوعي */
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(scheduledHandler(env));
+  },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     try {
@@ -258,6 +262,17 @@ async function onWebhook(request, env, ctx) {
 
   const raw = typeof msg.text === 'string' ? msg.text : (typeof msg.caption === 'string' ? msg.caption : '');
   const media = tgMedia(msg);                    // صورة/فيديو/فويس/ملف — أو null
+
+  /* أزرار الشريط الثابت: ☰ القائمة / إخفاء / أو أي زرار بيبعت أمره */
+  const route = raw ? keyRouteOf(raw) : '';
+  if (route === 'open' || route === 'hide') {
+    ctx.waitUntil(showKeyboard(env, chatId, route === 'open'));
+    return text('ok', 200);
+  }
+  if (route) {
+    ctx.waitUntil(onCommand(env, chatId, route, ''));
+    return text('ok', 200);
+  }
 
   const words = raw.trim().split(/\s+/);
   const cmd = words[0].toLowerCase().split('@')[0];
@@ -424,16 +439,77 @@ async function onCommand(env, chatId, cmd, rest) {
         }
       }
     } else if (cmd === '/start') {
-      await tg(env, 'sendMessage', { chat_id: chatId, text: GREETING });
+      await tg(env, 'sendMessage', { chat_id: chatId, text: GREETING, reply_markup: kbCollapsed() });
+    } else if (cmd === '/app') {
+      await tg(env, 'sendMessage', {
+        chat_id: chatId,
+        disable_web_page_preview: true,
+        text: '📱 تطبيق MONO:\n' + APP_URL + '\n\n' +
+          'من جوه تيليجرام: زرار القايمة (☰) جنب خانة الكتابة بيفتحه كـMini App.\n' +
+          'لو تسجيل الدخول بجوجل ماكملش جوه تيليجرام، افتح نفس اللينك في المتصفح وهيشتغل عادي.'
+      });
+    } else if (cmd === '/apps') {
+      await tg(env, 'sendMessage', {
+        chat_id: chatId,
+        text: await appsText(env),
+        reply_markup: appsKeyboard(env),
+        disable_web_page_preview: true
+      });
+    } else if (cmd === '/balance') {
+      const body = await balanceText(env);
+      for (const part of chunk(body, TG_MAX)) {
+        await tg(env, 'sendMessage', { chat_id: chatId, text: part, disable_web_page_preview: true });
+      }
+    } else if (cmd === '/find') {
+      const body = await findAcross(env, chatId, rest);
+      for (const part of chunk(body, TG_MAX)) {
+        await tg(env, 'sendMessage', { chat_id: chatId, text: part, disable_web_page_preview: true });
+      }
+    } else if (cmd === '/save') {
+      const r = await saveIdea(env, chatId, rest);
+      await tg(env, 'sendMessage', {
+        chat_id: chatId,
+        text: r.ok
+          ? 'اتحفظت ✅ في ' + (r.item.project ? 'مشروع «' + r.item.project + '»' : 'ملاحظاتك') + ' · ' + fmtCairo(r.item.at) + '\n(عندك ' + r.count + ' ملاحظة محفوظة — تدوّر عليها بـ/find)'
+          : r.why
+      });
+    } else if (cmd === '/remind') {
+      const arg = str(rest);
+      if (!arg) {
+        let list = [];
+        try { list = (await env.MONO_KV.get(REM_KEY(chatId), 'json')) || []; } catch (e) { list = []; }
+        const up = (Array.isArray(list) ? list : []).slice().sort((a, b) => a.at - b.at);
+        await tg(env, 'sendMessage', {
+          chat_id: chatId,
+          text: '⏰ التذكيرات:\n' + (up.length ? up.map((r) => '• ' + fmtCairo(r.at) + ' — ' + r.text).join('\n') : 'مفيش تذكيرات.') +
+            '\n\nأضف واحد: /remind 30m اشرب مية · /remind 19:30 مكالمة'
+        });
+      } else {
+        const m = arg.match(/^(\S+)\s+([\s\S]+)$/);
+        const r = m ? await addReminder(env, chatId, m[1], m[2]) : { ok: false, why: 'اكتب الوقت وبعده النص: /remind 30m اشرب مية' };
+        await tg(env, 'sendMessage', {
+          chat_id: chatId,
+          text: r.ok ? 'تمام ⏰ هفكرك ' + fmtCairo(r.item.at) + ':\n' + r.item.text : r.why
+        });
+      }
+    } else if (cmd === '/summary') {
+      const body = await weeklySummary(env, chatId);
+      for (const part of chunk(body, TG_MAX)) {
+        await tg(env, 'sendMessage', { chat_id: chatId, text: part, disable_web_page_preview: true });
+      }
     } else if (cmd === '/help') {
       await tg(env, 'sendMessage', {
         chat_id: chatId,
+        reply_markup: kbCollapsed(),
         text: 'أنا MONO 🤖\nابعتلي أي حاجة مكتوبة وأنا أرد عليك.\n\n' +
-          '/start تحية من الأول\n/reset امسح ذاكرة المحادثة (آخر 10 رسايل)\n' +
-          '/memory اللي فاكره عنك\n/forget امسح الذاكرة الطويلة\n' +
-          '/projects المشاريع (وتختار منها)\n/project اسم المشروع اللي البوت شغال عليه (و /project off للخروج)\n' +
-          '/agents وكلاء المشروع الحالي\n/agent رقم أو اسم تكلم بصفته (و /agent off للرجوع)\n' +
-          '/tasks مهام المشروع الحالي\n/voice on|off الرد الصوتي\n/stickers on|off ستيكر التعبير\n/help الرسالة دي'
+          '📁 /projects المشاريع (واختيار مشروع) · /project المشروع الحالي\n' +
+          '✅ /tasks مهام المشروع · /agents الوكلاء · /agent تكلم بصفة وكيل\n' +
+          '🧩 /apps التطبيقات المربوطة · 📊 /balance الرصيد والاستهلاك\n' +
+          '🔎 /find بحث في المحادثات والمهام والسجل · 💾 /save احفظ فكرة\n' +
+          '⏰ /remind تذكير · 🗓 /summary ملخص الأسبوع\n' +
+          '📱 /app رابط التطبيق · 🧠 /memory اللي فاكره عنك · /forget امسحه\n' +
+          '🔁 /reset امسح آخر 10 رسايل · 🔊 /voice on|off · 🙂 /stickers on|off\n\n' +
+          'والأزرار تحت خانة الكتابة بتعمل نفس الحاجات.'
       });
     } else if (cmd === '/reset') {
       await env.MONO_KV.delete(KV_KEY(chatId));
@@ -466,6 +542,16 @@ async function onProjectButton(env, chatId, cb) {
   try {
     await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
     const data = str(cb && cb.data);
+    if (/^app:/.test(data)) {
+      const body = await appDetail(env, data.slice(4));
+      for (const part of chunk(body, TG_MAX)) await tg(env, 'sendMessage', { chat_id: chatId, text: part, disable_web_page_preview: true });
+      return;
+    }
+    if (/^bal:/.test(data)) {
+      const body = await balanceText(env);
+      for (const part of chunk(body, TG_MAX)) await tg(env, 'sendMessage', { chat_id: chatId, text: part, disable_web_page_preview: true });
+      return;
+    }
     if (!/^proj:/.test(data)) return;
     const app = await getAppRaw(env);
     const list = app.ok ? projectList(parseApp(app.raw)) : [];
@@ -480,6 +566,503 @@ async function onProjectButton(env, chatId, cb) {
     }
     await tg(env, 'sendMessage', { chat_id: chatId, text: 'تمام، من دلوقتي شغالين على مشروع "' + pick.name + '" ✅' });
   } catch (e) { /* الأزرار مش حرجة */ }
+}
+
+/* ================= v78: أزرار + قايمة أوامر + تطبيقات + رصيد + بحث/حفظ/تذكير/ملخص ================= */
+
+const APP_URL = 'https://marwanmetowlly.github.io/MONO/';
+const KB_OPEN = '☰ القائمة';
+const KB_HIDE = '🙈 إخفاء';
+const KB_APP = '📱 التطبيق';
+
+/* أزرار الشريط: النص اللي بيتبعت = نفس الأمر */
+const KEY_ROUTES = [
+  { label: 'المشاريع', cmd: '/projects' },
+  { label: 'المهام', cmd: '/tasks' },
+  { label: 'الوكلاء', cmd: '/agents' },
+  { label: 'التطبيقات', cmd: '/apps' },
+  { label: 'الرصيد', cmd: '/balance' },
+  { label: 'تذكير', cmd: '/remind' },
+  { label: 'التطبيق', cmd: '/app' }
+];
+
+const MY_COMMANDS = [
+  { command: 'projects', description: 'المشاريع واختيار مشروع' },
+  { command: 'project', description: 'المشروع الحالي' },
+  { command: 'tasks', description: 'مهام المشروع' },
+  { command: 'agents', description: 'وكلاء المشروع' },
+  { command: 'apps', description: 'التطبيقات المربوطة' },
+  { command: 'balance', description: 'الرصيد والاستهلاك' },
+  { command: 'memory', description: 'اللي فاكره عنك' },
+  { command: 'find', description: 'بحث في الشغل القديم' },
+  { command: 'save', description: 'حفظ فكرة' },
+  { command: 'remind', description: 'تذكير بعد شوية' },
+  { command: 'summary', description: 'ملخص الأسبوع' },
+  { command: 'app', description: 'فتح التطبيق' },
+  { command: 'help', description: 'كل الأوامر' }
+];
+
+const SAVED_KEY = (chatId) => 'saved:' + chatId;
+const REM_KEY = (chatId) => 'rem:' + chatId;
+const WEEKLY_KEY = (chatId) => 'weekly:' + chatId;
+const USE_KEY = (day) => 'use:gemini:' + day;
+
+function kbCollapsed() {
+  return {
+    keyboard: [[{ text: KB_OPEN }, { text: KB_APP }]],
+    resize_keyboard: true,
+    is_persistent: true
+  };
+}
+
+function kbExpanded() {
+  return {
+    keyboard: [
+      [{ text: '📁 المشاريع' }, { text: '✅ المهام' }, { text: '🤖 الوكلاء' }],
+      [{ text: '🧩 التطبيقات' }, { text: '📊 الرصيد' }, { text: '⏰ تذكير' }],
+      [{ text: KB_APP }, { text: KB_HIDE }]
+    ],
+    resize_keyboard: true,
+    is_persistent: true
+  };
+}
+
+/* تطبيع نص الزرار: نشيل الإيموجي والمسافات ونقارن بالكلام بس */
+function normAr(s) {
+  return String(s || '').replace(/[^\u0621-\u064A\u0660-\u0669a-zA-Z0-9]+/g, '').toLowerCase();
+}
+
+function keyRouteOf(text) {
+  const n = normAr(text);
+  if (!n) return '';
+  if (n === normAr(KB_OPEN)) return 'open';
+  if (n === normAr(KB_HIDE)) return 'hide';
+  const hit = KEY_ROUTES.find((r) => normAr(r.label) === n);
+  return hit ? hit.cmd : '';
+}
+
+/* فتح/قفل الشريط: بنبعت رسالة قصيرة مع الكيبورد الجديد */
+async function showKeyboard(env, chatId, expanded) {
+  try {
+    await tg(env, 'sendMessage', {
+      chat_id: chatId,
+      text: expanded ? 'تحت أمرك 👇' : 'قفلت القايمة. لو احتجتها تاني: ☰ القائمة',
+      reply_markup: expanded ? kbExpanded() : kbCollapsed()
+    });
+    return true;
+  } catch (e) { return false; }
+}
+
+/* قايمة الأوامر + زرار القايمة (Mini App) */
+async function setupBotUi(env) {
+  const out = { commands: false, menu: false };
+  try { await tg(env, 'setMyCommands', { commands: MY_COMMANDS }); out.commands = true; } catch (e) { out.commandsError = String((e && e.message) || e); }
+  const chat = envStr(env, 'ALLOWED_CHAT_ID');
+  try {
+    await tg(env, 'setChatMenuButton', Object.assign(
+      chat ? { chat_id: Number(chat) } : {},
+      { menu_button: { type: 'web_app', text: 'MONO', web_app: { url: APP_URL } } }
+    ));
+    out.menu = true;
+  } catch (e) { out.menuError = String((e && e.message) || e); }
+  return out;
+}
+
+/* ---------- وقت القاهرة ---------- */
+function cairoParts(ts) {
+  const d = new Date(ts || Date.now());
+  const fmt = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Cairo', weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: false
+  });
+  const p = {};
+  fmt.formatToParts(d).forEach((x) => { p[x.type] = x.value; });
+  return p;
+}
+
+const CAIRO_DAY = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+function cairoToday(ts) {
+  const p = cairoParts(ts);
+  return p.year + '-' + p.month + '-' + p.day;
+}
+
+/* ساعة القاهرة (حائط) → UTC timestamp */
+function cairoWallToUtc(y, m, d, hh, mm) {
+  for (const off of [2, 3]) {
+    const ts = Date.UTC(y, m - 1, d, hh - off, mm);
+    const p = cairoParts(ts);
+    if (Number(p.day) === d && Number(p.hour) === hh && Number(p.minute) === mm) return ts;
+  }
+  return 0;
+}
+
+function fmtCairo(ts) {
+  return new Date(ts).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' });
+}
+
+/* ---------- عدّاد Gemini المحلي ---------- */
+async function bumpGeminiUsage(env, usage) {
+  try {
+    const day = cairoToday();
+    const cur = (await env.MONO_KV.get(USE_KEY(day), 'json')) || { req: 0, tok: 0 };
+    cur.req = (Number(cur.req) || 0) + 1;
+    cur.tok = (Number(cur.tok) || 0) + (Number(usage && usage.totalTokenCount) || 0);
+    await env.MONO_KV.put(USE_KEY(day), JSON.stringify(cur));
+  } catch (e) { /* العدّاد مش حرج */ }
+}
+
+async function geminiUsageToday(env) {
+  try {
+    const cur = (await env.MONO_KV.get(USE_KEY(cairoToday()), 'json')) || { req: 0, tok: 0 };
+    return { req: Number(cur.req) || 0, tok: Number(cur.tok) || 0 };
+  } catch (e) { return { req: 0, tok: 0 }; }
+}
+
+/* ---------- حدود التطبيقات ---------- */
+function num(n) { return Number(n || 0).toLocaleString('en-US'); }
+
+async function elevenUsage(env) {
+  const key = envStr(env, 'ELEVEN_API_KEY');
+  if (!key) return null;
+  const r = await fetch('https://api.elevenlabs.io/v1/user/subscription', { headers: { 'xi-api-key': key } });
+  if (!r.ok) throw new Error('ElevenLabs رجّع ' + r.status);
+  const d = await r.json();
+  return {
+    used: Number(d.character_count) || 0,
+    limit: Number(d.character_limit) || 0,
+    reset: Number(d.next_character_count_reset_unix) || 0,
+    tier: String(d.tier || '')
+  };
+}
+
+function rlFrom(res) {
+  const out = {};
+  try {
+    res.headers.forEach((v, k) => {
+      const lk = k.toLowerCase();
+      if (lk.indexOf('ratelimit') > -1) out[lk.replace(/^[a-z]+-ratelimit-/, '')] = v;
+    });
+  } catch (e) { /* headers مش متاحة */ }
+  return out;
+}
+
+async function pixabayLimit(env) {
+  const key = envStr(env, 'PIXABAY_KEY');
+  if (!key) return null;
+  const u = 'https://pixabay.com/api/?key=' + encodeURIComponent(key) + '&q=mono&per_page=3&safesearch=true';
+  const r = await fetch(u);
+  if (!r.ok) throw new Error('Pixabay رجّع ' + r.status);
+  const h = rlFrom(r);
+  await r.text().catch(() => '');
+  return { limit: h.limit || '', remaining: h.remaining || '', reset: h.reset || '' };
+}
+
+async function bufferLimit(env) {
+  const accs = bufferConfigured(env);
+  if (!accs.length) return null;
+  const key = String(env[accs[0].env] || '');
+  const r = await fetch(BUFFER_API, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: 'query { account { id } }' })
+  });
+  const h = rlFrom(r);
+  await r.text().catch(() => '');
+  return { limit: h.limit || '', remaining: h.remaining || '', reset: h.reset || '', account: accs[0].label };
+}
+
+/* ---------- /apps ---------- */
+const APP_LIST = [
+  { key: 'trello', label: 'Trello', emoji: '📋', env: 'TRELLO_KEY', what: 'بوردات وقوايم وكروت: قراءة، إضافة كارت، ونقل كارت.' },
+  { key: 'notion', label: 'Notion', emoji: '📝', env: 'NOTION_TOKEN', what: 'بحث في الصفحات والداتابيز، وقراءة محتوى أي صفحة.' },
+  { key: 'ticktick', label: 'TickTick', emoji: '✅', env: 'TICKTICK_CLIENT_ID', what: 'مشاريع TickTick، مهامها، وإضافة مهمة بموعد.' },
+  { key: 'calendar', label: 'Google Calendar', emoji: '📅', env: 'GOOGLE_CLIENT_ID', what: 'مواعيد النهاردة والجاي، وإضافة موعد.' },
+  { key: 'pixabay', label: 'Pixabay', emoji: '🔍', env: 'PIXABAY_KEY', what: 'بحث صور وفيديو مجاني مع اسم المصوّر.' },
+  { key: 'buffer', label: 'Buffer', emoji: '🔁', env: 'BUFFER_API_KEY_DIGITAL', what: 'قنوات Buffer والبوستات المجدولة (قراءة بس).' },
+  { key: 'eleven', label: 'ElevenLabs', emoji: '🎙', env: 'ELEVEN_API_KEY', what: 'التعليق الصوتي، والرصيد المتبقي من الاشتراك.' },
+  { key: 'zernio', label: 'Zernio', emoji: '🌐', env: 'ZERNIO_KEY', what: 'حسابات Zernio والنشر عليها.' },
+  { key: 'gemini', label: 'Gemini', emoji: '✨', env: 'GEMINI_API_KEY', what: 'الموديل اللي بيرد عليك في البوت وفي التطبيق.' },
+  { key: 'github', label: 'GitHub', emoji: '🐙', env: 'GITHUB_TOKEN', what: 'قراءة ريبو MONO: ملفات وآخر كوميتات.' }
+];
+
+function appConfigured(env, a) { return !!envStr(env, a.env); }
+
+function appsKeyboard(env) {
+  const rows = [];
+  const on = APP_LIST.filter((a) => appConfigured(env, a));
+  for (let i = 0; i < on.length; i += 2) {
+    rows.push(on.slice(i, i + 2).map((a) => ({ text: a.emoji + ' ' + a.label, callback_data: 'app:' + a.key })));
+  }
+  rows.push([{ text: '📊 الرصيد', callback_data: 'bal:show' }]);
+  return { inline_keyboard: rows };
+}
+
+async function appsText(env) {
+  const on = APP_LIST.filter((a) => appConfigured(env, a));
+  const off = APP_LIST.filter((a) => !appConfigured(env, a));
+  const lines = ['🧩 التطبيقات المربوطة (' + on.length + '):'];
+  on.forEach((a) => lines.push(a.emoji + ' ' + a.label + ' — ' + a.what));
+  if (off.length) lines.push('\nمش مربوط: ' + off.map((a) => a.label).join(' · '));
+  lines.push('\nدوس على أي تطبيق تحت تشوف حالته.');
+  return lines.join('\n');
+}
+
+async function appDetail(env, key) {
+  const a = APP_LIST.find((x) => x.key === key);
+  if (!a) return 'التطبيق ده مش معروف.';
+  if (!appConfigured(env, a)) return a.emoji + ' ' + a.label + '\nمش مربوط دلوقتي (مفيش ' + a.env + ' على السيرفر).';
+  const lines = [a.emoji + ' ' + a.label, a.what, '', 'الحالة: مربوط ✅'];
+  try {
+    if (a.key === 'eleven') {
+      const u = await elevenUsage(env);
+      if (u && u.limit) lines.push('الرصيد: ' + num(u.used) + ' / ' + num(u.limit) + ' حرف' + (u.reset ? ' · هيتجدد ' + fmtCairo(u.reset * 1000).split(',')[0] : ''));
+    } else if (a.key === 'pixabay') {
+      const p = await pixabayLimit(env);
+      if (p && p.remaining) lines.push('الحد: فاضل ' + p.remaining + (p.limit ? ' من ' + p.limit : ''));
+    } else if (a.key === 'buffer') {
+      const b = await bufferLimit(env);
+      if (b && b.remaining) lines.push('الحد: فاضل ' + b.remaining + (b.limit ? ' من ' + b.limit : '') + ' (' + b.account + ')');
+    } else if (a.key === 'gemini') {
+      const g = await geminiUsageToday(env);
+      lines.push('استهلاك النهاردة (تقدير محلي): ' + g.req + ' طلب · ~' + num(g.tok) + ' توكن');
+    } else if (a.key === 'trello') {
+      const b = await toolTrelloBoards(env);
+      lines.push('البوردات: ' + (Array.isArray(b) ? b.length : 0));
+    } else if (a.key === 'ticktick') {
+      const p = await toolTickProjects(env);
+      lines.push('المشاريع: ' + ((p && p.count) || 0));
+    }
+  } catch (e) {
+    lines.push('مقدرتش أسأل التطبيق دلوقتي: ' + String((e && e.message) || e).slice(0, 120));
+  }
+  lines.push('\nمفيش حد استهلاك معلن من التطبيق نفسه؟ هقولك صريح مش هخترع رقم.');
+  return lines.join('\n');
+}
+
+/* ---------- /balance ---------- */
+async function balanceText(env) {
+  const lines = ['📊 الرصيد والاستهلاك', 'آخر تحديث ' + new Date().toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' }), ''];
+  try {
+    const u = await elevenUsage(env);
+    if (u && u.limit) {
+      const pct = Math.round((u.used / u.limit) * 100);
+      lines.push('🎙 ElevenLabs');
+      lines.push(num(u.used) + ' / ' + num(u.limit) + ' حرف (' + pct + '%)');
+      if (u.reset) lines.push('هيتجدد ' + fmtCairo(u.reset * 1000).split(',')[0] + (u.tier ? ' · ' + u.tier : ''));
+      lines.push('');
+    } else {
+      lines.push('🎙 ElevenLabs: مش مربوط أو مفيش اشتراك.', '');
+    }
+  } catch (e) {
+    lines.push('🎙 ElevenLabs: مقدرتش أقرا الرصيد (' + String((e && e.message) || e).slice(0, 60) + ')', '');
+  }
+  const g = await geminiUsageToday(env);
+  lines.push('✨ Gemini');
+  lines.push(g.req + ' طلب النهاردة · ~' + num(g.tok) + ' توكن');
+  lines.push('(تقدير محلي بحسبه البوت — مفيش API رسمي للاستهلاك)', '');
+  try {
+    const p = await pixabayLimit(env);
+    if (p && p.remaining) lines.push('🔍 Pixabay: فاضل ' + p.remaining + (p.limit ? ' من ' + p.limit : '') + ' في الدقيقة');
+  } catch (e) { lines.push('🔍 Pixabay: مقدرتش أقرا الحد دلوقتي'); }
+  try {
+    const b = await bufferLimit(env);
+    if (b && b.remaining) lines.push('🔁 Buffer: فاضل ' + b.remaining + (b.limit ? ' من ' + b.limit : ''));
+  } catch (e) { lines.push('🔁 Buffer: مقدرش أقرا الحد دلوقتي'); }
+  lines.push('📋 Trello / Notion / TickTick: مفيش حد معلن من التطبيق نفسه.');
+  return lines.join('\n');
+}
+
+/* ---------- /find ---------- */
+function snippet(text, q, n) {
+  const s = String(text || '').replace(/\s+/g, ' ');
+  const i = s.toLowerCase().indexOf(String(q).toLowerCase());
+  const from = i > 20 ? i - 20 : 0;
+  return (from ? '…' : '') + s.slice(from, from + (n || 90)) + (s.length > from + (n || 90) ? '…' : '');
+}
+
+async function findAcross(env, chatId, q) {
+  const query = String(q || '').trim();
+  if (query.length < 2) return 'اكتب كلمة للبحث (حرفين على الأقل).';
+  const cur = await currentProject(env, chatId);
+  if (!cur.ok) return 'مش شايف بيانات التطبيق دلوقتي، فمش قادر أبحث.';
+  const obj = cur.obj || {};
+  const projects = projectList(obj);
+  const pname = (pid) => { const p = projects.find((x) => x.id === pid); return p ? p.name : ''; };
+  const ql = query.toLowerCase();
+  const hits = [];
+
+  // محادثات الوكلاء
+  const chats = (obj.chats && typeof obj.chats === 'object') ? obj.chats : {};
+  Object.keys(chats).forEach((k) => {
+    const parts = String(k).split(':');
+    const pid = parts.length > 1 ? parts[0] : '';
+    const aid = parts.length > 1 ? parts[1] : parts[0];
+    const ag = agentList(obj).find((a) => a.id === aid);
+    (chats[k] || []).forEach((m) => {
+      const t = String((m && m.text) || '');
+      if (t && t.toLowerCase().indexOf(ql) > -1) hits.push({ at: Number(m.t) || 0, where: pname(pid) + (ag ? ' · ' + ag.name : ''), text: snippet(t, query) });
+    });
+  });
+
+  // المهام
+  taskList(obj).forEach((t) => {
+    const blob = t.name + ' ' + (t.status || '');
+    if (blob.toLowerCase().indexOf(ql) > -1) hits.push({ at: 0, where: pname(t.pid) + ' · مهمة', text: t.name + (t.status ? ' [' + t.status + ']' : '') });
+  });
+  // السجل
+  ((obj.log) || []).forEach((l) => {
+    const blob = String(l.action || '') + ' ' + String(l.detail || '');
+    if (blob.toLowerCase().indexOf(ql) > -1) hits.push({ at: Number(l.t) || 0, where: pname(l.pid) + ' · سجل', text: snippet(blob, query) });
+  });
+  // الملاحظات المحفوظة
+  const saved = await loadSaved(env, chatId);
+  saved.forEach((n) => { if (String(n.text || '').toLowerCase().indexOf(ql) > -1) hits.push({ at: Number(n.at) || 0, where: (n.project || 'ملاحظة'), text: snippet(n.text, query) }); });
+
+  if (!hits.length) return 'مفيش نتايج لـ«' + query + '» في محادثات الوكلاء ولا المهام ولا السجل ولا الملاحظات.';
+  hits.sort((a, b) => b.at - a.at);
+  const top = hits.slice(0, 5);
+  const lines = ['🔎 أقرب ' + top.length + ' نتيجة لـ«' + query + '»:'];
+  top.forEach((h, i) => {
+    lines.push('');
+    lines.push((i + 1) + ') ' + (h.where || '') + (h.at ? ' · ' + fmtCairo(h.at) : ''));
+    lines.push('   ' + h.text);
+  });
+  if (hits.length > top.length) lines.push('\n(فيه ' + (hits.length - top.length) + ' نتيجة كمان — ضيّق البحث شوية.)');
+  return lines.join('\n');
+}
+
+/* ---------- /save ---------- */
+async function loadSaved(env, chatId) {
+  try {
+    const list = await env.MONO_KV.get(SAVED_KEY(chatId), 'json');
+    return Array.isArray(list) ? list : [];
+  } catch (e) { return []; }
+}
+
+async function saveIdea(env, chatId, text) {
+  const t = String(text || '').trim();
+  if (!t) return { ok: false, why: 'مفيش نص أحفظه. اكتب: /save الفكرة' };
+  const cur = await currentProject(env, chatId);
+  const list = await loadSaved(env, chatId);
+  const item = { text: t.slice(0, 2000), at: Date.now(), pid: cur.project ? cur.project.id : '', project: cur.project ? cur.project.name : '' };
+  list.push(item);
+  try { await env.MONO_KV.put(SAVED_KEY(chatId), JSON.stringify(list.slice(-300))); } catch (e) { return { ok: false, why: 'مقدرتش أحفظ دلوقتي (KV).' }; }
+  await saveBotNotesToDrive(env, chatId).catch(() => {});
+  return { ok: true, item, count: list.length };
+}
+
+/* ---------- /remind ---------- */
+function parseWhen(s) {
+  const t = String(s || '').trim().toLowerCase();
+  let m = t.match(/^(\d{1,3})\s*(m|min|mins|minute|minutes|د|دق|دقيقه|دقيقة|دقايق)$/);
+  if (m) return Date.now() + Number(m[1]) * 60000;
+  m = t.match(/^(\d{1,2})\s*(h|hr|hrs|hour|hours|س|ساعه|ساعة|ساعات)$/);
+  if (m) return Date.now() + Number(m[1]) * 3600000;
+  m = t.match(/^(\d{1,2}):(\d{2})$/);
+  if (m) {
+    const p = cairoParts();
+    const hh = Number(m[1]), mm = Number(m[2]);
+    let ts = cairoWallToUtc(Number(p.year), Number(p.month), Number(p.day), hh, mm);
+    if (!ts || ts < Date.now() - 60000) {
+      const tomorrow = new Date(Date.now() + 86400000);
+      const p2 = cairoParts(tomorrow.getTime());
+      ts = cairoWallToUtc(Number(p2.year), Number(p2.month), Number(p2.day), hh, mm);
+    }
+    return ts || 0;
+  }
+  return 0;
+}
+
+async function addReminder(env, chatId, when, text) {
+  const at = parseWhen(when);
+  const body = String(text || '').trim();
+  if (!at) return { ok: false, why: 'مش فاهم الوقت. اكتب مثلاً: /remind 30m اشرب مية · أو /remind 19:30 مكالمة' };
+  if (!body) return { ok: false, why: 'محتاج نص التذكير. مثال: /remind 30m اشرب مية' };
+  let list = [];
+  try { list = (await env.MONO_KV.get(REM_KEY(chatId), 'json')) || []; } catch (e) { list = []; }
+  if (!Array.isArray(list)) list = [];
+  const item = { id: 'r' + Date.now().toString(36), at, text: body.slice(0, 300) };
+  list.push(item);
+  try { await env.MONO_KV.put(REM_KEY(chatId), JSON.stringify(list.slice(-50))); } catch (e) { return { ok: false, why: 'مقدرتش أحفظ التذكير.' }; }
+  return { ok: true, item };
+}
+
+async function deliverReminders(env, chatId) {
+  let list = [];
+  try { list = (await env.MONO_KV.get(REM_KEY(chatId), 'json')) || []; } catch (e) { return 0; }
+  if (!Array.isArray(list) || !list.length) return 0;
+  const now = Date.now();
+  const due = list.filter((r) => Number(r.at) <= now);
+  const keep = list.filter((r) => Number(r.at) > now);
+  for (const r of due) {
+    await tg(env, 'sendMessage', { chat_id: chatId, text: '⏰ تذكير: ' + r.text }).catch(() => {});
+  }
+  if (due.length) {
+    try { await env.MONO_KV.put(REM_KEY(chatId), JSON.stringify(keep)); } catch (e) {}
+  }
+  return due.length;
+}
+
+/* ---------- الملخص الأسبوعي ---------- */
+async function weeklySummary(env, chatId) {
+  const cur = await currentProject(env, chatId);
+  if (!cur.ok) return 'مش شايف بيانات التطبيق دلوقتي، فمش قادر أعمل ملخص.';
+  const obj = cur.obj || {};
+  const projects = projectList(obj);
+  const tasks = taskList(obj);
+  const weekAgo = Date.now() - 7 * 86400000;
+  const done = tasks.filter((t) => /done|اكتمل|complete/i.test(t.status || ''));
+  const stuck = tasks.filter((t) => /running|progress|قيد/i.test(t.status || ''));
+  const waiting = tasks.filter((t) => /approval|موافق/i.test(t.status || ''));
+  const proposed = tasks.filter((t) => /proposed|مقترح/i.test(t.status || ''));
+  const log = (obj.log || []).filter((l) => Number(l.t) >= weekAgo);
+  const pname = (pid) => { const p = projects.find((x) => x.id === pid); return p ? p.name : ''; };
+  const lines = ['🗓 ملخص آخر ٧ أيام'];
+  lines.push('المشاريع: ' + projects.length + ' · المهام: ' + tasks.length);
+  if (done.length) {
+    lines.push('', '✅ اتعمل (' + done.length + '):');
+    done.slice(0, 6).forEach((t) => lines.push('• ' + t.name + (t.pid ? ' — ' + pname(t.pid) : '')));
+  }
+  if (stuck.length || proposed.length) {
+    lines.push('', '⏳ واقف (' + (stuck.length + proposed.length) + '):');
+    stuck.concat(proposed).slice(0, 6).forEach((t) => lines.push('• ' + t.name + (t.status ? ' [' + t.status + ']' : '') + (t.pid ? ' — ' + pname(t.pid) : '')));
+  }
+  if (waiting.length) {
+    lines.push('', '👉 مستني مروان (' + waiting.length + '):');
+    waiting.slice(0, 6).forEach((t) => lines.push('• ' + t.name + (t.pid ? ' — ' + pname(t.pid) : '')));
+  }
+  if (log.length) {
+    lines.push('', '📋 آخر حركة (' + log.length + ' سطر في السجل):');
+    log.slice(0, 5).forEach((l) => lines.push('• ' + String(l.action || '') + (l.detail ? ': ' + String(l.detail).slice(0, 70) : '')));
+  }
+  if (!tasks.length) lines.push('', 'مفيش مهام في التطبيق لسه.');
+  return lines.join('\n');
+}
+
+async function maybeWeekly(env, chatId) {
+  const cfg = (await env.MONO_KV.get(WEEKLY_KEY(chatId), 'json').catch(() => null)) || { day: 0, hour: 19, last: '' };
+  const p = cairoParts();
+  const today = cairoToday();
+  const day = Number(cfg.day == null ? 0 : cfg.day);
+  const hour = Number(cfg.hour == null ? 19 : cfg.hour);
+  if (CAIRO_DAY[p.weekday] !== day) return false;
+  if (Number(p.hour) !== hour) return false;
+  if (cfg.last === today) return false;
+  const body = await weeklySummary(env, chatId);
+  for (const part of chunk(body, TG_MAX)) {
+    await tg(env, 'sendMessage', { chat_id: chatId, text: part, disable_web_page_preview: true }).catch(() => {});
+  }
+  try { await env.MONO_KV.put(WEEKLY_KEY(chatId), JSON.stringify(Object.assign({}, cfg, { last: today }))); } catch (e) {}
+  return true;
+}
+
+/* بيتنادى من الـcron كل ٥ دقايق */
+async function scheduledHandler(env) {
+  const chatId = envStr(env, 'ALLOWED_CHAT_ID');
+  if (!chatId) return;
+  await deliverReminders(env, chatId).catch(() => {});
+  await maybeWeekly(env, chatId).catch(() => {});
 }
 
 /* ---------- الرد على رسالة ---------- */
@@ -1056,6 +1639,8 @@ async function saveBotNotesToDrive(env, chatId) {
     pid = str(await env.MONO_KV.get(PROJ_KEY(chatId)));
     pname = str(await env.MONO_KV.get(PROJ_NAME_KEY(chatId)));
   } catch (e) { /* لو KV وقع بنكتب الملف من غير مشروع */ }
+  let saved = [];
+  try { saved = (await env.MONO_KV.get(SAVED_KEY(chatId), 'json')) || []; } catch (e) { saved = []; }
   const payload = JSON.stringify({
     source: 'telegram-bot',
     chat_id: chatId,
@@ -1063,7 +1648,8 @@ async function saveBotNotesToDrive(env, chatId) {
     project_id: pid,
     project_name: pname,
     summary: mem.summary,
-    notes: mem.notes
+    notes: mem.notes,
+    saved: Array.isArray(saved) ? saved.slice(-100) : []
   }, null, 2);
   await driveWriteFile(env, token, BOT_FILE, payload);
   return true;
@@ -1236,6 +1822,8 @@ async function geminiReply(env, history, mem, appMem, agent, chatId, mediaParts)
       raw = await res.text();
       try { data = JSON.parse(raw); } catch (e) { data = null; }
     }
+
+    if (res.ok && data && data.usageMetadata) await bumpGeminiUsage(env, data.usageMetadata);
 
     if (!res.ok) {
       const detail = (data && data.error && data.error.message) || raw.slice(0, 160);
@@ -1587,15 +2175,18 @@ async function setupWebhook(url, env) {
     await tg(env, 'setWebhook', {
       url: target,
       secret_token: env.WEBHOOK_SECRET,
-      allowed_updates: ['message'],
+      allowed_updates: ['message', 'callback_query'],
       drop_pending_updates: true
     });
+    const ui = await setupBotUi(env);
     const info = await tg(env, 'getWebhookInfo', {});
     return text(
       'تم ضبط الويبهوك ✅\n\n' +
       'العنوان: ' + target + '\n' +
       'الرسايل المستنية: ' + (info && info.pending_update_count || 0) + '\n' +
       (info && info.last_error_message ? 'آخر خطأ: ' + info.last_error_message + '\n' : '') +
+      '\nقايمة الأوامر: ' + (ui.commands ? 'اتظبطت' : 'فشلت') + '\n' +
+      'زرار القايمة (Mini App): ' + (ui.menu ? 'اتظبط' : 'فشل ' + (ui.menuError || '')) + '\n' +
       '\nافتح تيليجرام وابعت للبوت /start.'
     );
   } catch (e) {
