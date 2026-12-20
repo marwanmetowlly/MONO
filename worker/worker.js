@@ -2205,6 +2205,14 @@ async function setupWebhook(url, env) {
   if (!env.WEBHOOK_SECRET || url.searchParams.get('key') !== env.WEBHOOK_SECRET) {
     return text('ممنوع. لازم ?key= بنفس WEBHOOK_SECRET.', 403);
   }
+  if (url.searchParams.get('apps')) {
+    try {
+      const live = await appsLiveCheck(env);
+      return new Response(JSON.stringify(live, null, 1), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+    } catch (e) {
+      return text('خطأ: ' + ((e && e.message) || ''), 500);
+    }
+  }
   const target = url.origin + '/telegram';
   try {
     await tg(env, 'setWebhook', {
@@ -2227,6 +2235,137 @@ async function setupWebhook(url, env) {
   } catch (e) {
     return text('مش قدر يضبط الويبهوك: ' + ((e && e.message) || 'خطأ'), 500);
   }
+}
+
+/* ---------- فحص حي لكل تطبيق: GET /status?key=…&apps=1 ----------
+   بيسأل كل تطبيق على حقيقته بنفس المفاتيح المتظبطة على الـworker،
+   ويرجّع المسار + كود الرد + البيانات اللي رجعت. المفاتيح بتتمسح من المسار. */
+function maskUrl(u) {
+  return String(u).replace(/([?&](?:key|token|api_key|access_token|apiKey)=)[^&]*/gi, '$1***');
+}
+
+async function appsLiveCheck(env) {
+  const out = [];
+  const rec = async (key, label, url, init, pick) => {
+    const t0 = Date.now();
+    const row = { app: key, label: label, endpoint: maskUrl(url) };
+    try {
+      const r = await fetch(url, init || {});
+      row.status = r.status;
+      let d = null;
+      try { d = await r.json(); } catch (e) { d = null; }
+      row.ms = Date.now() - t0;
+      if (d === null) row.data = '(رد مش JSON)';
+      else if (!r.ok) row.error = (typeof d === 'object' ? JSON.stringify(d) : String(d)).slice(0, 300);
+      else row.data = pick ? pick(d, r) : '(ok)';
+    } catch (e) {
+      row.status = 0;
+      row.error = 'تعذر الاتصال: ' + String((e && e.message) || e).slice(0, 160);
+    }
+    out.push(row);
+  };
+  const absent = (key, label, why) => out.push({ app: key, label: label, status: 0, error: why });
+
+  /* 1) Trello */
+  try {
+    const c = await trelloCreds(env);
+    if (!c) absent('trello', 'Trello', 'مفيش TRELLO_KEY/TRELLO_TOKEN على الـworker');
+    else await rec('trello', 'Trello',
+      'https://api.trello.com/1/members/me/boards?fields=name&filter=open&key=' + encodeURIComponent(c.key) + '&token=' + encodeURIComponent(c.token),
+      {}, (d) => ({ boards: Array.isArray(d) ? d.length : 0, names: (Array.isArray(d) ? d : []).slice(0, 6).map((b) => b.name) }));
+  } catch (e) { absent('trello', 'Trello', String((e && e.message) || e)); }
+
+  /* 2) Notion */
+  try {
+    const t = await notionToken(env);
+    if (!t) absent('notion', 'Notion', 'مفيش NOTION_TOKEN على الـworker');
+    else {
+      await rec('notion', 'Notion /users/me', 'https://api.notion.com/v1/users/me',
+        { headers: { 'Authorization': 'Bearer ' + t, 'Notion-Version': NOTION_VER } },
+        (d) => ({ name: (d && d.name) || '', type: (d && d.type) || '', owner: (d && d.bot && d.bot.owner && d.bot.owner.type) || '' }));
+      await rec('notion', 'Notion /search', 'https://api.notion.com/v1/search',
+        { method: 'POST', headers: { 'Authorization': 'Bearer ' + t, 'Notion-Version': NOTION_VER, 'Content-Type': 'application/json' }, body: JSON.stringify({ page_size: 5 }) },
+        (d) => ({ results: (d && d.results || []).length, titles: (d && d.results || []).slice(0, 5).map((x) => ((x.title && x.title[0] && x.title[0].plain_text) || (x.properties && x.properties.title && x.properties.title.title && x.properties.title.title[0] && x.properties.title.title[0].plain_text) || x.object)) }));
+    }
+  } catch (e) { absent('notion', 'Notion', String((e && e.message) || e)); }
+
+  /* 3) TickTick */
+  try {
+    const t = await ticktickToken(env);
+    if (!t) absent('ticktick', 'TickTick', 'مفيش توكن TickTick في KV');
+    else await rec('ticktick', 'TickTick', TT_API + '/project',
+      { headers: { 'Authorization': 'Bearer ' + t } },
+      (d) => ({ projects: Array.isArray(d) ? d.length : 0, names: (Array.isArray(d) ? d : []).map((p) => p.name) }));
+  } catch (e) { absent('ticktick', 'TickTick', String((e && e.message) || e)); }
+
+  /* 4) Google Calendar */
+  try {
+    const t = await googleAccessToken(env);
+    if (!t) absent('calendar', 'Google Calendar', 'مفيش ربط جوجل في KV (محتاج /auth)');
+    else await rec('calendar', 'Google Calendar (primary events)', 'https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=3&singleEvents=true&timeMin=' + encodeURIComponent(new Date().toISOString()),
+      { headers: { 'Authorization': 'Bearer ' + t } },
+      (d) => ({ events: (d && d.items || []).length, titles: (d && d.items || []).slice(0, 3).map((e) => e.summary || '(بدون عنوان)') }));
+  } catch (e) { absent('calendar', 'Google Calendar', String((e && e.message) || e)); }
+
+  /* 5) Pixabay */
+  try {
+    const k = envStr(env, 'PIXABAY_KEY');
+    if (!k) absent('pixabay', 'Pixabay', 'مفيش PIXABAY_KEY على الـworker');
+    else await rec('pixabay', 'Pixabay', 'https://pixabay.com/api/?key=' + encodeURIComponent(k) + '&q=mono&per_page=3&safesearch=true',
+      {}, (d, r) => ({ totalHits: (d && d.totalHits) || 0, hits: ((d && d.hits) || []).length, remaining: r.headers.get('x-ratelimit-remaining') || '' }));
+  } catch (e) { absent('pixabay', 'Pixabay', String((e && e.message) || e)); }
+
+  /* 6) Buffer */
+  try {
+    const accs = bufferConfigured(env);
+    if (!accs.length) absent('buffer', 'Buffer', 'مفيش مفاتيح Buffer على الـworker');
+    for (const a of accs) {
+      const k = String(env[a.env] || '');
+      await rec('buffer', 'Buffer · ' + a.label, BUFFER_API,
+        { method: 'POST', headers: { 'Authorization': 'Bearer ' + k, 'Content-Type': 'application/json' }, body: JSON.stringify({ query: 'query { account { id name } }' }) },
+        (d) => ({ account: (d && d.data && d.data.account) || null, errors: (d && d.errors) || null }));
+    }
+  } catch (e) { absent('buffer', 'Buffer', String((e && e.message) || e)); }
+
+  /* 7) ElevenLabs */
+  try {
+    const k = envStr(env, 'ELEVEN_API_KEY');
+    if (!k) absent('eleven', 'ElevenLabs', 'مفيش ELEVEN_API_KEY على الـworker');
+    else await rec('eleven', 'ElevenLabs', 'https://api.elevenlabs.io/v1/user/subscription',
+      { headers: { 'xi-api-key': k } },
+      (d) => ({ tier: (d && d.tier) || '', used: (d && d.character_count) || 0, limit: (d && d.character_limit) || 0 }));
+  } catch (e) { absent('eleven', 'ElevenLabs', String((e && e.message) || e)); }
+
+  /* 8) Gemini — قايمة الموديلات بس، مفيش توليد ولا توكنز */
+  try {
+    const k = envStr(env, 'GEMINI_API_KEY');
+    if (!k) absent('gemini', 'Gemini', 'مفيش GEMINI_API_KEY على الـworker');
+    else await rec('gemini', 'Gemini (models list)', 'https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(k),
+      {}, (d) => ({ models: (d && d.models || []).length, first: (d && d.models && d.models[0] && d.models[0].name) || '' }));
+  } catch (e) { absent('gemini', 'Gemini', String((e && e.message) || e)); }
+
+  /* 9) GitHub */
+  try {
+    const k = envStr(env, 'GITHUB_TOKEN');
+    if (!k) absent('github', 'GitHub', 'مفيش GITHUB_TOKEN على الـworker');
+    else {
+      const h = { 'Authorization': 'Bearer ' + k, 'Accept': 'application/vnd.github+json', 'User-Agent': 'MONO-worker', 'X-GitHub-Api-Version': '2022-11-28' };
+      await rec('github', 'GitHub /user', 'https://api.github.com/user', { headers: h }, (d) => ({ login: (d && d.login) || '', name: (d && d.name) || '' }));
+      await rec('github', 'GitHub repo MONO', 'https://api.github.com/repos/marwanmetowlly/MONO', { headers: h },
+        (d) => ({ full_name: (d && d.full_name) || '', private: !!(d && d.private), can_push: !!(d && d.permissions && d.permissions.push) }));
+    }
+  } catch (e) { absent('github', 'GitHub', String((e && e.message) || e)); }
+
+  /* 10) Zernio */
+  try {
+    const k = await zernioKey(env);
+    if (!k) absent('zernio', 'Zernio', 'مفيش ZERNIO_KEY على الـworker');
+    else await rec('zernio', 'Zernio', ZERNIO_API + '/accounts',
+      { headers: { 'Authorization': 'Bearer ' + k } },
+      (d) => ({ accounts: ((d && d.data) || []).length, list: ((d && d.data) || []).map((a) => a.platform + ':' + (a.username || a.displayName || a.name || '')) }));
+  } catch (e) { absent('zernio', 'Zernio', String((e && e.message) || e)); }
+
+  return { checkedAt: new Date().toISOString(), apps: out };
 }
 
 async function webhookStatus(url, env) {
