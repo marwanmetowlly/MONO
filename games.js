@@ -1,0 +1,381 @@
+'use strict';
+/* MONO — صفحة الألعاب. أول لعبة: الثعبان (Snake) على canvas.
+   التحكم: أسهم/WASD على الكمبيوتر · سحب على اللوحة أو أزرار على الموبايل.
+   أعلى نتيجة محفوظة في localStorage. */
+
+const SN = (function () {
+  const COLS = 20, ROWS = 20;
+  const BEST_KEY = 'mono_snake_best_v1';
+  const BASE_STEP = 150, MIN_STEP = 75;
+
+  let canvas = null, ctx = null, host = null;
+  let cell = 0, pad = 0;
+  let mode = 'idle';                 /* idle | play | pause | over */
+  let snake = [], before = [], dir = { x: 1, y: 0 }, queue = [];
+  let food = { x: 0, y: 0 }, score = 0, eaten = 0, best = 0;
+  let stepMs = BASE_STEP, acc = 0, last = 0, raf = 0, dead = 0, pop = 0, t0 = 0;
+  let swipe = null;
+
+  const q = (id) => document.getElementById(id);
+
+  function readBest() {
+    try { return Math.max(0, parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0); } catch (e) { return 0; }
+  }
+  function writeBest(v) { try { localStorage.setItem(BEST_KEY, String(v)); } catch (e) {} }
+
+  function pageHTML() {
+    best = readBest();
+    return `
+    <div class="row between" style="margin-bottom:10px">
+      <h2 style="margin:0">🎮 الألعاب</h2>
+      <span class="badge s-done">جديد</span>
+    </div>
+    <div class="card sn-card">
+      <div class="sn-hud">
+        <div class="sn-hud-i"><span class="muted">النقاط</span><b id="snScore">0</b></div>
+        <div class="sn-hud-i"><span class="muted">أعلى نتيجة</span><b id="snBest">${best}</b></div>
+        <div class="sn-hud-i"><span class="muted">المستوى</span><b id="snLevel">1</b></div>
+      </div>
+      <div class="sn-stage" id="snStage">
+        <canvas id="snCanvas" aria-label="لوحة لعبة الثعبان"></canvas>
+        <div class="sn-ov" id="snOv">
+          <div class="sn-ov-in">
+            <div class="sn-ov-t" id="snOvT">الثعبان</div>
+            <div class="sn-ov-s" id="snOvS">اكل التفاح، وابعد عن الحيطة ونفسك</div>
+            <button class="primary" id="snBtn">ابدأ</button>
+          </div>
+        </div>
+      </div>
+      <div class="sn-pad">
+        <button class="sn-k sn-up" data-sn="up" aria-label="فوق">▲</button>
+        <button class="sn-k sn-left" data-sn="left" aria-label="شمال">◀</button>
+        <button class="sn-k sn-down" data-sn="down" aria-label="تحت">▼</button>
+        <button class="sn-k sn-right" data-sn="right" aria-label="يمين">▶</button>
+      </div>
+      <p class="muted sn-hint">الأسهم أو WASD · مسافة للإيقاف/الاستكمال · على الموبايل اسحب على اللوحة</p>
+    </div>
+    <div class="card">
+      <h3>قريب</h3>
+      <p class="muted">شطرنج · سوكوبان · ماريو — كل واحدة هتاخد صفحتها هنا.</p>
+    </div>`;
+  }
+
+  /* ---------- لوحة الرسم ---------- */
+  function fit() {
+    if (!canvas) return;
+    const stage = canvas.parentElement;
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(200, Math.min(stage.clientWidth - 12, 520));
+    cell = Math.floor(w / COLS);
+    const bw = cell * COLS, bh = cell * ROWS;
+    canvas.style.width = bw + 'px';
+    canvas.style.height = bh + 'px';
+    canvas.width = Math.round(bw * dpr);
+    canvas.height = Math.round(bh * dpr);
+    ctx = canvas.getContext('2d');
+    ctx.setTransform(canvas.width / bw, 0, 0, canvas.height / bh, 0, 0);
+    draw(0);
+  }
+
+  function draw(t) {
+    if (!ctx) return;
+    const W = cell * COLS, H = cell * ROWS;
+    ctx.clearRect(0, 0, W, H);
+
+    /* الخلفية */
+    const g = ctx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#0B1020');
+    g.addColorStop(1, '#121A33');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    /* شبكة خفيفة */
+    ctx.fillStyle = 'rgba(255,255,255,.045)';
+    for (let y = 0; y < ROWS; y++) {
+      for (let x = 0; x < COLS; x++) {
+        ctx.beginPath();
+        ctx.arc(x * cell + cell / 2, y * cell + cell / 2, 1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    /* التفاحة */
+    if (food && mode !== 'over') {
+      const pulse = 1 + Math.sin((performance.now() - t0) / 260) * 0.07;
+      const cx = food.x * cell + cell / 2, cy = food.y * cell + cell / 2;
+      const r = (cell * 0.34) * pulse;
+      ctx.save();
+      ctx.shadowColor = 'rgba(239,68,68,.55)';
+      ctx.shadowBlur = cell * 0.5;
+      const fg = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, r * 0.2, cx, cy, r);
+      fg.addColorStop(0, '#FF7A7A');
+      fg.addColorStop(1, '#E11D48');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(74,222,128,.9)';
+      ctx.lineWidth = Math.max(1.5, cell * 0.07);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r);
+      ctx.quadraticCurveTo(cx + cell * 0.12, cy - r - cell * 0.22, cx + cell * 0.24, cy - r - cell * 0.16);
+      ctx.stroke();
+    }
+
+    /* الثعبان */
+    if (!snake.length) return;
+    const n = snake.length;
+    const ease = Math.min(1, Math.max(0, t));
+    for (let i = n - 1; i >= 0; i--) {
+      const cur = snake[i];
+      const old = before[i] || cur;
+      const x = old.x + (cur.x - old.x) * ease;
+      const y = old.y + (cur.y - old.y) * ease;
+      const p = i / Math.max(1, n - 1);
+      const rr = (cell * 0.5 - Math.max(0.5, cell * 0.04)) * (1 - p * 0.16) * (i === 0 ? 1 + pop * 0.2 : 1);
+      const cx = x * cell + cell / 2, cy = y * cell + cell / 2;
+      const col = i === 0 ? '#8B5CF6' : mix('#3B82F6', '#8B5CF6', p);
+      ctx.save();
+      if (i === 0) { ctx.shadowColor = 'rgba(139,92,246,.75)'; ctx.shadowBlur = cell * 0.6; }
+      ctx.fillStyle = col;
+      roundRect(cx - rr, cy - rr, rr * 2, rr * 2, rr * 0.55);
+      ctx.fill();
+      ctx.restore();
+      if (i === 0) {
+        /* عيون */
+        const ex = dir.x, ey = dir.y;
+        const ox = ey !== 0 ? cell * 0.2 : 0, oy = ex !== 0 ? cell * 0.2 : 0;
+        ctx.fillStyle = '#fff';
+        const er = Math.max(1.2, cell * 0.1);
+        ctx.beginPath(); ctx.arc(cx + ex * cell * 0.14 + ox, cy + ey * cell * 0.14 + oy, er, 0, 7); ctx.fill();
+        ctx.beginPath(); ctx.arc(cx + ex * cell * 0.14 - ox, cy + ey * cell * 0.14 - oy, er, 0, 7); ctx.fill();
+        ctx.fillStyle = '#0B1020';
+        ctx.beginPath(); ctx.arc(cx + ex * cell * 0.18 + ox, cy + ey * cell * 0.18 + oy, er * 0.5, 0, 7); ctx.fill();
+        ctx.beginPath(); ctx.arc(cx + ex * cell * 0.18 - ox, cy + ey * cell * 0.18 - oy, er * 0.5, 0, 7); ctx.fill();
+      }
+    }
+
+    /* وميض الموت */
+    if (dead > 0) {
+      ctx.fillStyle = 'rgba(225,29,72,' + (dead * 0.45) + ')';
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  function roundRect(x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  function mix(a, b, t) {
+    const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+    const r = Math.round(((pa >> 16) & 255) * (1 - t) + ((pb >> 16) & 255) * t);
+    const g = Math.round(((pa >> 8) & 255) * (1 - t) + ((pb >> 8) & 255) * t);
+    const bl = Math.round((pa & 255) * (1 - t) + (pb & 255) * t);
+    return 'rgb(' + r + ',' + g + ',' + bl + ')';
+  }
+
+  /* ---------- منطق اللعبة ---------- */
+  function spawnFood() {
+    const free = [];
+    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+      if (!snake.some(s => s.x === x && s.y === y)) free.push({ x, y });
+    }
+    food = free.length ? free[Math.floor(Math.random() * free.length)] : { x: 0, y: 0 };
+  }
+
+  function reset() {
+    snake = [{ x: 8, y: 10 }, { x: 7, y: 10 }, { x: 6, y: 10 }];
+    before = snake.map(s => ({ x: s.x, y: s.y }));
+    dir = { x: 1, y: 0 };
+    queue = [];
+    score = 0; eaten = 0; stepMs = BASE_STEP; acc = 0; dead = 0; pop = 0;
+    spawnFood();
+    paint();
+  }
+
+  function paint() {
+    const s = q('snScore'), b = q('snBest'), l = q('snLevel');
+    if (s) s.textContent = String(score);
+    if (b) b.textContent = String(Math.max(best, score));
+    if (l) l.textContent = String(1 + Math.floor(eaten / 5));
+  }
+
+  function overlay(show, title, sub, btn) {
+    const ov = q('snOv');
+    if (!ov) return;
+    ov.classList.toggle('hidden', !show);
+    if (!show) return;
+    if (title) q('snOvT').textContent = title;
+    if (sub) q('snOvS').textContent = sub;
+    if (btn) q('snBtn').textContent = btn;
+  }
+
+  function start() {
+    reset();
+    mode = 'play';
+    overlay(false);
+    last = performance.now();
+    t0 = last;
+    loop(last);
+  }
+
+  function togglePause() {
+    if (mode === 'play') { mode = 'pause'; overlay(true, 'موقوف', 'دوس مسافة أو الزرار عشان تكمّل', 'كمّل'); }
+    else if (mode === 'pause') { mode = 'play'; overlay(false); last = performance.now(); loop(last); }
+  }
+
+  function gameOver() {
+    mode = 'over';
+    dead = 1;
+    const record = score > best;
+    if (record) { best = score; writeBest(best); }
+    paint();
+    overlay(true, record ? '🏆 رقم قياسي جديد!' : 'خلصت اللعبة', 'النقاط: ' + score + ' · أعلى نتيجة: ' + best, 'إعادة');
+    draw(1);
+  }
+
+  function turn(nd) {
+    const cur = queue.length ? queue[queue.length - 1] : dir;
+    if (nd.x === -cur.x && nd.y === -cur.y) return;
+    if (nd.x === cur.x && nd.y === cur.y) return;
+    if (queue.length < 2) queue.push(nd);
+  }
+
+  function step() {
+    if (queue.length) dir = queue.shift();
+    before = snake.map(s => ({ x: s.x, y: s.y }));
+    const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+    if (head.x < 0 || head.y < 0 || head.x >= COLS || head.y >= ROWS) return gameOver();
+    const hitSelf = snake.some((s, i) => i < snake.length - 1 && s.x === head.x && s.y === head.y);
+    if (hitSelf) return gameOver();
+    snake.unshift(head);
+    if (head.x === food.x && head.y === food.y) {
+      score += 10; eaten++; pop = 1;
+      stepMs = Math.max(MIN_STEP, BASE_STEP - eaten * 4);
+      spawnFood();
+      paint();
+    } else {
+      snake.pop();
+    }
+  }
+
+  function loop(ts) {
+    cancelAnimationFrame(raf);
+    const tick = (now) => {
+      if (mode !== 'play') return;
+      const dt = Math.min(120, now - last);
+      last = now;
+      acc += dt;
+      while (acc >= stepMs) { acc -= stepMs; step(); if (mode !== 'play') break; }
+      pop = Math.max(0, pop - dt / 180);
+      dead = Math.max(0, dead - dt / 220);
+      draw(acc / stepMs);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+  }
+
+  /* ---------- التحكم ---------- */
+  const KEYS = {
+    ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 }, ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 },
+    w: { x: 0, y: -1 }, s: { x: 0, y: 1 }, a: { x: -1, y: 0 }, d: { x: 1, y: 0 },
+    ' ': 'pause'
+  };
+
+  function onKey(e) {
+    if (!document.getElementById('snCanvas')) return;
+    const k = e.key && e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const m = KEYS[k];
+    if (!m) return;
+    e.preventDefault();
+    if (m === 'pause') {
+      if (mode === 'idle' || mode === 'over') start();
+      else togglePause();
+      return;
+    }
+    if (mode === 'idle' || mode === 'over') start();
+    turn(m);
+  }
+
+  function onTouchStart(e) {
+    const t = e.changedTouches[0];
+    swipe = { x: t.clientX, y: t.clientY };
+  }
+  function onTouchEnd(e) {
+    if (!swipe) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - swipe.x, dy = t.clientY - swipe.y;
+    swipe = null;
+    if (Math.abs(dx) < 22 && Math.abs(dy) < 22) return;
+    if (mode === 'idle' || mode === 'over') start();
+    if (Math.abs(dx) > Math.abs(dy)) turn({ x: dx > 0 ? 1 : -1, y: 0 });
+    else turn({ x: 0, y: dy > 0 ? 1 : -1 });
+  }
+
+  function bindPad() {
+    document.querySelectorAll('[data-sn]').forEach(b => {
+      b.onclick = () => {
+        const m = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } }[b.dataset.sn];
+        if (mode === 'idle' || mode === 'over') start();
+        if (m) turn(m);
+      };
+    });
+    const btn = q('snBtn');
+    if (btn) btn.onclick = () => { if (mode === 'pause') togglePause(); else start(); };
+  }
+
+  /* ---------- دورة الحياة ---------- */
+  function mount() {
+    const c = document.getElementById('snCanvas');
+    if (!c) return;
+    if (canvas === c) { fit(); return; }
+    teardown();
+    canvas = c;
+    ctx = c.getContext('2d');
+    host = document.getElementById('snStage');
+    best = readBest();
+    if (mode === 'idle' || mode === 'over') { reset(); }
+    fit();
+    paint();
+    bindPad();
+    c.addEventListener('touchstart', onTouchStart, { passive: true });
+    c.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', fit);
+    if (mode === 'play') { last = performance.now(); loop(last); }
+  }
+
+  function teardown() {
+    cancelAnimationFrame(raf);
+    window.removeEventListener('keydown', onKey);
+    window.removeEventListener('resize', fit);
+    if (canvas) {
+      canvas.removeEventListener('touchstart', onTouchStart);
+      canvas.removeEventListener('touchend', onTouchEnd);
+    }
+    canvas = null; ctx = null;
+  }
+
+  function afterRender(tab) {
+    if (tab === 'games') mount();
+    else if (canvas) { if (mode === 'play') mode = 'pause'; teardown(); }
+  }
+
+  return {
+    pageHTML,
+    afterRender,
+    start: () => { if (mode === 'idle' || mode === 'over') start(); },
+    turn,
+    state: () => ({ mode, score, best, len: snake.length, body: snake.map(s => ({ x: s.x, y: s.y })), head: snake[0] ? { x: snake[0].x, y: snake[0].y } : null, food: food ? { x: food.x, y: food.y } : null })
+  };
+})();
+
+window.MonoSnake = SN;
