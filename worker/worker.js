@@ -2436,17 +2436,44 @@ async function appVerifyIdToken(token, clientId) {
   return { email, via: 'id_token', sub: String(body.sub || '') };
 }
 
+/* شبكة أمان للـID token: جوجل نفسها تتحقق منه لو التحقق المحلي فشل لأي سبب */
+async function appTokenInfoIdToken(token, clientId) {
+  const r = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token));
+  if (!r.ok) return null;
+  const d = await r.json().catch(() => null);
+  if (!d) return null;
+  if (String(d.aud || '') !== String(clientId)) return null;
+  if (Number(d.exp || 0) * 1000 <= Date.now()) return null;
+  const email = String(d.email || '').toLowerCase();
+  if (!email) return null;
+  return { email, via: 'id_token_tokeninfo', sub: String(d.sub || '') };
+}
+
+/* إيميل صاحب التوكن من درايف — للجلسات القديمة اللي موافقتش على openid/email */
+async function appDriveEmail(token) {
+  try {
+    const r = await fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)', {
+      headers: { Authorization: 'Bearer ' + token }
+    });
+    if (!r.ok) return '';
+    const d = await r.json().catch(() => null);
+    return String((d && d.user && d.user.emailAddress) || '').toLowerCase();
+  } catch (e) { return ''; }
+}
+
 /* access token (لو التوكن الحالي مش فيه openid): tokeninfo بيأكد إنه توكن جوجل صادر للتطبيق */
 async function appAccessTokenInfo(token, clientId) {
   const r = await fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(token));
   if (!r.ok) return null;
   const d = await r.json().catch(() => null);
   if (!d) return null;
-  const aud = String(d.aud || d.azp || d.issued_to || '');
-  if (aud !== String(clientId)) return null;
-  const email = String(d.email || '').toLowerCase();
-  if (!email) return null;
   if (Number(d.expires_in || 0) <= 0) return null;
+  /* لو جوجل رجّعت aud، لازم يكون تطبيق MONO. لو مش راجع، بنعتمد على مطابقة الإيميل من درايف. */
+  const aud = String(d.aud || d.azp || d.issued_to || '');
+  if (aud && aud !== String(clientId)) return null;
+  let email = String(d.email || '').toLowerCase();
+  if (!email) email = await appDriveEmail(token);
+  if (!email) return null;
   return { email, via: 'access_token', sub: String(d.sub || '') };
 }
 
@@ -2459,6 +2486,7 @@ async function appIdentity(request, env) {
   if (!clientId) return { error: 'server_misconfigured' };
   const allowed = (envStr(env, 'ALLOWED_APP_EMAIL') || APP_DEFAULT_EMAIL).toLowerCase();
   let who = await appVerifyIdToken(token, clientId).catch(() => null);
+  if (!who && String(token).split('.').length === 3) who = await appTokenInfoIdToken(token, clientId).catch(() => null);
   if (!who) who = await appAccessTokenInfo(token, clientId).catch(() => null);
   if (!who) return { error: 'invalid_token' };
   if (who.email !== allowed) return { error: 'wrong_account', email: who.email };
@@ -2472,14 +2500,14 @@ const APP_SERVICES = {
     prefixes: ['v1beta/', 'v1/'],
     methods: ['GET', 'POST'],
     keyEnv: 'GEMINI_API_KEY',
-    applyKey: (h, key) => { h['x-goog-api-key'] = key; }
+    applyKey: (h, key) => { h.set('x-goog-api-key', key); }
   },
   eleven: {
     base: 'https://api.elevenlabs.io/',
     prefixes: ['v1/'],
     methods: ['GET', 'POST'],
     keyEnv: 'ELEVEN_API_KEY',
-    applyKey: (h, key) => { h['xi-api-key'] = key; }
+    applyKey: (h, key) => { h.set('xi-api-key', key); }
   },
   github: {
     base: 'https://api.github.com/',
@@ -2487,10 +2515,10 @@ const APP_SERVICES = {
     methods: ['GET'],
     keyEnv: 'GITHUB_TOKEN',
     applyKey: (h, key) => {
-      h['Authorization'] = 'Bearer ' + key;
-      h['Accept'] = 'application/vnd.github+json';
-      h['X-GitHub-Api-Version'] = '2022-11-28';
-      h['User-Agent'] = 'MONO-app';
+      h.set('Authorization', 'Bearer ' + key);
+      h.set('Accept', 'application/vnd.github+json');
+      h.set('X-GitHub-Api-Version', '2022-11-28');
+      h.set('User-Agent', 'MONO-app');
     }
   },
   notion: {
@@ -2499,8 +2527,8 @@ const APP_SERVICES = {
     methods: ['GET', 'POST'],
     keyEnv: 'NOTION_TOKEN',
     applyKey: (h, key) => {
-      h['Authorization'] = 'Bearer ' + key;
-      h['Notion-Version'] = '2022-06-28';
+      h.set('Authorization', 'Bearer ' + key);
+      h.set('Notion-Version', '2022-06-28');
     }
   },
   trello: {
@@ -2525,7 +2553,7 @@ const APP_SERVICES = {
     prefixes: ['openai/'],
     methods: ['POST'],
     keyEnv: 'GROQ_API_KEY',
-    applyKey: (h, key) => { h['Authorization'] = 'Bearer ' + key; }
+    applyKey: (h, key) => { h.set('Authorization', 'Bearer ' + key); }
   }
 };
 
@@ -2574,11 +2602,11 @@ async function appRoute(request, env, url) {
   target.search = url.search;
   if (svc.query) svc.query(target, env);
 
-  const headers = {};
+  const headers = new Headers();
   request.headers.forEach((v, k) => {
     const lk = k.toLowerCase();
     if (APP_DROP_REQ_HEADERS.has(lk)) return;
-    headers[k] = v;
+    headers.set(k, v);   /* set مش append — عشان مايبقاش فيه هيدر مكرر بنفس الاسم */
   });
   if (svc.applyKey) svc.applyKey(headers, key);
 
