@@ -49,6 +49,8 @@ const SHIFT = (function () {
   const IMG = {};
   const TINT = {};                      /* نسخة بيضا من كل شكل — وميض الإصابة */
   const STEPR = { crawler: 15, flyer: 12, brute: 6.5, sorcerer: 8, scientist: 8, boss: 5 };
+  /* تصحيح ارتفاع رسم الأعداء بعد الفريمات الجديدة */
+  const ESCALE = { crawler: 1.26, flyer: 1.10, brute: 1.16, sorcerer: 1.08, scientist: 1.12, boss: 1.11 };
   /* الصعوبة: صعب = نفس أرقام اللعبة الأصلية */
   const DIFF = [
     { name: 'سهل',   hp: 140, dmg: 0.65, bomb: 0.7 },
@@ -219,7 +221,7 @@ const SHIFT = (function () {
       touchCd: 0, st: 'walk', stT: 0, freeze: 0, root: 0, burn: 0, flash: 0,
       bob: Math.random() * 6.28, slamCd: 1.4, volleyCd: 2.6, sumCd: 7, atkCd: 1.2 + Math.random(),
       step: Math.random() * 6.28, deadT: 0.34, throwT: 0,
-      slowT: 0, swarmT: 0, confuse: confuseT > 0 ? confuseT : 0
+      slowT: 0, swarmT: 0, confuse: confuseT > 0 ? confuseT : 0, atkT: 0, hurtT: 0
     };
     if (d.fly) e.y = GROUND - 58;
     if (type === 'boss') { e.x = side < 0 ? -60 : VW + 60; }
@@ -232,6 +234,7 @@ const SHIFT = (function () {
     o = o || {};
     e.hp -= dmg;
     e.flash = 0.12;
+    e.hurtT = 0.22;
     if (o.kb) e.x += (e.x >= P.x ? 1 : -1) * o.kb;
     if (o.freeze) e.freeze = o.freeze;
     if (o.root) e.root = o.root;
@@ -561,6 +564,7 @@ const SHIFT = (function () {
         const canReach = (f && f.ghost) ? false : (f && f.fly) ? (e.d.fly || e.type === 'boss' ? vgap < 60 : false) : vgap < 52;
         if (canReach && Math.abs(e.x - P.x) < reach && e.touchCd <= 0) {
           e.touchCd = 0.85;
+          e.atkT = 0.22;
           hurtPlayer(e.d.dmg, (P.x < e.x ? -10 : 10));
         }
       });
@@ -569,6 +573,8 @@ const SHIFT = (function () {
     /* الأعداء */
     enemies.forEach(e => {
       if (e.flash > 0) e.flash -= dt;
+      if (e.atkT > 0) e.atkT -= dt;
+      if (e.hurtT > 0) e.hurtT -= dt;
       if (e.burn > 0) e.burn -= dt;
       if (e.hp <= 0) { e.deadT -= dt; return; }
       if (stopT > 0) return;
@@ -860,7 +866,14 @@ const SHIFT = (function () {
         if (e.throwT > 0) { const k = e.throwT / 0.3; tilt += e.face * 0.2 * k; dy -= 1.2 * k; }
       }
       if (e.hp <= 0) { tilt += e.face * (1 - e.deadT / 0.34) * 0.7; sy *= 0.85; }
-      drawSprite(e.d.file, e.x, e.y, e.h, e.face, a, { dy: dy, sx: sx, sy: sy, tilt: tilt, white: e.flash > 0 ? 0.42 : 0 });
+      const ek0 = e.d.file;
+      const hasE = (sf) => { const im3 = IMG[ek0 + '-' + sf]; return !!(im3 && im3.complete && im3.naturalWidth); };
+      let ek = ek0;
+      if (hasE('cast') && e.throwT > 0) ek = ek0 + '-cast';
+      else if (hasE('atk') && e.atkT > 0) ek = ek0 + '-atk';
+      else if (hasE('hurt') && e.hurtT > 0) ek = ek0 + '-hurt';
+      else if (e.freeze <= 0 && e.root <= 0 && hasE('w1') && Math.abs(Math.sin(e.step)) > 0.3) ek = ek0 + (Math.sin(e.step) >= 0 ? '-w1' : '-w2');
+      drawSprite(ek, e.x, e.y, e.h * (ESCALE[e.type] || 1), e.face, a, { dy: dy, sx: sx, sy: sy, tilt: tilt, white: e.flash > 0 ? 0.42 : 0 });
       if ((e.type === 'sorcerer' || e.type === 'scientist') && e.hp > 0 && e.atkCd < 0.5 && e.atkCd > 0) {
         const ck = 1 - e.atkCd / 0.5;
         const hx = e.x + e.face * e.w * 0.34, hy = e.y - e.h * 0.62;
