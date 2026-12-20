@@ -1,14 +1,14 @@
 'use strict';
 /* ---------- ربط ElevenLabs داخل MONO ----------
-   ElevenLabs مابتسمحش للمواقع تستخدم توكن تسجيل الدخول (OAuth) في طلبات المتصفح،
-   فالمفتاح هو الطريقة الوحيدة: مفتاح API واحد بيتلصق مرة واحدة وبيتخزن على الجهاز.
+   المفتاح على سيرفر MONO (أسرار على الـworker)، والتطبيق مش بياخده ولا بيخزنه.
+   النداءات بتعدي على /app/eleven على الـworker.
    الصوت بيشتغل في زرار «اسمع» وكمان في مولّد تعليق صوتي كامل بينزل MP3.
    المفتاح مش بيدخل في أي تصدير ولا نسخة احتياطية. */
 
 const E_STORE = 'mono_eleven_v1';
 const E_STATUS_STORE = 'mono_eleven_status_v1';
 const E_VOICES_STORE = 'mono_eleven_voices_v1';
-const E_API = 'https://api.elevenlabs.io/v1';
+const E_API = SRV_ELEVEN + '/v1';
 const E_KEYS_PAGE = 'https://elevenlabs.io/app/developers/api-keys';
 
 /* أصوات ElevenLabs الجاهزة — بتظهر لو مقدرناش نجيب أصوات الحساب نفسه */
@@ -54,10 +54,7 @@ function eForget() {
   try { localStorage.removeItem(E_STORE); localStorage.removeItem(E_VOICES_STORE); } catch (e) {}
 }
 function eGet() { if (!eConn) eConn = eLoad(); return eConn; }
-function eReady() {
-  const c = eGet();
-  return !!(c && c.api_key && c.connected !== false);
-}
+function eReady() { return srvLinked(); }
 function eVoiceId() { const c = eGet() || {}; return c.voice || E_VOICES[0].id; }
 function eModelId() { const c = eGet() || {}; return c.model || E_MODELS[0].id; }
 
@@ -89,14 +86,13 @@ function eClearStatus() {
 
 /* ---------- الاتصال ---------- */
 async function eFetch(path, opts) {
-  const c = eGet();
-  if (!c || !c.api_key) throw new Error(E_ERR.nokey);
-  const headers = Object.assign({}, (opts && opts.headers) || {}, { 'xi-api-key': c.api_key });
+  if (!srvLinked()) throw new Error(SRV_ERR.noauth);
+  const headers = Object.assign({}, (opts && opts.headers) || {});
   let res;
   try {
-    res = await fetch(E_API + path, Object.assign({}, opts || {}, { headers }));
+    res = await srvFetch(E_API + path, Object.assign({}, opts || {}, { headers }));
   } catch (e) {
-    throw new Error(E_ERR.offline);
+    throw new Error((e && e.message) || E_ERR.offline);
   }
   return res;
 }
@@ -205,24 +201,15 @@ function elevenCard() {
 
   if (!on) return `<div class="card g-card">
     <div class="row between"><h3>ElevenLabs</h3><span class="g-dot"></span></div>
-    <p class="muted">الصوت بيتولّد من حسابك، فمحتاج مفتاح API واحد بس. اعمل المفتاح من صفحة ElevenLabs، انسخه، والصقه هنا مرة واحدة — بيتخزن على الجهاز ده بس ومش بيرجع تاني لأي حد.</p>
-    <div class="row" style="margin-top:10px"><button data-eact="eOpenKeys">افتح صفحة المفاتيح</button></div>
-    <ol class="muted" style="margin:10px 0 0;padding-inline-start:18px;line-height:1.9">
-      <li>من الصفحة اللي فتحت: <b>Create Key</b> ← اكتب اسم زي MONO.</li>
-      <li>لو ظهرلك تحذير <b>No Permissions Selected</b>: اقفل زرار <b>Restrict Key</b> اللي فوق يمين، وبعدين دوس <b>Create Key</b>.</li>
-      <li>دوس <b>Copy to Clipboard</b> (المفتاح بيظهر مرة واحدة بس).</li>
-      <li>ارجع هنا، الصقه في الخانة، ودوس <b>حفظ وربط</b>.</li>
-    </ol>
-    <label style="margin-top:12px">مفتاح API</label><input id="eKeyPaste" type="password" dir="ltr" autocomplete="off" placeholder="sk_...">
-    <div class="row" style="margin-top:12px"><button class="primary" data-eact="eSaveKey">حفظ وربط</button></div>
-    <p class="muted" style="margin:10px 0 0">الصوت ده <b>للتعليق الصوتي بس</b> (فيديو/ريل). كلام الوكلاء في الردود بيقرا بأصوات جهازك المجانية — مش بيستهلك رصيد ElevenLabs. الرصيد من حسابك، وكل حرف = كريدت.</p>
+    <p class="muted">الصوت بيتولّد من حساب ElevenLabs اللي على سيرفر MONO — التطبيق مش شايل ولا بياخد أي مفتاح. كل اللي محتاجه إن حساب جوجل يبقى مربوط (كارت جوجل فوق).</p>
+    <p class="muted" style="margin:10px 0 0">الصوت ده <b>للتعليق الصوتي بس</b> (فيديو/ريل). كلام الوكلاء في الردود بيقرا بأصوات جهازك المجانية — مش بيستهلك رصيد ElevenLabs.</p>
     <div id="eStatus">${eStatusMarkup()}</div>
   </div>`;
 
   return `<div class="card g-card">
     <div class="row between"><h3>ElevenLabs</h3><span class="g-dot on"></span></div>
-    <p class="muted">متصل${who ? ' بحساب <b dir="ltr">' + esc(who) + '</b>' : ''}${plan ? ' — ' + esc(plan) : ''}. ${eRemaining() ? esc(eRemaining()) + '.' : ''} المفتاح متخزن على الجهاز ده بس.</p>
-    <div class="row"><button class="primary" data-eact="eSample">جرّب صوت</button><button data-eact="eTest">اختبر الاتصال</button><button data-eact="eEditKey">تغيير المفتاح</button><button class="danger" data-eact="eOff">قطع الربط</button></div>
+    <p class="muted">متصل من سيرفر MONO${who ? ' بحساب <b dir="ltr">' + esc(who) + '</b>' : ''}${plan ? ' — ' + esc(plan) : ''}. ${eRemaining() ? esc(eRemaining()) + '.' : ''}</p>
+    <div class="row"><button class="primary" data-eact="eSample">جرّب صوت</button><button data-eact="eTest">اختبر الاتصال</button></div>
 
     <label style="margin-top:14px">الصوت</label>
     <select data-eact="eVoice">${voices}</select>
@@ -304,37 +291,21 @@ function eDownload() {
 
 function eCleanKey(v) { return String(v || '').replace(/[\s\u200B-\u200D\uFEFF]/g, ''); }
 
-function eSaveKey(inputId) {
-  const el = $('#' + (inputId || 'eKeyPaste'));
-  const key = eCleanKey(el && el.value);
-  if (!key) return eSetStatus('خانة المفتاح فاضية.', 'error');
-  if (key.length < 20) return eSetStatus(E_ERR.short, 'error');
-  eSave({ api_key: key, connected: true });
-  eSetStatus('بجرّب المفتاح…', 'info');
-  eTest();
+function eSaveKey() {
+  toast('مفيش مفاتيح في التطبيق — ElevenLabs شغال من سيرفر MONO.');
 }
 
 function eEditKey() {
-  openSheet(`<h2>ElevenLabs</h2>
-    <p class="muted">غيّر مفتاح API. المفتاح الجديد بيتخزن على الجهاز ده بس.</p>
-    <label>مفتاح API</label><input id="eKeyPaste2" type="password" dir="ltr" autocomplete="off" placeholder="sk_...">
-    <div class="row" style="margin-top:14px"><button class="primary" data-eact="eSaveKey2">حفظ</button><button data-act="close">إلغاء</button></div>`);
+  toast('مفيش مفاتيح في التطبيق — ElevenLabs شغال من سيرفر MONO.');
 }
 
 function eSaveKey2() {
-  const el = $('#eKeyPaste2');
-  const key = eCleanKey(el && el.value);
-  if (!key || key.length < 20) return toast(E_ERR.short);
-  eSave({ api_key: key, connected: true });
-  if (typeof closeSheet === 'function') closeSheet();
-  eTest();
+  toast('مفيش مفاتيح في التطبيق — ElevenLabs شغال من سيرفر MONO.');
 }
 
 function eOff() {
-  eForget();
   eClearStatus();
-  toast('اتقطع الربط بـElevenLabs');
-  if (typeof render === 'function' && S.tab === 'settings') render();
+  toast('ElevenLabs بيتظبط من سيرفر MONO — مفيش حاجة تتقطع من التطبيق.');
 }
 
 function eOpenKeys() {

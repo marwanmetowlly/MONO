@@ -1,16 +1,15 @@
 'use strict';
 /* ---------- ربط GitHub داخل MONO (قراءة بس) ----------
-   Personal Access Token واحد بيتلصق مرة واحدة وبيتخزن على الجهاز (localStorage)
-   زي ElevenLabs وPixabay بالظبط. الوظيفة هنا: قايمة ملفات ريبو marwanmetowlly/MONO،
+   التوكن على سيرفر MONO (أسرار على الـworker)، والتطبيق مش بياخده ولا بيخزنه. الوظيفة هنا: قايمة ملفات ريبو marwanmetowlly/MONO،
    قراءة محتوى ملف، وآخر الكوميتات — قراءة بس، مفيش كتابة ولا push من التطبيق.
-   النداءات على https://api.github.com بهيدر Authorization: Bearer <token>.
+   النداءات بتعدي على سيرفر MONO (/app/github) والتوكن هناك — مفيش توكن في المتصفح.
    الكاش دقيقتين عشان التنقل بين التابات مايستهلكش من حد الطلبات، وزرار «تحديث» بيتخطاه. */
 
 const GH_STORE = 'mono_github_v1';
 const GH_STATUS_STORE = 'mono_github_status_v1';
 const GH_CACHE_STORE = 'mono_github_cache_v1';
 const GH_CACHE_MS = 2 * 60 * 1000;
-const GH_API = 'https://api.github.com';
+const GH_API = SRV_GITHUB;
 const GH_OWNER = 'marwanmetowlly';
 const GH_REPO_NAME = 'MONO';
 const GH_REPO = GH_OWNER + '/' + GH_REPO_NAME;
@@ -54,10 +53,7 @@ function ghForget() {
   ghFiles = null; ghCommits = null;
 }
 function ghGet() { if (!ghConn) ghConn = ghLoad(); return ghConn; }
-function ghReady() {
-  const c = ghGet();
-  return !!(c && c.token && c.connected !== false);
-}
+function ghReady() { return srvLinked(); }
 function ghToken() { const c = ghGet() || {}; return String(c.token || ''); }
 function ghCleanToken(v) { return String(v || '').replace(/[\s\u200B-\u200D\uFEFF]/g, ''); }
 
@@ -108,16 +104,13 @@ function ghCacheSet(k, data) {
 
 /* ---------- النداءات ---------- */
 function ghHeaders() {
-  const h = { 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
-  const t = ghToken();
-  if (t) h['Authorization'] = 'Bearer ' + t;
-  return h;
+  return { 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
 }
 
 async function ghCall(path) {
   let res;
   try {
-    res = await fetch(GH_API + path, { headers: ghHeaders(), cache: 'no-store' });
+    res = await srvFetch(GH_API + path, { headers: ghHeaders(), cache: 'no-store' });
   } catch (e) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error(GH_ERR.offline);
     throw new Error(GH_ERR.offline);
@@ -191,17 +184,8 @@ function githubCard() {
 
   if (!on) return `<div class="card g-card">
     <div class="row between"><h3>GitHub</h3><span class="g-dot"></span></div>
-    <p class="muted">قراءة ملفات ريبو <b dir="ltr">${GH_REPO}</b> وآخر الكوميتات من جوه التطبيق. محتاج Personal Access Token واحد — بيتخزن على الجهاز ده لوحده، وقراءة بس (مفيش كتابة ولا push).</p>
-    <div class="row" style="margin-top:10px"><button data-hact="ghOpenTokens">افتح صفحة التوكنات</button></div>
-    <ol class="muted" style="margin:10px 0 0;padding-inline-start:18px;line-height:1.9">
-      <li>من الصفحة اللي فتحت: <b>Generate new token</b> (كلاسيك).</li>
-      <li>اختار صلاحية <b>repo</b> (أو <b>public_repo</b> كفاية لو الريبو عام).</li>
-      <li>دوس <b>Generate token</b> وانسخه (بيظهر مرة واحدة).</li>
-      <li>ارجع هنا، الصقه في الخانة، ودوس <b>حفظ وربط</b>.</li>
-    </ol>
-    <label style="margin-top:12px">Personal Access Token</label><input id="ghTokenPaste" type="password" dir="ltr" autocomplete="off" placeholder="ghp_…">
-    <div class="row" style="margin-top:12px"><button class="primary" data-hact="ghSaveToken">حفظ وربط</button></div>
-    <p class="muted" style="margin:10px 0 0">التوكن بيتخزن على الجهاز ده بس ومش بيدخل في أي تصدير ولا نسخة احتياطية. التطبيق بيقرا بس — مفيش تعديل ولا رفع ملفات على الريبو.</p>
+    <p class="muted">قراءة ملفات ريبو <b dir="ltr">${GH_REPO}</b> وآخر الكوميتات من جوه التطبيق، من غير أي توكن في المتصفح — التوكن على سيرفر MONO، وقراءة بس.</p>
+    <p class="muted" style="margin:10px 0 0">كل اللي محتاجه إن حساب جوجل يبقى مربوط (كارت جوجل فوق).</p>
     <div id="ghStatus">${ghStatusMarkup()}</div>
   </div>`;
 
@@ -209,8 +193,8 @@ function githubCard() {
   if (!ghFiles || !ghCommits) { if (!ghBusy) setTimeout(() => ghLoadData(false), 0); }
   return `<div class="card g-card">
     <div class="row between"><h3>GitHub</h3><span class="g-dot on"></span></div>
-    <p class="muted">متصل${who}. الريبو: <b dir="ltr">${GH_REPO}</b>${c.checked ? ' — آخر اختبار ' + ghAgo(c.checked) : ''}. التوكن على الجهاز ده بس.</p>
-    <div class="row"><button data-hact="ghRefresh">تحديث</button><button data-hact="ghTest">اختبر الاتصال</button><button data-hact="ghEditToken">تغيير التوكن</button><button class="danger" data-hact="ghOff">قطع الربط</button></div>
+    <p class="muted">متصل من سيرفر MONO${who}. الريبو: <b dir="ltr">${GH_REPO}</b>${c.checked ? ' — آخر اختبار ' + ghAgo(c.checked) : ''}.</p>
+    <div class="row"><button data-hact="ghRefresh">تحديث</button><button data-hact="ghTest">اختبر الاتصال</button></div>
 
     <div class="seg" role="group" aria-label="اللي بيتعرض">
       <button class="${ghTab === 'files' ? 'on' : ''}" data-hact="ghTab" data-v="files">الملفات</button>
@@ -343,38 +327,21 @@ async function ghCopy(path) {
   }
 }
 
-function ghSaveToken(inputId) {
-  const el = $('#' + (inputId || 'ghTokenPaste'));
-  const t = ghCleanToken(el && el.value);
-  if (!t) return ghSetStatus(GH_ERR.empty, 'error');
-  if (t.length < 20) return ghSetStatus(GH_ERR.short, 'error');
-  ghSave({ token: t, connected: true });
-  ghSetStatus('بجرّب التوكن…', 'info');
-  ghTest();
+function ghSaveToken() {
+  ghSetStatus('مفيش توكنات في التطبيق — GitHub شغال من سيرفر MONO.', 'info');
 }
 
 function ghEditToken() {
-  openSheet(`<h2>GitHub</h2>
-    <p class="muted">غيّر Personal Access Token. التوكن الجديد بيتخزن على الجهاز ده بس.</p>
-    <label>Personal Access Token</label><input id="ghTokenPaste2" type="password" dir="ltr" autocomplete="off" placeholder="ghp_…">
-    <div class="row" style="margin-top:14px"><button class="primary" data-hact="ghSaveToken2">حفظ</button><button data-act="close">إلغاء</button></div>`);
+  toast('مفيش توكنات في التطبيق — GitHub شغال من سيرفر MONO.');
 }
 
 function ghSaveToken2() {
-  const el = $('#ghTokenPaste2');
-  const t = ghCleanToken(el && el.value);
-  if (!t) return toast(GH_ERR.empty);
-  if (t.length < 20) return toast(GH_ERR.short);
-  ghSave({ token: t, connected: true });
-  if (typeof closeSheet === 'function') closeSheet();
-  ghTest();
+  toast('مفيش توكنات في التطبيق — GitHub شغال من سيرفر MONO.');
 }
 
 function ghOff() {
-  ghForget();
   ghClearStatus();
-  toast('اتقطع الربط بـGitHub');
-  if (typeof render === 'function' && S.tab === 'settings') render();
+  toast('GitHub بيتظبط من سيرفر MONO — مفيش حاجة تتقطع من التطبيق.');
 }
 
 function ghOpenTokens() {

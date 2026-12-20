@@ -5,7 +5,7 @@
    فتفضل موجودة على التليفون واللابتوب ومتضيعش لو اتمسحت بيانات المتصفح.
    - القراءة أول ما التطبيق يفتح، والكتابة بعد أي تغيير بـdebounce ٤ ثواني.
    - لو الجهازين اختلفوا: الأحدث (updatedAt) بيكسب.
-   - المفاتيح والأسرار في ملف تاني mono-keys.json، وسويتش «زامن المفاتيح» مقفول افتراضيًا.
+   - المفاتيح والأسرار مابقاش ليها أي وجود هنا: كلها أسرار على سيرفر MONO (الـworker).
    - لو مفيش نت أو الدخول مش متاح: التطبيق شغال عادي من localStorage، وبنكتب
      «آخر مزامنة فشلت» — ومابنمسحش أي حاجة محلية أبدًا.
    - السكوب المطلوب: drive.appdata (مساحة التطبيق المخفية بس، مش باقي درايف). */
@@ -18,9 +18,9 @@ const MEM_AUTO_EVERY = 3 * 60 * 1000;     /* مزامنة دورية كل ٣ د�
 const MEM_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 const MEM_FILE = (typeof window !== 'undefined' && window.MONO_MEM_FILE) ? String(window.MONO_MEM_FILE) : 'mono-memory.json';
 const MEM_BACKUP_PREFIX = 'mono-memory.backup-';
-const MEM_KEYS_FILE = 'mono-keys.json';
 const MEM_DEBOUNCE = 4000;
-const MEM_KEYS = ['mono_secret_api_key', 'mono_eleven_v1', 'mono_trello_v1', 'mono_pixabay_v1', 'mono_github_v1', 'mono_notion_v1'];
+/* بعد موافقة مروان على مسح المفاتيح القديمة بتتحول true */
+const KEYS_PURGE_ENABLED = false;
 
 const MEM_ERR = {
   off: 'المزامنة مقفولة — البيانات على الجهاز بس.',
@@ -55,8 +55,6 @@ function memSaveState(patch) {
 function memOn() { return !!memLoad().on; }
 function memDisabledByUser() { try { return localStorage.getItem(MEM_OFF_FLAG) === '1'; } catch (e) { return false; } }
 function memSetDisabled(v) { try { v ? localStorage.setItem(MEM_OFF_FLAG, '1') : localStorage.removeItem(MEM_OFF_FLAG); } catch (e) {} }
-function memKeysOn() { try { return localStorage.getItem(MEM_KEYS_FLAG) === '1'; } catch (e) { return false; } }
-function memSetKeysFlag(v) { try { v ? localStorage.setItem(MEM_KEYS_FLAG, '1') : localStorage.removeItem(MEM_KEYS_FLAG); } catch (e) {} }
 
 /* اسم الجهاز اللي بيظهر في سطر آخر مزامنة */
 function memDevice() {
@@ -270,12 +268,50 @@ function memMemoryPayload() {
   };
 }
 
-function memKeysPayload() {
-  const keys = {};
-  MEM_KEYS.forEach(k => {
-    try { const v = localStorage.getItem(k); if (v != null) keys[k] = v; } catch (e) {}
+/* ---------- تنضيف المفاتيح القديمة ----------
+   المفاتيح بقت على سيرفر MONO، فبنمسح أي أثر ليها على الجهاز وبنمسح ملف
+   mono-keys.json من مساحة التطبيق في درايف. بيحصل مرة واحدة بس. */
+const MEM_PURGE_FLAG = 'mono_keys_purged_v1';
+const MEM_OLD_KEY_STORES = ['mono_secret_api_key', 'mono_eleven_v1', 'mono_trello_v1', 'mono_pixabay_v1', 'mono_github_v1', 'mono_notion_v1'];
+const MEM_KEY_FIELDS = {
+  mono_eleven_v1: ['api_key'],
+  mono_github_v1: ['token'],
+  mono_notion_v1: ['secret'],
+  mono_pixabay_v1: ['api_key'],
+  mono_trello_v1: ['key', 'token']
+};
+
+async function memDeleteFile(id) {
+  const r = await memFetch('/drive/v3/files/' + encodeURIComponent(id), { method: 'DELETE' });
+  if (!r.ok && r.status !== 404) throw new Error('drive delete ' + r.status);
+  return true;
+}
+
+async function memPurgeOldKeys() {
+  if (!KEYS_PURGE_ENABLED) return;
+  try { if (localStorage.getItem(MEM_PURGE_FLAG) === '1') return; } catch (e) { return; }
+  /* 1) أي مفتاح متخزن لوحده في localStorage */
+  try { localStorage.removeItem('mono_secret_api_key'); } catch (e) {}
+  /* 2) حقول المفاتيح جوه كائنات التكاملات (بنسيب باقي الإعدادات زي الصوت والموديل) */
+  Object.keys(MEM_KEY_FIELDS).forEach(store => {
+    try {
+      const o = JSON.parse(localStorage.getItem(store) || 'null');
+      if (!o || typeof o !== 'object') return;
+      MEM_KEY_FIELDS[store].forEach(f => { delete o[f]; });
+      delete o.connected;
+      localStorage.setItem(store, JSON.stringify(o));
+    } catch (e) {}
   });
-  return { v: 1, app: 'MONO', updatedAt: Date.now(), device: memDevice(), keys: keys };
+  /* 3) ملف المفاتيح من درايف */
+  let removed = false;
+  try {
+    if (memOn()) {
+      const f = await memFind('mono-keys.json');
+      if (f && f.id) { await memDeleteFile(f.id); removed = true; }
+    }
+  } catch (e) {}
+  try { localStorage.setItem(MEM_PURGE_FLAG, '1'); } catch (e) {}
+  try { logEvt('تنضيف المفاتيح القديمة', removed ? 'اتمسح mono-keys.json من درايف وكل أثر محلي' : 'اتمسح كل أثر محلي للمفاتيح', true); } catch (e) {}
 }
 
 function memRecord(ok, extra) {
@@ -333,24 +369,8 @@ async function memSync(opts) {
       memId = await memWrite(MEM_FILE, memMemoryPayload(), remoteId);
     }
 
-    /* 2) المفاتيح (اختياري — سويتش مقفول افتراضيًا) */
-    let keysId = files.keys || null;
-    if (memKeysOn() && !firstSync) {
-      if (!keysId) { const f2 = await memFind(MEM_KEYS_FILE); if (f2) keysId = f2.id; }
-      if (keysId) {
-        /* بنقرا مفاتيح الريموت بس لنملأ اللي ناقص محليًا — مابنكتبش فوق مفتاح موجود */
-        let kd = null;
-        try { kd = await memRead(keysId); } catch (e) { kd = null; }
-        if (kd && kd.keys) {
-          Object.keys(kd.keys).forEach(k => {
-            if (MEM_KEYS.indexOf(k) === -1) return;
-            try { if (localStorage.getItem(k) == null) localStorage.setItem(k, kd.keys[k]); } catch (e) {}
-          });
-        }
-      }
-      keysId = await memWrite(MEM_KEYS_FILE, memKeysPayload(), keysId);
-    }
-    memSaveState({ files: { memory: memId || null, keys: keysId || null } });
+    /* مفيش أي ملف مفاتيح هنا خلاص — المزامنة بتلمس mono-memory.json بس */
+    memSaveState({ files: { memory: memId || null } });
     if (memFails > 0) { try { logEvt('مزامنة سحابية', 'رجعت تشتغل بعد ' + memFails + ' محاولة فاشلة', true); } catch (e) {} }
     memFails = 0; memNextTry = 0;
     memRecord(true, { from: merged && remote && remote.device ? String(remote.device.label || '') : memDevice().label, merged: merged });
@@ -464,8 +484,7 @@ function memoryCard() {
            : `<button class="primary" data-mact="memOn">تشغيل المزامنة</button>`}
     </div>
     <div id="memStatus" class="t-status t-status-${on ? (st.last && st.last.ok === false ? 'error' : 'ok') : 'info'}"><p>${esc(memStatusLine())}</p></div>
-    <label class="mem-switch"><input type="checkbox" data-mact="memKeys" ${memKeysOn() ? 'checked' : ''} style="width:auto"> زامن المفاتيح (Gemini، ElevenLabs، Trello، Pixabay، GitHub، Notion)</label>
-    <p class="muted" style="margin:6px 0 0">مقفول افتراضيًا. لو شغّلته بيتخزنوا في ملف تاني <b dir="ltr">mono-keys.json</b> في نفس المساحة المخفية، والمزامنة بتملأ المفاتيح الناقصة على أي جهاز ومابتكتبش فوق مفتاح موجود عندك.</p>
+    <p class="muted" style="margin:8px 0 0">المفاتيح مابقتش تتزامن ولا تتخزن هنا خلاص — كلها أسرار على سيرفر MONO. الملف الوحيد في درايف هو <b dir="ltr">mono-memory.json</b> (بيانات الشغل بس).</p>
     <p class="muted" style="margin:8px 0 0">الصلاحية المطلوبة <b dir="ltr">drive.appdata</b> — مساحة التطبيق لوحده، مش باقي درايف. لو النت قطع أو الجلسة انتهت، التطبيق بيكمل من الجهاز وبيعلم «آخر مزامنة فشلت».</p>
   </div>`;
 }
@@ -479,19 +498,13 @@ document.addEventListener('click', e => {
   else if (act === 'memOff') memDisable();
   else if (act === 'memNow') memSync({ quiet: true });
 });
-document.addEventListener('change', e => {
-  const el = e.target.closest('[data-mact="memKeys"]');
-  if (!el) return;
-  memSetKeysFlag(!!el.checked);
-  if (typeof render === 'function' && S.tab === 'settings') render();
-  if (memOn() && el.checked) memSync({});
-});
-
 /* أول ما التطبيق يفتح: بنقرا الريموت ونقارن — لو مقفولة مابنعملش حاجة */
 /* ---------- التشغيل التلقائي ---------- */
 /* أول ما التطبيق يفتح */
 window.addEventListener('load', () => {
   setTimeout(() => { memAutoBoot(); }, 1200);
+  /* تنضيف أي أثر قديم للمفاتيح (مرة واحدة، ومقفول لحد ما مروان يوافق) */
+  setTimeout(() => { memPurgeOldKeys().catch(() => {}); }, 2500);
 });
 
 /* الرجوع للتاب: مزامنة فورية لو فاتت أكتر من دقيقة */

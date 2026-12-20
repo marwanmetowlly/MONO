@@ -1,7 +1,6 @@
 'use strict';
 /* ---------- ربط Pixabay داخل MONO ----------
-   Pixabay مابتديش تسجيل دخول (OAuth) للمواقع، فالمفتاح هو الطريقة الوحيدة:
-   مفتاح API واحد بيتلصق مرة واحدة وبيتخزن على الجهاز (localStorage) زي ElevenLabs بالظبط.
+   المفتاح على سيرفر MONO (أسرار على الـworker)، والنداءات بتعدي على /app/pixabay.
    شروط Pixabay اللي مطبقة هنا:
    1) لازم يبان إن النتايج من Pixabay في أي مكان بتتعرض فيه (اسم Pixabay + لينك المصدر على كل نتيجة).
    2) ممنوع hotlink دائم: لينكات Pixabay بتتعرض مؤقتاً، وأي ملف المستخدم بيستخدمه بيتنزّل على جهازه.
@@ -13,8 +12,8 @@ const PB_STATUS_STORE = 'mono_pixabay_status_v1';
 const PB_CACHE_STORE = 'mono_pixabay_cache_v1';
 const PB_CACHE_MS = 24 * 60 * 60 * 1000;   /* Pixabay: لازم كاش 24 ساعة للطلبات */
 const PB_CACHE_MAX = 8;                    /* آخر 8 عمليات بحث بس، عشان مساحة المتصفح */
-const PB_API = 'https://pixabay.com/api/';
-const PB_VIDEO_API = 'https://pixabay.com/api/videos/';
+const PB_API = SRV_PIXABAY + '/api/';
+const PB_VIDEO_API = SRV_PIXABAY + '/api/videos/';
 const PB_KEYS_PAGE = 'https://pixabay.com/api/docs/';
 const PB_HOME = 'https://pixabay.com/';
 const PB_PER_PAGE = 20;
@@ -51,11 +50,8 @@ function pbForget() {
   try { localStorage.removeItem(PB_STORE); } catch (e) {}
 }
 function pbGet() { if (!pbConn) pbConn = pbLoad(); return pbConn; }
-function pbReady() {
-  const c = pbGet();
-  return !!(c && c.api_key && c.connected !== false);
-}
-function pbKey() { const c = pbGet() || {}; return String(c.api_key || ''); }
+function pbReady() { return srvLinked(); }
+function pbKey() { return srvLinked() ? 'server' : ''; }
 function pbCleanKey(v) { return String(v || '').replace(/[\s\u200B-\u200D\uFEFF]/g, ''); }
 
 /* ---------- حالة ظاهرة لحد ما المستخدم يخفيها (نفس أسلوب ElevenLabs/Trello) ---------- */
@@ -110,7 +106,7 @@ function pbCacheSet(k, data) {
 async function pbCall(url) {
   let res;
   try {
-    res = await fetch(url, { mode: 'cors', cache: 'no-store' });
+    res = await srvFetch(url, { cache: 'no-store' });
   } catch (e) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error(PB_ERR.offline);
     throw new Error(PB_ERR.blocked);
@@ -123,7 +119,6 @@ async function pbCall(url) {
 
 function pbBuildUrl(q, type, page, perPage) {
   const p = new URLSearchParams();
-  p.set('key', pbKey());
   p.set('q', q);
   p.set('per_page', String(perPage || PB_PER_PAGE));
   p.set('page', String(page || 1));
@@ -172,23 +167,15 @@ function pixabayCard() {
 
   if (!on) return `<div class="card g-card">
     <div class="row between"><h3>Pixabay</h3><span class="g-dot"></span></div>
-    <p class="muted">بحث صور وفيديو مجاني من مكتبة Pixabay، جوه التطبيق. محتاج مفتاح API واحد بس — بيتعمل بحساب مجاني، وبيتخزن على الجهاز ده لوحده.</p>
-    <div class="row" style="margin-top:10px"><button data-pact="pbOpenKeys">افتح صفحة المفاتيح</button></div>
-    <ol class="muted" style="margin:10px 0 0;padding-inline-start:18px;line-height:1.9">
-      <li>سجّل دخول (أو اعمل حساب مجاني) على <b>pixabay.com</b>.</li>
-      <li>افتح صفحة <b>API</b> من اللينك اللي فوق — المفتاح بتاعك مكتوب في خانة <b>key</b> جوه لينك البحث.</li>
-      <li>انسخه، ارجع هنا، الصقه في الخانة، ودوس <b>حفظ وربط</b>.</li>
-    </ol>
-    <label style="margin-top:12px">مفتاح API</label><input id="pbKeyPaste" type="password" dir="ltr" autocomplete="off" placeholder="12345678-xxxxxxxxxxxxxxxxxxxxxxxx">
-    <div class="row" style="margin-top:12px"><button class="primary" data-pact="pbSaveKey">حفظ وربط</button></div>
-    <p class="muted" style="margin:10px 0 0">المفتاح مجاني، وحد الطلبات 100 طلب في الدقيقة. النتايج بتتعرض ومكتوب عليها إنها من <b>Pixabay</b>، وأي ملف بتستخدمه بيتنزّل على جهازك — ممنوع نستخدم لينكات Pixabay بشكل دائم.</p>
+    <p class="muted">بحث صور وفيديو مجاني من مكتبة Pixabay، جوه التطبيق. المفتاح على سيرفر MONO — التطبيق مش شايله.</p>
+    <p class="muted" style="margin:10px 0 0">كل اللي محتاجه إن حساب جوجل يبقى مربوط (كارت جوجل فوق). النتايج بتتعرض ومكتوب عليها إنها من <b>Pixabay</b>، وأي ملف بتستخدمه بيتنزّل على جهازك — ممنوع نستخدم لينكات Pixabay بشكل دائم.</p>
     <div id="pbStatus">${pbStatusMarkup()}</div>
   </div>`;
 
   return `<div class="card g-card">
     <div class="row between"><h3>Pixabay</h3><span class="g-dot on"></span></div>
-    <p class="muted">متصل${c.checked ? ' — آخر اختبار ' + pbAgo(c.checked) : ''}. المفتاح متخزن على الجهاز ده بس.</p>
-    <div class="row"><button data-pact="pbTest">اختبر الاتصال</button><button data-pact="pbEditKey">تغيير المفتاح</button><button class="danger" data-pact="pbOff">قطع الربط</button></div>
+    <p class="muted">متصل من سيرفر MONO${c.checked ? ' — آخر اختبار ' + pbAgo(c.checked) : ''}.</p>
+    <div class="row"><button data-pact="pbTest">اختبر الاتصال</button></div>
 
     <label style="margin-top:14px">ابحث في Pixabay</label>
     <div class="row" style="gap:8px;flex-wrap:nowrap">
@@ -322,39 +309,22 @@ function pbSaveBlob(blob, name) {
   setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 4000);
 }
 
-function pbSaveKey(inputId) {
-  const el = $('#' + (inputId || 'pbKeyPaste'));
-  const key = pbCleanKey(el && el.value);
-  if (!key) return pbSetStatus('خانة المفتاح فاضية.', 'error');
-  if (key.length < 20) return pbSetStatus(PB_ERR.short, 'error');
-  pbSave({ api_key: key, connected: true });
-  pbSetStatus('بجرّب المفتاح…', 'info');
-  pbTest();
+function pbSaveKey() {
+  pbSetStatus('مفيش مفاتيح في التطبيق — Pixabay شغال من سيرفر MONO.', 'info');
 }
 
 function pbEditKey() {
-  openSheet(`<h2>Pixabay</h2>
-    <p class="muted">غيّر مفتاح API. المفتاح الجديد بيتخزن على الجهاز ده بس.</p>
-    <label>مفتاح API</label><input id="pbKeyPaste2" type="password" dir="ltr" autocomplete="off" placeholder="12345678-xxxxxxxxxxxxxxxxxxxxxxxx">
-    <div class="row" style="margin-top:14px"><button class="primary" data-pact="pbSaveKey2">حفظ</button><button data-act="close">إلغاء</button></div>`);
+  toast('مفيش مفاتيح في التطبيق — Pixabay شغال من سيرفر MONO.');
 }
 
 function pbSaveKey2() {
-  const el = $('#pbKeyPaste2');
-  const key = pbCleanKey(el && el.value);
-  if (!key) return toast('خانة المفتاح فاضية.');
-  if (key.length < 20) return toast(PB_ERR.short);
-  pbSave({ api_key: key, connected: true });
-  if (typeof closeSheet === 'function') closeSheet();
-  pbTest();
+  toast('مفيش مفاتيح في التطبيق — Pixabay شغال من سيرفر MONO.');
 }
 
 function pbOff() {
-  pbForget();
   pbLast = null;
   pbClearStatus();
-  toast('اتقطع الربط بـPixabay');
-  if (typeof render === 'function' && S.tab === 'settings') render();
+  toast('Pixabay بيتظبط من سيرفر MONO — مفيش حاجة تتقطع من التطبيق.');
 }
 
 function pbOpenKeys() {

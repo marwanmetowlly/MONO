@@ -1,12 +1,11 @@
 'use strict';
 /* ---------- ربط Trello داخل MONO ----------
-   الربط الأساسي بضغطة واحدة (Trello 1/authorize → توكن في الـfragment)،
-   واللصق اليدوي لسه موجود كطريقة تانية (مفيش سيرفر ولا client secret).
-   المفتاح والتوكن بيتخزنوا على الجهاز بس، ومش بيدخلوا في أي تصدير ولا نسخة احتياطية. */
+   المفتاح والتوكن على سيرفر MONO (أسرار على الـworker)، والنداءات بتعدي على
+   /app/trello. التطبيق مش بياخد ولا بيخزن أي مفتاح خلاص. */
 
 const T_STORE = 'mono_trello_v1';
 const T_STATUS_STORE = 'mono_trello_status_v1';
-const T_API = 'https://api.trello.com/1';
+const T_API = SRV_TRELLO + '/1';
 /* مفتاح تطبيق MONO المسجل في Power-Up Admin — مفتاح عام (Trello بيسمح إنه يبقى في الكود)،
    والسر مش موجود هنا خالص. الأصل المسجل في التطبيق هو https://marwanmetowlly.github.io */
 const T_APP_KEY = 'd3271ef3397faee7f007c734adb2572e';
@@ -51,7 +50,7 @@ function tSave(c) {
   try { localStorage.setItem(T_STORE, JSON.stringify(clean)); } catch (e) {}
 }
 function tForget() { tConn = null; try { localStorage.removeItem(T_STORE); } catch (e) {} }
-function tReady() { if (!tConn) tConn = tLoad(); return !!(tConn && tConn.key && tConn.token && tConn.connected !== false); }
+function tReady() { return srvLinked(); }
 function tCleanSecret(value) { return String(value || '').replace(/[\s\u200B-\u200D\uFEFF]/g, ''); }
 function tLoadStatus() {
   try {
@@ -117,25 +116,22 @@ function tDraftCredentials() {
     token: tCleanSecret(tPendingCredentials.token || (saved && saved.token))
   };
 }
-function tUser() { const c = tConn || tLoad(); return (c && c.username) || ''; }
+function tUser() { return ''; }
 /* صلاحية التعديل: بنعرفها من Trello نفسه وقت الربط، ولو لسه مش معروفة بنفترض إنها موجودة */
-function tCanWrite() { const c = tConn || tLoad(); return !!(c && c.perm && c.perm.write === false ? false : true); }
+function tCanWrite() { return true; }
 function tPermKnown() { const c = tConn || tLoad(); return !!(c && c.perm); }
 
 /* أي نداء لـTrello — المفتاح والتوكن بيروحوا مع الطلب، والأخطاء بتترجم للعربي
    opts.method: GET (الافتراضي) أو POST/PUT — والتعديل بيروح في جسم الطلب JSON */
-async function tApi(path, params, opts, credentials) {
-  const c = credentials || (tReady() ? tConn : null);
-  if (!c || !c.key || !c.token) throw new Error(!c || !c.key ? T_ERR.emptyKey : T_ERR.emptyToken);
+async function tApi(path, params, opts) {
+  if (!srvLinked()) throw new Error(SRV_ERR.noauth);
   const o = opts || {};
   const u = new URL(T_API + path);
-  u.searchParams.set('key', c.key);
-  u.searchParams.set('token', c.token);
   if (params) Object.keys(params).forEach(k => { if (params[k] != null) u.searchParams.set(k, params[k]); });
   const init = { method: o.method || 'GET' };
   if (o.json) { init.headers = { 'Content-Type': 'application/json' }; init.body = JSON.stringify(o.json); }
   let res;
-  try { res = await fetch(u.toString(), init); } catch (e) { throw new Error(T_ERR.offline); }
+  try { res = await srvFetch(u.toString(), init); } catch (e) { throw new Error((e && e.message) || T_ERR.offline); }
   if (res.status === 401 || res.status === 403) throw new Error(T_ERR.auth);
   if (res.status === 429) throw new Error(T_ERR.rate);
   if (res.status === 404) throw new Error(T_ERR.gone);
@@ -147,14 +143,8 @@ async function tApi(path, params, opts, credentials) {
 
 /* بنسأل Trello عن صلاحيات التوكن نفسه (قراءة/تعديل) وانتهاء صلاحيته */
 async function tCheckPerm() {
-  if (!tReady()) return null;
-  try {
-    const tk = await tApi('/tokens/' + encodeURIComponent(tConn.token), { fields: 'permissions,dateExpires' });
-    const perms = (tk && tk.permissions) || [];
-    const write = perms.some(p => p && p.write);
-    tSave(Object.assign({}, tConn, { perm: { write, dateExpires: (tk && tk.dateExpires) || null } }));
-    return write;
-  } catch (e) { return null; }
+  /* الصلاحية بقت على السيرفر — التطبيق مش شايل توكن، فمفيش حاجة نفحصها هنا */
+  return true;
 }
 
 /* ---------- ربط بضغطة واحدة ----------
@@ -211,94 +201,37 @@ function trelloCard() {
   const perm = (tConn || tLoad() || {}).perm;
   if (on) return `<div class="card g-card">
     <div class="row between"><h3>Trello (بوردات المحتوى)</h3><span class="g-dot on"></span></div>
-    <p class="muted">متصل${u ? ' بحساب <b dir="ltr">@' + esc(u) + '</b>' : ''}. MONO بيقرا بورداتك وقوايمها وكروتها، والمفتاح والتوكن متخزنين على الجهاز ده بس.</p>
-    <div class="row"><button class="primary" data-tact="tBoards">افتح بورداتي</button><button data-tact="tTest">اختبر الاتصال</button><button data-tact="tEdit">تغيير المفتاح</button><button class="danger" data-tact="tOff">قطع الربط</button></div>
-    <p class="muted" style="margin:10px 0 0">${perm && perm.write === false ? 'التوكن ده صلاحيته <b>قراءة بس</b>، فالتعديل متوقف لحد ما تربط توكن فيه Read and Write.' : 'الصلاحية: <b>قراءة وتعديل</b> — تعدّل نص الكارت، تنقله لقايمة، وتضيف كارت جديد. المسح مش موجود.'}${perm && perm.dateExpires ? ' التوكن بينتهي ' + tDate(perm.dateExpires) + '.' : ''}</p>
-    <div class="t-credential-preview"><p class="muted">القيم المحفوظة على الجهاز:</p><p>API key: <code dir="ltr">${esc(tMaskSecret(tConn.key))}</code></p><p>Token: <code dir="ltr">${esc(tMaskSecret(tConn.token))}</code></p></div>
+    <p class="muted">متصل من سيرفر MONO. MONO بيقرا بورداتك وقوايمها وكروتها، والمفتاح والتوكن على السيرفر — مفيش أي حاجة منهم في المتصفح.</p>
+    <div class="row"><button class="primary" data-tact="tBoards">افتح بورداتي</button><button data-tact="tTest">اختبر الاتصال</button></div>
+    <p class="muted" style="margin:10px 0 0">الصلاحية: <b>قراءة وتعديل</b> — تعدّل نص الكارت، تنقله لقايمة، وتضيف كارت جديد. المسح مش موجود.</p>
     <div id="tStatus">${tStatusMarkup()}</div>
   </div>`;
   return `<div class="card g-card">
     <div class="row between"><h3>Trello (بوردات المحتوى)</h3><span class="g-dot"></span></div>
-    <p class="muted">اربط Trello بضغطة واحدة: الزرار هيوديك على صفحة تريلو، تضغط <b>Allow</b>، وترجع هنا لوحدك. مش هتنسخ ولا تلصق أي حاجة.</p>
-    <div class="row" style="margin-top:12px"><button class="primary" data-tact="tAuth">اربط تريلو بضغطة واحدة</button></div>
-    <p class="muted" style="margin:10px 0 0">لو تريلو طلب منك تسجل دخول، سجّل بحسابك العادي وبعدها اضغط Allow. الربط بيخلي MONO يقرا بورداتك وقوايمها وكروتها، والتوكن بيتخزن على الجهاز ده بس.</p>
-    <details class="t-fallback" style="margin-top:12px"><summary>طريقة تانية (لصق مفتاح وتوكن)</summary>
-      <label>مفتاح API أو Token</label><input id="tCredentialPaste" type="password" dir="ltr" autocomplete="off" placeholder="الصق المفتاح أو التوكن هنا">
-      <p class="muted">الصق قيمة واحدة هنا، أو المفتاح والتوكن مع بعض وبينهم مسافة أو سطر جديد. المفتاح 32 خانة Hex، والتوكن أطول.</p>
-      ${tCredentialPreviewMarkup()}
-      <div class="row" style="margin-top:12px"><button data-tact="tSave">حفظ وربط</button><button data-tact="tTest">اختبر الاتصال</button></div>
-    </details>
+    <p class="muted">Trello بيتظبط من سيرفر MONO — التطبيق مش بياخد مفتاح ولا توكن. كل اللي محتاجه إن حساب جوجل يبقى مربوط (كارت جوجل فوق).</p>
     <div id="tStatus">${tStatusMarkup()}</div>
   </div>`;
 }
 
 async function tConnect() {
-  const { key, token } = tDraftCredentials();
-  if (!key) return tSetStatus(T_ERR.emptyKey, 'error');
-  if (!token) return tSetStatus(T_ERR.emptyToken, 'error');
-  toast('بتأكد من الحساب…');
-  tSave({ key, token, username: '', name: '', connected: false });
-  try {
-    const me = await tApi('/members/me', { fields: 'fullName,username' }, null, { key, token });
-    tSave({ key, token, username: (me && me.username) || '', name: (me && me.fullName) || '', connected: true });
-    const write = await tCheckPerm();
-    const status = write === false ? 'اتصال Trello شغال، لكن التوكن قراءة بس. التعديل متوقف لحد ما تربط توكن بصلاحية Read and Write.' : 'الاتصال بـTrello شغال ✓ — قراءة وتعديل.';
-    tPendingCredentials = { key: '', token: '' };
-    tSetStatus(status, write === false ? 'info' : 'ok');
-    logEvt('ربط Trello', ((me && me.username) || '') + (write === false ? ' — قراءة بس' : ''), true);
-    render();
-  } catch (e) {
-    tSave({ key, token, username: '', name: '', connected: false });
-    tPendingCredentials = { key: '', token: '' };
-    tSetStatus(e.message, 'error');
-    logEvt('ربط Trello', e.message, false);
-    render();
-  }
+  tSetStatus('مفيش مفاتيح في التطبيق — Trello شغال من سيرفر MONO.', 'info');
 }
 
 let tTestBusy = false;
 async function tTestConnection(button) {
+  if (!srvLinked()) return tSetStatus(SRV_ERR.noauth, 'error');
   if (tTestBusy) return;
-  const stored = tLoad();
-  const { key, token } = tDraftCredentials();
-  if (!key) return tSetStatus(T_ERR.emptyKey, 'error');
-  if (!token) return tSetStatus(T_ERR.emptyToken, 'error');
-
   tTestBusy = true;
-  if (button) { button.disabled = true; button.dataset.oldText = button.textContent; button.textContent = 'بيختبر الاتصال…'; }
+  if (button) { button.disabled = true; }
   try {
-    const me = await tApi('/members/me', { fields: 'fullName,username' }, null, { key, token });
-    const username = (me && me.username) ? ' @' + me.username : '';
-    const matchesSaved = !!(stored && key === stored.key && token === stored.token);
-    const status = matchesSaved ? 'الاتصال بـTrello شغال ✓' + username : 'الاتصال بالقيم اللي لصقتها شغال ✓' + username + '. لسه مش محفوظة، اضغط «حفظ وربط».';
-    tSetStatus(status, 'ok');
-    logEvt('اختبار اتصال Trello', (me && me.username) || 'الاتصال شغال', true);
-    if (stored && key === stored.key && token === stored.token) {
-      tSave(Object.assign({}, stored, { username: (me && me.username) || '', name: (me && me.fullName) || '', connected: true }));
-      await tCheckPerm();
-      tPendingCredentials = { key: '', token: '' };
-      render();
-    }
-  } catch (e) {
-    if (stored && key === stored.key && token === stored.token && (e.message === T_ERR.auth || e.message === T_ERR.gone)) {
-      tSave(Object.assign({}, stored, { connected: false }));
-      render();
-    }
-    tSetStatus(e.message, 'error');
-    logEvt('اختبار اتصال Trello', e.message, false);
-  } finally {
-    tTestBusy = false;
-    if (button && button.isConnected) { button.disabled = false; button.textContent = button.dataset.oldText || 'اختبر الاتصال'; }
-  }
+    const me = await tApi('/members/me', { fields: 'fullName,username' });
+    tSetStatus('الاتصال بـTrello شغال ✓' + (me && me.username ? ' @' + me.username : '') + ' — من سيرفر MONO.', 'ok');
+  } catch (e) { tSetStatus(e.message, 'error'); }
+  finally { tTestBusy = false; if (button) button.disabled = false; }
 }
 
 function tDisconnect() {
-  if (!confirm('قطع الربط بـTrello؟ MONO مش هيقرا بورداتك لحد ما تربط تاني.')) return;
-  const was = tUser();
-  tPendingCredentials = { key: '', token: '' };
-  tForget();
-  logEvt('قطع ربط Trello', was, true);
-  render(); toast('اتقطع الربط بـTrello');
+  toast('Trello بيتظبط من سيرفر MONO — مفيش حاجة تتقطع من التطبيق.');
 }
 
 /* بعد ما الصفحة تحمّل (app.js بيرسم في آخر ملفه) بنشوف لو راجعين من تريلو بتوكن */

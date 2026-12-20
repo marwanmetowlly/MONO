@@ -1,8 +1,8 @@
 'use strict';
 /* ---------- صوت Gemini (Google AI Studio) للوكلاء ----------
-   نفس مفتاح Gemini اللي في الإعدادات (بيخدم الوكلاء والصوت)، وبيتبعت من المتصفح
-   على generativelanguage.googleapis.com بالهيدر x-goog-api-key — مش بيتخزن في الريبو
-   ولا في أي تصدير، وبيتعاد استخدام gmTts اللي في vo.js.
+   المفاتيح كلها على سيرفر MONO: النداءات بتعدي على /app/gemini على الـworker
+   (srvFetch)، ومفيش أي مفتاح في المتصفح ولا في أي تصدير.
+   وبيتعاد استخدام gmTts اللي في vo.js.
    الأصوات المصرية بتتجاب من مكتبة أصوات جوجل بفلتر ar-EG وبتتكاش على الجهاز. */
 
 const GM_AG_VOICES_STORE = 'mono_gm_ag_voices_v1';
@@ -59,23 +59,21 @@ function gmMapVoice(v) {
    ولو ar-EG رجّع صفر بيوسّع لـ ar وبعدين بيفلتر بنفسه على أي حاجة مصرية.
    وكل محاولة بتتسجل في diag عشان نعرف على جهازه جوجل ردّت بإيه بالظبط. */
 async function gmLoadAgentVoices(force) {
-  const key = localStorage.getItem(KEY) || '';
-  if (!key) return [];
+  if (!srvLinked()) return [];
   const cached = gmAgentVoices();
   if (!force && cached && gmVoicesFresh()) return cached;
-  const base = 'https://generativelanguage.googleapis.com/v1beta/voices';
+  const base = SRV_GEMINI + '/v1beta/voices';
   const tries = [
-    { label: 'header/ar-EG', url: base + '?language_code=ar-EG&page_size=100', opts: { headers: { 'x-goog-api-key': key } } },
-    { label: 'key-param/ar-EG', url: base + '?language_code=ar-EG&page_size=100&key=' + encodeURIComponent(key) },
-    { label: 'header/ar-EG/nopage', url: base + '?language_code=ar-EG', opts: { headers: { 'x-goog-api-key': key } } },
-    { label: 'header/ar', url: base + '?language_code=ar&page_size=100', opts: { headers: { 'x-goog-api-key': key } } },
-    { label: 'header/all', url: base + '?page_size=1000', opts: { headers: { 'x-goog-api-key': key } } }
+    { label: 'server/ar-EG', url: base + '?language_code=ar-EG&page_size=100' },
+    { label: 'server/ar-EG/nopage', url: base + '?language_code=ar-EG' },
+    { label: 'server/ar', url: base + '?language_code=ar&page_size=100' },
+    { label: 'server/all', url: base + '?page_size=1000' }
   ];
   const diag = { at: new Date().toISOString(), tries: [] };
   let list = [];
   for (const t of tries) {
     try {
-      const r = await fetch(t.url, t.opts || {});
+      const r = await srvFetch(t.url, t.opts || {});
       const txt = await r.text();
       let d = null; try { d = JSON.parse(txt); } catch (e) {}
       const raw = (d && d.voices) || [];
@@ -107,14 +105,13 @@ function gmAgentModels() {
 
 /* بيسأل جوجل إيه موديلات الصوت المتاحة للمفتاح ده، وبيرتّبها بالأولوية فوق */
 async function gmLoadAgentModels(force) {
-  const key = localStorage.getItem(KEY) || '';
-  if (!key) return gmAgentModels();
+  if (!srvLinked()) return gmAgentModels();
   const cached = gmAgentModels();
   let fresh = false;
   try { fresh = Date.now() - (+localStorage.getItem(GM_AG_MODELS_TS) || 0) < 12 * 3600 * 1000; } catch (e) {}
   if (!force && fresh && cached !== GM_AG_MODELS) return cached;
   try {
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } });
+    const r = await srvFetch(SRV_GEMINI + '/v1beta/models?pageSize=200');
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json();
     const names = ((d && d.models) || [])
@@ -152,15 +149,14 @@ function gmPreGender() {
 
 /* جنس الأصوات الجاهزة (الـ30) مش في التوثيق — بنجيبه من مكتبة الأصوات نفسها بفلتر prebuilt */
 async function gmLoadPrebuiltGenders(force) {
-  const key = localStorage.getItem(KEY) || '';
-  if (!key) return gmPreGender();
+  if (!srvLinked()) return gmPreGender();
   let fresh = false;
   try { fresh = Date.now() - (+localStorage.getItem(GM_PRE_GENDER_TS) || 0) < 12 * 3600 * 1000; } catch (e) {}
   if (!force && fresh && Object.keys(gmPreGender()).length) return gmPreGender();
-  const base = 'https://generativelanguage.googleapis.com/v1beta/voices';
+  const base = SRV_GEMINI + '/v1beta/voices';
   const grab = async url => {
     try {
-      const r = await fetch(url, { headers: { 'x-goog-api-key': key } });
+      const r = await srvFetch(url);
       if (!r.ok) return [];
       const d = await r.json();
       return (d && d.voices) || [];
@@ -237,8 +233,7 @@ function gmPlay(blob) {
 }
 
 async function gmSay(text, a, onDone) {
-  const key = localStorage.getItem(KEY) || '';
-  if (!key) { toast('محتاج مفتاح Gemini في الإعدادات الأول'); if (onDone) onDone(); return; }
+  if (!srvLinked()) { toast(SRV_ERR.noauth); if (onDone) onDone(); return; }
   const voice = String((a && a.voice) || '').slice(3);
   const parts = ttsChunks(text);
   if (!parts.length) { if (onDone) onDone(); return; }

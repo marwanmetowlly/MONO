@@ -6,6 +6,8 @@
 
 const G_CLIENT = '958226681526-eocn075dcsou9fprcclma388r5d0fn5k.apps.googleusercontent.com';
 const G_SCOPES = [
+  'openid',
+  'email',
   'https://www.googleapis.com/auth/drive.readonly',
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/drive.appdata',
@@ -147,7 +149,9 @@ async function gRefreshRemote(refresh) {
     access_token: d.access_token,
     exp: Date.now() + ((d.expires_in || 3600) * 1000),
     scope: d.scope || (gTok && gTok.scope) || G_SCOPES,
-    refresh_token: d.refresh_token || refresh
+    refresh_token: d.refresh_token || refresh,
+    id_token: d.id_token || (gTok && gTok.id_token) || '',
+    id_exp: d.id_token ? (Date.now() + ((d.expires_in || 3600) * 1000)) : ((gTok && gTok.id_exp) || 0)
   }));
   return d.access_token;
 }
@@ -230,7 +234,9 @@ async function gBoot() {
       access_token: d.access_token,
       exp: Date.now() + ((d.expires_in || 3600) * 1000),
       scope: d.scope || G_SCOPES,
-      refresh_token: d.refresh_token || old.refresh_token || ''
+      refresh_token: d.refresh_token || old.refresh_token || '',
+      id_token: d.id_token || old.id_token || '',
+      id_exp: d.id_token ? (Date.now() + ((d.expires_in || 3600) * 1000)) : (old.id_exp || 0)
     }));
     try { sessionStorage.removeItem(G_PKCE); } catch (e) {}
     gCleanUrl();

@@ -1,8 +1,7 @@
 'use strict';
 /* ---------- ربط Notion داخل MONO (قراءة بس) ----------
-   Internal Integration Secret واحد بيتلصق مرة واحدة وبيتخزن على الجهاز (localStorage)
-   زي ElevenLabs وPixabay وGitHub بالظبط. النداءات على https://api.notion.com/v1
-   بهيدر Authorization: Bearer <secret> + Notion-Version: 2022-06-28.
+   السر على سيرفر MONO (أسرار على الـworker)، والتطبيق مش بياخده ولا بيخزنه.
+   النداءات بتعدي على /app/notion على الـworker مع Notion-Version.
    الوظائف: بحث في الصفحات والداتابيز اللي الإنتيجريشن متشارك عليها، عرض عناصر أي
    داتابيز في كروت، وقراءة محتوى صفحة كنص مقروء. قراءة بس — مفيش تعديل ولا إنشاء.
    الكاش دقيقتين زي باقي التطبيق، وزرار «تحديث» بيتخطاه. */
@@ -11,7 +10,7 @@ const NB_STORE = 'mono_notion_v1';
 const NB_STATUS_STORE = 'mono_notion_status_v1';
 const NB_CACHE_STORE = 'mono_notion_cache_v1';
 const NB_CACHE_MS = 2 * 60 * 1000;
-const NB_API = 'https://api.notion.com/v1';
+const NB_API = SRV_NOTION + '/v1';
 const NB_VER = '2022-06-28';
 const NB_INTEGRATIONS = 'https://www.notion.so/profile/integrations';
 const NB_MAX_CHARS = 20000;
@@ -52,10 +51,7 @@ function nbForget() {
   nbResults = null; nbDb = null; nbPage = null;
 }
 function nbGet() { if (!nbConn) nbConn = nbLoad(); return nbConn; }
-function nbReady() {
-  const c = nbGet();
-  return !!(c && c.secret && c.connected !== false);
-}
+function nbReady() { return srvLinked(); }
 function nbSecret() { const c = nbGet() || {}; return String(c.secret || ''); }
 function nbClean(v) { return String(v || '').replace(/[\s\u200B-\u200D\uFEFF]/g, ''); }
 
@@ -110,7 +106,6 @@ function nbCacheSet(k, data) {
 /* ---------- النداءات ---------- */
 function nbHeaders() {
   return {
-    'Authorization': 'Bearer ' + nbSecret(),
     'Notion-Version': NB_VER,
     'Content-Type': 'application/json'
   };
@@ -119,7 +114,7 @@ function nbHeaders() {
 async function nbCall(path, opts) {
   let res;
   try {
-    res = await fetch(NB_API + path, Object.assign({ headers: nbHeaders(), cache: 'no-store' }, opts || {}));
+    res = await srvFetch(NB_API + path, Object.assign({ headers: nbHeaders(), cache: 'no-store' }, opts || {}));
   } catch (e) {
     throw new Error(NB_ERR.offline);
   }
@@ -284,25 +279,16 @@ function notionCard() {
 
   if (!on) return `<div class="card g-card">
     <div class="row between"><h3>Notion</h3><span class="g-dot"></span></div>
-    <p class="muted">قراءة صفحات وداتابيز Notion من جوه التطبيق: بحث، عناصر أي داتابيز في كروت، ومحتوى أي صفحة كنص. محتاج Internal Integration Secret واحد — بيتخزن على الجهاز ده لوحده، وقراءة بس.</p>
-    <div class="row" style="margin-top:10px"><button data-nact="nbOpenIntegrations">افتح صفحة الإنتيجريشنز</button></div>
-    <ol class="muted" style="margin:10px 0 0;padding-inline-start:18px;line-height:1.9">
-      <li>من الصفحة اللي فتحت: <b>New integration</b> ← اسم زي MONO ← Save.</li>
-      <li>انسخ <b>Internal Integration Secret</b> (بيبدأ بـsecret_ أو ntn_).</li>
-      <li>في Notion: افتح الصفحة أو الداتابيز ← <b>•••</b> ← <b>Connections</b> ← اختار MONO (من غير الخطوة دي الإنتيجريشن مش هيشوف حاجة).</li>
-      <li>ارجع هنا، الصق السر في الخانة، ودوس <b>حفظ وربط</b>.</li>
-    </ol>
-    <label style="margin-top:12px">Internal Integration Secret</label><input id="nbSecretPaste" type="password" dir="ltr" autocomplete="off" placeholder="secret_…">
-    <div class="row" style="margin-top:12px"><button class="primary" data-nact="nbSaveSecret">حفظ وربط</button></div>
-    <p class="muted" style="margin:10px 0 0">السر بيتخزن على الجهاز ده بس ومش بيدخل في أي تصدير ولا نسخة احتياطية. التطبيق بيقرا بس — مفيش تعديل ولا إنشاء صفحات.</p>
+    <p class="muted">قراءة صفحات وداتابيز Notion من جوه التطبيق: بحث، عناصر أي داتابيز في كروت، ومحتوى أي صفحة كنص. الإنتيجريشن بتاع MONO على السيرفر، وقراءة بس.</p>
+    <p class="muted" style="margin:10px 0 0">كل اللي محتاجه إن حساب جوجل يبقى مربوط (كارت جوجل فوق). لو صفحة مش ظاهرة، افتحها في Notion ← <b>•••</b> ← <b>Connections</b> ← اختار MONO.</p>
     <div id="nbStatus">${nbStatusMarkup()}</div>
   </div>`;
 
   const who = c.bot ? ' — البوت <b>' + esc(c.bot) + '</b>' + (c.workspace ? ' في ' + esc(c.workspace) : '') : '';
   return `<div class="card g-card">
     <div class="row between"><h3>Notion</h3><span class="g-dot on"></span></div>
-    <p class="muted">متصل${who}${c.checked ? ' — آخر اختبار ' + nbAgo(c.checked) : ''}. السر على الجهاز ده بس.</p>
-    <div class="row"><button data-nact="nbRefresh">تحديث</button><button data-nact="nbTest">اختبر الاتصال</button><button data-nact="nbEditSecret">تغيير السر</button><button class="danger" data-nact="nbOff">قطع الربط</button></div>
+    <p class="muted">متصل من سيرفر MONO${who}${c.checked ? ' — آخر اختبار ' + nbAgo(c.checked) : ''}.</p>
+    <div class="row"><button data-nact="nbRefresh">تحديث</button><button data-nact="nbTest">اختبر الاتصال</button></div>
 
     <label style="margin-top:14px">ابحث في Notion</label>
     <div class="row" style="gap:8px;flex-wrap:nowrap">
@@ -412,31 +398,16 @@ async function nbCopy() {
   catch (e) { toast('المتصفح منع النسخ — حدد النص وانسخه بنفسك'); }
 }
 
-function nbSaveSecret(inputId) {
-  const el = $('#' + (inputId || 'nbSecretPaste'));
-  const s = nbClean(el && el.value);
-  if (!s) return nbSetStatus(NB_ERR.empty, 'error');
-  if (s.length < 20) return nbSetStatus(NB_ERR.short, 'error');
-  nbSave({ secret: s, connected: true });
-  nbSetStatus('بجرّب السر…', 'info');
-  nbTest();
+function nbSaveSecret() {
+  nbSetStatus('مفيش أسرار في التطبيق — Notion شغال من سيرفر MONO.', 'info');
 }
 
 function nbEditSecret() {
-  openSheet(`<h2>Notion</h2>
-    <p class="muted">غيّر Internal Integration Secret. السر الجديد بيتخزن على الجهاز ده بس.</p>
-    <label>Internal Integration Secret</label><input id="nbSecretPaste2" type="password" dir="ltr" autocomplete="off" placeholder="secret_…">
-    <div class="row" style="margin-top:14px"><button class="primary" data-nact="nbSaveSecret2">حفظ</button><button data-act="close">إلغاء</button></div>`);
+  toast('مفيش أسرار في التطبيق — Notion شغال من سيرفر MONO.');
 }
 
 function nbSaveSecret2() {
-  const el = $('#nbSecretPaste2');
-  const s = nbClean(el && el.value);
-  if (!s) return toast(NB_ERR.empty);
-  if (s.length < 20) return toast(NB_ERR.short);
-  nbSave({ secret: s, connected: true });
-  if (typeof closeSheet === 'function') closeSheet();
-  nbTest();
+  toast('مفيش أسرار في التطبيق — Notion شغال من سيرفر MONO.');
 }
 
 function nbOff() {

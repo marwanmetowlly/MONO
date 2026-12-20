@@ -25,7 +25,7 @@ let gmLast = null;
 let gmVoiceFellBack = false;   // اتحاول بصوت معيّن ورفضه الموديل؟   // آخر ملف صوت اتولّد (للتزيل)
 
 function voSrc() { return localStorage.getItem(VO_SRC) === 'gm' ? 'gm' : 'el'; }
-function gmKey() { return localStorage.getItem(KEY) || ''; }
+function gmKey() { return srvLinked() ? 'server' : ''; }
 function gmVoice() {
   const v = localStorage.getItem(GM_VOICE_STORE);
   return GM_VOICES.some(x => x[0] === v) ? v : GM_VOICES[0][0];
@@ -71,8 +71,8 @@ function geminiCard() {
   return `<div class="card g-card">
     <div class="row between"><h3>Google AI Studio (Gemini TTS)</h3><span class="g-dot ${has ? 'on' : ''}"></span></div>
     ${has
-      ? `<p class="muted">شغال بمفتاح Gemini اللي في الإعدادات (تحت). الرصيد على حساب جوجل — الخطة المجانية لها حد طلبات يومي.</p>`
-      : `<p class="muted">محتاج مفتاح Gemini الأول: انزل لخانة «مزود الذكاء الاصطناعي» تحت، الصق المفتاح، ودوس حفظ. نفس المفتاح بيخدم الوكلاء والصوت.</p>`}
+      ? `<p class="muted">شغال من سيرفر MONO بمفتاح Gemini اللي على السيرفر — التطبيق مش شايل أي مفتاح. الرصيد على حساب جوجل، والخطة المجانية لها حد طلبات يومي.</p>`
+      : `<p class="muted">اربط حساب جوجل الأول (فوق) عشان الصوت يشتغل من سيرفر MONO. مفيش مفتاح بيتحفظ في التطبيق خلاص.</p>`}
     <label>الصوت</label>
     <select data-vact="gmVoice">${voices}</select>
     <label>الموديل</label>
@@ -90,10 +90,10 @@ function geminiCard() {
 /* ---------- الموديلات ---------- */
 async function gmLoadModels(silent) {
   const key = gmKey();
-  if (!key) { if (!silent) toast('حط مفتاح Gemini الأول'); return; }
+  if (!key) { if (!silent) toast(SRV_ERR.noauth); return; }
   if (!silent) gmSetStatus('بجيب قايمة الموديلات…', 'info');
   try {
-    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(key));
+    const res = await srvFetch(SRV_GEMINI + '/v1beta/models?pageSize=200');
     if (!res.ok) throw new Error('جوجل رجّع ' + res.status);
     const data = await res.json();
     const names = ((data && data.models) || [])
@@ -129,13 +129,13 @@ function pcmToWav(pcm, rate) {
 }
 
 async function gmTts(text, key, model, voice) {
-  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
+  const url = SRV_GEMINI + '/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
   const send = async voiceName => {
     const cfg = { responseModalities: ['AUDIO'] };
     if (voiceName) cfg.speechConfig = { voiceConfig: { prebuiltVoiceConfig: { voiceName } } };
-    const res = await fetch(url, {
+    const res = await srvFetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: text }] }], generationConfig: cfg })
     });
     const raw = await res.text();
@@ -170,7 +170,7 @@ function gmStamp() {
 
 async function gmGen() {
   const key = gmKey();
-  if (!key) return toast('حط مفتاح Gemini الأول');
+  if (!key) return toast(SRV_ERR.noauth);
   const box = document.getElementById('gmText');
   const text = (box && box.value || '').trim();
   if (!text) return toast('اكتب النص الأول');

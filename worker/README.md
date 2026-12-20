@@ -1,0 +1,54 @@
+# MONO Worker (Cloudflare)
+
+الـworker اللي بيشغّل بوت تليجرام وبيقدّم مسارات `/app/*` اللي التطبيق (PWA) بيستخدمها.
+
+## ليه الكود هنا؟
+الكود ده كان متحوّد على Cloudflare بس. من v73 بقى متسجّل في الريبو عشان أي تعديل يبقى
+متتبّع ومراجع، ولما نحتاج نصلّح حاجة نلاقيها.
+
+## الأسرار (Settings ← Variables and Secrets)
+كل المفاتيح أسرار على الـworker — مفيش أي مفتاح في التطبيق ولا في درايف.
+
+| الاسم | الاستخدام |
+| --- | --- |
+| `TELEGRAM_TOKEN` | توكن بوت تليجرام |
+| `WEBHOOK_SECRET` | سر الويبهوك (`X-Telegram-Bot-Api-Secret-Token`) |
+| `ALLOWED_CHAT_ID` | شات مروان الوحيد اللي البوت بيرد عليه (متغيّر عادي) |
+| `GEMINI_API_KEY` / `GEMINI_MODEL` | Gemini للبوت ولمسارات `/app/gemini` |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth بتاع تطبيق MONO (تبديل الكود + تجديد التوكن) |
+| `ELEVEN_API_KEY` | ElevenLabs لمسارات `/app/eleven` |
+| `GITHUB_TOKEN` | قراءة ريبو MONO لمسارات `/app/github` |
+| `NOTION_TOKEN` | Notion لمسارات `/app/notion` وأدوات البوت |
+| `TRELLO_KEY` / `TRELLO_TOKEN` | Trello لمسارات `/app/trello` وأدوات البوت |
+| `PIXABAY_KEY` | Pixabay لمسارات `/app/pixabay` وأدوات البوت |
+| `BUFFER_API_KEY_DIGITAL` / `BUFFER_API_KEY_FABLE` | Buffer للحسابين |
+| `ZERNIO_KEY` (اختياري) | Zernio |
+| `TICKTICK_CLIENT_ID` / `TICKTICK_CLIENT_SECRET` (اختياري) | TickTick OAuth |
+
+## مسارات التطبيق `/app/*`
+كل مسار بيتأكد الأول من توكن جوجل بتاع مروان في هيدر `Authorization: Bearer`:
+- لو التوكن **ID token**: بيتحقق من التوقيع بمفاتيح جوجل (JWKS) + `iss` + `aud` + `exp` + الإيميل.
+- لو **access token**: بيتحقق منه عند `oauth2.googleapis.com/tokeninfo` ويتأكد من `aud` والإيميل.
+
+الإيميل المسموح: `digital.mktg.journey@gmail.com` (أو `ALLOWED_APP_EMAIL` لو حبينا نغيّره).
+مفيش أي مسار مفتوح من غير تحقق.
+
+| المسار | بيروح لـ |
+| --- | --- |
+| `/app/gemini/*` | generativelanguage.googleapis.com (v1beta) |
+| `/app/eleven/*` | api.elevenlabs.io/v1 |
+| `/app/github/*` | api.github.com (`repos/*` قراءة بس) |
+| `/app/notion/*` | api.notion.com/v1 |
+| `/app/trello/*` | api.trello.com/1 |
+| `/app/pixabay/*` | pixabay.com/api |
+| `/app/llm/*` | api.groq.com/openai (اختياري) |
+| `/app/whoami` | بيرجّع إيميل الحساب المتحقق منه |
+
+## النشر
+```bash
+# metadata.json فيه main_module + bindings (MONO_KV + ALLOWED_CHAT_ID)
+curl -X PUT "https://api.cloudflare.com/client/v4/accounts/$ACC/workers/scripts/mono-telegram" \
+  -H "Authorization: Bearer $CF_TOKEN" \
+  -F 'metadata=@metadata.json;type=application/json' \
+  -F 'worker.js=@worker/worker.js;filename=worker.js;type=application/javascript+module'
+```

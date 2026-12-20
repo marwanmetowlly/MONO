@@ -3,7 +3,6 @@
    البيانات: localStorage. مفتاح الـAPI في خانة منفصلة ولا يدخل في أي تصدير أو ذاكرة وكيل. */
 
 const $ = s => document.querySelector(s);
-const KEY = 'mono_secret_api_key';
 const ST = 'mono_state_v1';
 const LABEL = { proposed: 'مقترح', running: 'قيد التنفيذ', approval: 'يتطلب موافقة', done: 'اكتمل', failed: 'فشل' };
 const CLS = { proposed: 's-proposed', running: 's-running', approval: 's-approval', done: 's-done', failed: 's-failed' };
@@ -23,7 +22,7 @@ function fresh() {
   const p = { id: uid(), name: 'مشروع تجريبي', brief: '' };
   return {
     agents: [], projects: [p], tasks: [], log: [], cur: p.id, tab: 'home',
-    settings: { provider: 'gemini', model: 'gemini-3.5-flash-lite', baseUrl: 'https://api.groq.com/openai/v1', theme: 'auto', ttsModel: '' }
+    settings: { provider: 'gemini', model: 'gemini-3.5-flash-lite', theme: 'auto', ttsModel: '' }
   };
 }
 function migrate(s) {
@@ -49,7 +48,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '67';
+const APP_V = '73';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -104,26 +103,25 @@ function applyTheme() {
 
 /* ---------- مزود الذكاء ---------- */
 async function callLLM(system, user) {
-  const key = localStorage.getItem(KEY);
-  if (!key) throw new Error('مفيش مفتاح API. افتح الإعدادات واربط مزود الذكاء المجاني.');
-  const { provider, model, baseUrl } = S.settings;
+  if (!srvLinked()) throw new Error(SRV_ERR.noauth);
+  const { provider, model } = S.settings;
   let res;
   try {
     if (provider === 'gemini') {
-      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      res = await srvFetch(SRV_GEMINI + '/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }] })
       });
     } else {
-      res = await fetch(baseUrl.replace(/\/+$/, '') + '/chat/completions', {
+      res = await srvFetch(SRV_LLM + '/openai/v1/chat/completions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] })
       });
     }
   } catch (e) {
-    throw new Error('تعذر الاتصال بالمزود. اتأكد من النت أو إن المزود بيسمح بالاتصال من المتصفح.');
+    throw new Error((e && e.message) || SRV_ERR.offline);
   }
   const raw = await res.text();
   let data = null; try { data = JSON.parse(raw); } catch (e) {}
@@ -481,7 +479,7 @@ let vFilter = 'all';   // all | gm | dev
 function voiceRows(sel) {
   const list = arFirst(loadVoices());
   const ar = list.filter(v => /^ar/i.test(v.lang)), other = list.filter(v => !/^ar/i.test(v.lang));
-  const hasGmKey = !!(localStorage.getItem(KEY) || '');
+  const hasGmKey = srvLinked();
   const libVoices = (typeof gmAgentVoices === 'function' ? (gmAgentVoices() || []) : []);
   const pre = (typeof GM_VOICES !== 'undefined' ? GM_VOICES : []);
   const preG = (typeof gmPreGender === 'function' ? gmPreGender() : {});
@@ -534,7 +532,7 @@ function voiceOptions(sel) {
   /* أصوات الجهاز مفيش فيها بيانات جنس — بناخد بس اللي اسمه بيقولها صريح */
   const devG = n => (/\bfemale\b/i.test(n) ? 'بنت' : (/\bmale\b/i.test(n) ? 'راجل' : ''));
   const opt = v => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === sel ? 'selected' : ''}>${esc(v.name)} — ${esc(v.lang)}${devG(v.name) ? ' — ' + devG(v.name) : ''}</option>`;
-  const hasGmKey = !!(localStorage.getItem(KEY) || '');
+  const hasGmKey = srvLinked();
   const libVoices = (typeof gmAgentVoices === 'function' ? (gmAgentVoices() || []) : []);
   const pre = (typeof GM_VOICES !== 'undefined' ? GM_VOICES : []);
   const gLabel = (typeof gmGenderLabel === 'function' ? gmGenderLabel : () => '');
@@ -557,7 +555,7 @@ function voiceOptions(sel) {
 }
 function voiceNote() {
   const list = loadVoices(), ar = list.filter(v => /^ar/i.test(v.lang)).length;
-  const hasGm = !!(localStorage.getItem(KEY) || '');
+  const hasGm = srvLinked();
   const lib = (typeof gmAgentVoices === 'function' ? (gmAgentVoices() || []) : []);
   const diag = (typeof gmVoicesDiag === 'function' ? gmVoicesDiag() : null);
   const parts = [];
@@ -676,11 +674,11 @@ function previewVoice() {
 
 /* لو الأصوات لسه بتحمّل وقت فتح النافذة، بنحدّث القايمة أول ما توصل */
 function watchVoices() {
-  if (typeof gmLoadAgentModels === 'function' && (localStorage.getItem(KEY) || '')) gmLoadAgentModels().catch(() => {});
-  if (typeof gmLoadPrebuiltGenders === 'function' && (localStorage.getItem(KEY) || '')) {
+  if (typeof gmLoadAgentModels === 'function' && srvLinked()) gmLoadAgentModels().catch(() => {});
+  if (typeof gmLoadPrebuiltGenders === 'function' && srvLinked()) {
     gmLoadPrebuiltGenders().then(m => { if (m && Object.keys(m).length) paintVoiceList(); }).catch(() => {});
   }
-  if (typeof gmLoadAgentVoices === 'function' && (localStorage.getItem(KEY) || '')) {
+  if (typeof gmLoadAgentVoices === 'function' && srvLinked()) {
     gmLoadAgentVoices().then(list => {
       if (!list || !list.length) return;
       paintVoiceList();
@@ -763,9 +761,9 @@ function vHome() {
   const p = proj(), ts = ptasks();
   const cnt = s => ts.filter(t => t.status === s).length;
   const wait = ts.filter(t => t.status === 'approval');
-  const hasKey = !!localStorage.getItem(KEY);
+  const hasKey = srvLinked();
   return `
-  ${hasKey ? '' : `<div class="card"><h3>الخطوة الأولى</h3><p class="muted">لازم تربط مزود ذكاء اصطناعي مجاني (مفتاح API) عشان الوكلاء يشتغلوا. الخطوات في الإعدادات.</p><button class="primary" data-act="tab" data-v="settings">افتح الإعدادات</button></div>`}
+  ${hasKey ? '' : `<div class="card"><h3>الخطوة الأولى</h3><p class="muted">اربط حساب جوجل من الإعدادات عشان الوكلاء يشتغلوا — النداءات بتمر على سيرفر MONO، ومفيش مفتاح في التطبيق.</p><button class="primary" data-act="tab" data-v="settings">افتح الإعدادات</button></div>`}
   <div class="card">
     <div class="row between"><h3>${esc(p.name)}</h3><button data-act="editProject">تعديل</button></div>
     <p class="muted">${p.brief ? esc(p.brief).replace(/\n/g, '<br>') : 'اكتب الـbrief: المنتج، الجمهور، الهدف، النبرة. الوكلاء بيقروه قبل أي مهمة.'}</p>
@@ -828,7 +826,7 @@ function vLog() {
 }
 
 function vSettings() {
-  const s = S.settings, hasKey = !!localStorage.getItem(KEY);
+  const s = S.settings, hasKey = srvLinked();
   return `
   <h2>الإعدادات</h2>
   ${googleCard()}
@@ -839,21 +837,13 @@ function vSettings() {
   ${voSection()}
   <div class="card">
     <h3>مزود الذكاء الاصطناعي</h3>
-    <p class="muted">التطبيق بيكلم المزود مباشرة من جهازك. المفتاح بيتخزن على الجهاز ده بس، ومش بيدخل في التصدير ولا في ذاكرة الوكلاء. حدود الاستخدام المجاني بتتغير عند المزود، فراجعها عنده.</p>
+    <p class="muted">التطبيق مبقى فيه أي مفتاح API. كل النداءات بتمر على سيرفر MONO، والمفاتيح متخزنة هناك كأسرار — والسيرفر بيتحقق من توكن جوجل بتاعك ومن الإيميل قبل أي طلب.</p>
     <label>المزود</label>
-    <select id="sProvider"><option value="gemini" ${s.provider === 'gemini' ? 'selected' : ''}>Google Gemini (AI Studio)</option><option value="openai" ${s.provider === 'openai' ? 'selected' : ''}>متوافق مع OpenAI (Groq / OpenRouter / غيره)</option></select>
-    <div id="compatBox" style="${s.provider === 'openai' ? '' : 'display:none'}">
-      <label>الرابط الأساسي</label><input id="sBase" dir="ltr" value="${esc(s.baseUrl)}">
-      <div class="chips" style="margin-top:8px">
-        <button class="chip" data-act="preset" data-u="https://api.groq.com/openai/v1" data-m="llama-3.3-70b-versatile">Groq</button>
-        <button class="chip" data-act="preset" data-u="https://openrouter.ai/api/v1" data-m="meta-llama/llama-3.3-70b-instruct:free">OpenRouter</button>
-      </div>
-    </div>
+    <select id="sProvider"><option value="gemini" ${s.provider === 'gemini' ? 'selected' : ''}>Google Gemini</option><option value="openai" ${s.provider === 'openai' ? 'selected' : ''}>متوافق مع OpenAI (Groq)</option></select>
     <label>اسم الموديل</label><input id="sModel" dir="ltr" value="${esc(s.model)}">
-    <label>مفتاح API ${hasKey ? '(محفوظ ✓)' : ''}</label><input id="sKey" type="password" dir="ltr" placeholder="${hasKey ? 'سيبه فاضي لو مش عايز تغيّره' : 'الصق المفتاح هنا'}" autocomplete="off">
-    <div class="row" style="margin-top:12px"><button class="primary" data-act="saveAI">حفظ</button><button data-act="testAI">اختبار الاتصال</button>${hasKey ? '<button class="danger" data-act="delKey">مسح المفتاح</button>' : ''}</div>
+    <div class="row" style="margin-top:12px"><button class="primary" data-act="saveAI">حفظ</button><button data-act="testAI">اختبار الاتصال</button></div>
     <div id="testOut" class="muted" style="margin-top:8px"></div>
-    <p class="muted">للحصول على مفتاح مجاني: aistudio.google.com/apikey (Gemini) أو console.groq.com (Groq). بتحتاج حساب بس، من غير بطاقة بنكية في الغالب، لكن اتأكد من شروط المزود.</p>
+    <p class="muted">${hasKey ? 'حساب جوجل مربوط ✓ — النداءات كلها بتمر على سيرفر MONO.' : 'اربط حساب جوجل من الكارت اللي فوق الأول عشان الوكلاء يشتغلوا.'}</p>
   </div>
   <div class="card">
     <h3>الشكل</h3>
@@ -2291,7 +2281,6 @@ document.addEventListener('click', async e => {
       const md = `# حزمة نشر يدوي\n\n- المشروع: ${proj().name}\n- العنوان: ${t.title}\n- الحساب المقصود: ${t.target || '—'}\n- الموعد المقترح: ${t.when || '—'}\n- الوكيل: ${a.name || '—'}\n- وافق عليه المستخدم: ${t.approved ? 'نعم' : 'لا'}\n\n---\n\n${t.output}\n`;
       download('mono-publish-package-' + t.id + '.md', md); logEvt('تنزيل حزمة نشر', t.title, true, a.name); break;
     }
-    case 'preset': $('#sBase').value = el.dataset.u; $('#sModel').value = el.dataset.m; break;
     case 'saveAI': saveAI(); toast('اتحفظ'); render(); break;
     case 'testAI': {
       saveAI(); const out = $('#testOut'); out.textContent = 'بجرب...';
@@ -2299,25 +2288,22 @@ document.addEventListener('click', async e => {
       catch (err) { out.innerHTML = '<span class="err">' + esc(err.message) + '</span>'; }
       break;
     }
-    case 'delKey': localStorage.removeItem(KEY); logEvt('مسح مفتاح API', ''); render(); toast('اتمسح المفتاح'); break;
     case 'export': download('mono-backup-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(S, null, 2), 'application/json'); break;
     case 'import': $('#impFile').click(); break;
     case 'wipe':
       if (!confirm('مسح كل البيانات والمفتاح من الجهاز؟')) return;
-      localStorage.removeItem(ST); localStorage.removeItem(KEY); S = fresh(); applyTheme(); render(); toast('اتمسح كل حاجة'); break;
+      localStorage.removeItem(ST); S = fresh(); applyTheme(); render(); toast('اتمسح كل حاجة'); break;
   }
 });
 
 function saveAI() {
   const s = S.settings;
   s.provider = val('sProvider') || s.provider; s.model = val('sModel').trim() || s.model;
-  if ($('#sBase')) s.baseUrl = val('sBase').trim() || s.baseUrl;
-  const k = val('sKey').trim(); if (k) { localStorage.setItem(KEY, k); logEvt('حفظ مفتاح API', 'تم الحفظ على الجهاز فقط'); }
   save();
 }
 
 document.addEventListener('change', e => {
-  if (e.target.id === 'sProvider') { $('#compatBox').style.display = e.target.value === 'openai' ? '' : 'none'; }
+  if (e.target.id === 'sProvider') { const cb = $('#compatBox'); if (cb) cb.style.display = e.target.value === 'openai' ? '' : 'none'; }
   if (e.target.id === 'sTheme') { S.settings.theme = e.target.value; save(); applyTheme(); }
   if (e.target.id === 'tFile') { handleFilePick(e.target.files && e.target.files[0], e.target); return; }
   if (e.target.id === 'impFile') {

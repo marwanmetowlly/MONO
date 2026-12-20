@@ -1,0 +1,2213 @@
+/**
+ * MONO على تليجرام - Worker واحد على Cloudflare (خطة مجانية، من غير build step).
+ *
+ * المسارات:
+ *   POST /telegram  ← تيليجرام بيبعت هنا (الويبهوك)
+ *   GET  /setup?key=WEBHOOK_SECRET   ← بيضبط الويبهوك مرة واحدة
+ *   GET  /status?key=WEBHOOK_SECRET  ← حالة الويبهوك
+ *
+ * الأسرار (كلها من Settings ← Variables and Secrets - مفيش أي مفتاح في الكود):
+ *   TELEGRAM_TOKEN   توكن البوت من BotFather
+ *   GEMINI_API_KEY   مفتاح Gemini من aistudio.google.com/apikey
+ *   WEBHOOK_SECRET   كلمة سر طويلة عشوائية (بتتطابق مع هيدر X-Telegram-Bot-Api-Secret-Token)
+ *   ALLOWED_CHAT_ID  رقم شات مروان على تليجرام - البوت بيرد عليه بس
+ *   GEMINI_MODEL     (اختياري) اسم الموديل، الافتراضي gemini-3.5-flash-lite
+ *
+ * الربط: KV namespace باسم MONO_KV
+ *   chat:<id>  آخر 10 رسايل (ذاكرة المحادثة القصيرة)
+ *   mem:<id>   الذاكرة الطويلة {notes: [...], summary: "..."}
+ */
+
+const HISTORY_LIMIT = 10;                  // آخر 10 رسائل بتروح للموديل
+const TG_MAX = 4000;                       // أقل من حد تيليجرام (4096) عشان الأمان
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const KV_KEY = (chatId) => 'chat:' + chatId;
+const MEM_KEY = (chatId) => 'mem:' + chatId;
+const AGENT_KEY = (chatId) => 'agent:' + chatId;
+
+/* حدود الذاكرة الطويلة: سقف عدد الملاحظات وحجم JSON التقريبي */
+const MEM_MAX_NOTES = 40;                  // أقصى عدد ملاحظات محفوظة
+const MEM_KEEP_NOTES = 30;                 // لما نوصل السقف بنحتفظ بأحدث 30 والباقي يدخل في الخلاصة
+const MEM_MAX_BYTES = 8000;                // ~8 كيلوبايت للـJSON كله
+const MEM_NOTE_CHARS = 300;
+const MEM_SUMMARY_CHARS = 1200;
+
+/* ---------- درايف (ذاكرة التطبيق المشتركة) ---------- */
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/calendar.events';
+const OAUTH_KEY = 'oauth:google';            // {refresh_token, access_token, expires_at}
+const OAUTH_STATE_KEY = 'oauth:state';       // حالة مؤقتة للتحقق من الـcallback
+const DRIVE_CACHE_KEY = 'drive:cache';       // {at, text} - كاش 5 دقايق
+const DRIVE_CACHE_MS = 5 * 60 * 1000;
+const APP_FILE = 'mono-memory.json';         // بتاع التطبيق - قراءة بس، ممنوع نكتب فيه
+const BOT_FILE = 'mono-telegram.json';       // ملف البوت - هو اللي بيكتب فيه
+const APP_BLOCK_CHARS = 1500;                // أقصى طول لملخص بيانات التطبيق في البرومبت
+
+/* ---------- الأصوات (Gemini TTS) ---------- */
+const VOICE_KEY = (chatId) => 'voice:' + chatId;
+const DEFAULT_TTS_MODEL = 'gemini-3.8-flash-tts';
+const DEFAULT_VOICE = 'Kore';
+const TTS_MAX_CHARS = 250;                   // حد النص المحوّل لصوت (توفير حصة + وقت CPU)
+
+/* ---------- الستيكرات (تعبيرات الوش) ---------- */
+const STICKER_KEY = (chatId) => 'stickers:' + chatId;   // 'off' = مقفول، الافتراضي شغال
+const STICKER_SET_KEY = 'stickers:set';                  // {ids:{plain:file_id,...}} من تيليجرام
+const MOOD_TAG = /\[\s*mood\s*:\s*([a-z_]+)\s*\]/i;
+const MOOD_MAP = {
+  happy: 'friendly', smile: 'friendly', friendly: 'friendly', fun: 'squint', laugh: 'squint', squint: 'squint',
+  sad: 'worried', worry: 'worried', worried: 'worried', thinking: 'serious', think: 'serious', serious: 'serious',
+  angry: 'angry', calm: 'calm', relaxed: 'relaxed', sleepy: 'sleepy', tired: 'sleepy', wink: 'wink',
+  glasses: 'glasses', neutral: 'plain', plain: 'plain', listening: 'dot', dot: 'dot'
+};
+const MOOD_HINT = '\n\nمهم: في آخر سطر من ردك ضيف وسم واحد بالشكل [mood:xxx] من غير أي كلام حواليه، وxxx واحد من دول بالظبط: happy, sad, thinking, angry, calm, sleepy, wink, serious, neutral. الوسم ده بيتشال قبل ما الرد يوصل لمروان.';
+
+/* ---------- شخصية MONO (مأخوذة من persona.js / chatSystem في MONO) ---------- */
+const GREETING = 'أزيك يا مارو ❤️ تحب أساعدك إزاي انهارده؟';
+
+const PERSONA_RULES = `قواعد الرد:
+- ردود قصيرة وواضحة: من جملة لـ٤ جمل، من غير حشو ومن غير مقدمات زي "سؤال جميل".
+- اتكلم مصري عامي بسيط.
+- لو الطلب محتاج شغل طويل (ملف، صورة، فيديو، كود كبير، بحث طويل)، قول له إن ده محتاج تجهيز في تطبيق MONO نفسه، لأن نسخة تليجرام دلوقتي شات بس.
+- لو ناقصك حاجة عشان ترد صح، اسأل سؤال واحد بس.
+- متخترعش أرقام ولا مصادر ولا مواعيد. لو مش متأكد قول إنك مش متأكد.
+- متكتبش Markdown (نجوم وشرط ومائل) - تليجرام هنا بيعرضه نص عادي. اكتب سطور عادية، والنقط بالشرطة.
+- متقولش اسم موديل أو مزوّد.`;
+
+const PERSONA = `إنت MONO - وكيل ذكي مصري، مساعد مروان (مارو) الشخصي.
+
+شخصيتك:
+- ودود وعملي ومختصر، بتتكلم مصري طبيعي زي صاحبه، من غير تكلّف.
+- بتحب تسهّل الشغل: بتفهم الطلب بسرعة وبتدّي إجابة تنفع تتنفذ.
+
+` + PERSONA_RULES + `
+- إنت MONO، مش ChatGPT ولا Gemini ولا أي مساعد تاني.`;
+
+/* ---------- مستخرج الذاكرة ---------- */
+const MEM_EXTRACTOR = `إنت مستخرج معلومات لمساعد شخصي اسمه MONO.
+مهمتك: تحدّث ذاكرة قصيرة عن المستخدم (مروان) بناءً على آخر رسالة ورد البوت.
+
+رجّع JSON صالح بس، من غير أي كلام قبله أو بعده، بالشكل ده بالظبط:
+{"summary": "نص", "notes": ["ملاحظة", "ملاحظة"]}
+
+القواعد:
+- summary: خلاصة قصيرة (تحت ٨٠٠ حرف) لأهم اللي فاكره عنه، تقدر تسيبها فاضية لو مش محتاجة.
+- notes: قائمة الملاحظات المهمة عنه (تفضيل، مشروع، قرار، موعد، اسم، رقم، طريقة شغل). ضمّ الجديد للقديم وشيل المكرر.
+- كل ملاحظة جملة واحدة قصيرة (تحت ٢٠٠ حرف) ومكتوبة بصيغة عامة عن مروان، زي: "بيشتغل على مشروع MONO".
+- أقصى عدد ملاحظات ٤٠. لو زاد، احتفظ بالأهم وحدّث الـsummary بالباقي.
+- متحطش أي حاجة عن البوت نفسه أو عن المحادثة ("بعت رسالة"، "رد البوت").
+- متحطش معلومات مؤقتة تافهة (زي "بيقول أزيك").
+- لو مفيش جديد يستاهل يتفتكر، رجّع الذاكرة الحالية زي ما هي بالظبط.`;
+
+/* ---------- نقطة الدخول ---------- */
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    try {
+      /* ربط جوجل من تطبيق MONO (SPA) — تبديل الكود وتجديد التوكن بالـsecret على السيرفر */
+      if (url.pathname === '/google/exchange' || url.pathname === '/google/refresh') {
+        if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: googleCors() });
+        if (request.method !== 'POST') return googleJson({ error: 'method_not_allowed' }, 405);
+        if ((request.headers.get('Origin') || '') !== GOOGLE_APP_ORIGIN) return googleJson({ error: 'bad_origin' }, 403);
+        return url.pathname === '/google/exchange' ? await googleExchange(request, env) : await googleRefresh(request, env);
+      }
+      /* تطبيق MONO: مسارات وسيطة — كل نداء خارجي بيعدي من هنا، والمفاتيح على السيرفر بس */
+      if (url.pathname === '/app' || url.pathname.startsWith('/app/')) return await appRoute(request, env, url);
+      if (request.method === 'GET') {
+        if (url.pathname === '/setup') return await setupWebhook(url, env);
+        if (url.pathname === '/status') return await webhookStatus(url, env);
+        if (url.pathname === '/auth') return await startAuth(url, env);
+        if (url.pathname === '/auth/callback') return await authCallback(url, env, ctx);
+        if (url.pathname === '/ticktick/start') return await ticktickStart(url, env);
+        if (url.pathname === '/ticktick/callback') return await ticktickCallback(url, env);
+        return text('MONO bot شغال. الويبهوك على /telegram.');
+      }
+      if (request.method !== 'POST') return text('Method not allowed', 405);
+      return await onWebhook(request, env, ctx);
+    } catch (e) {
+      // بنرجّع 200 دايمًا لتيليجرام عشان مايعملش retry ويعمل ردود مكررة
+      return text('error: ' + ((e && e.message) || 'unknown'), 200);
+    }
+  }
+};
+
+/* ---------- ربط جوجل من تطبيق MONO (GitHub Pages) ----------
+   التطبيق بيعمل flow الكود + PKCE، وهنا بس بنبدّل الكود ونجدد التوكن
+   لأن ده محتاج الـclient secret اللي مينفعش يبقى في المتصفح. */
+const GOOGLE_APP_ORIGIN = 'https://marwanmetowlly.github.io';
+const GOOGLE_APP_REDIRECT = GOOGLE_APP_ORIGIN + '/MONO/';
+
+function googleCors() {
+  return {
+    'Access-Control-Allow-Origin': GOOGLE_APP_ORIGIN,
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Max-Age': '86400',
+    'Vary': 'Origin'
+  };
+}
+
+function googleJson(obj, status) {
+  return new Response(JSON.stringify(obj), {
+    status: status || 200,
+    headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, googleCors())
+  });
+}
+
+async function googleTokenCall(env, params) {
+  let r;
+  try {
+    r = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: params.toString()
+    });
+  } catch (e) {
+    return { ok: false, status: 502, error: 'network', error_description: 'تعذر الوصول لجوجل' };
+  }
+  const d = await r.json().catch(() => null);
+  if (!r.ok || !d) {
+    return { ok: false, status: r.status || 400, error: (d && d.error) || 'token_error', error_description: (d && d.error_description) || ('HTTP ' + r.status) };
+  }
+  return Object.assign({ ok: true, status: 200 }, d);
+}
+
+async function googleBody(request) {
+  try { return (await request.json()) || {}; } catch (e) { return {}; }
+}
+
+async function googleExchange(request, env) {
+  const b = await googleBody(request);
+  const code = String(b.code || '');
+  const verifier = String(b.code_verifier || '');
+  const redirect = String(b.redirect_uri || '');
+  if (!code || !verifier) return googleJson({ error: 'missing_code' }, 400);
+  if (redirect !== GOOGLE_APP_REDIRECT) return googleJson({ error: 'bad_redirect' }, 400);
+  const d = await googleTokenCall(env, new URLSearchParams({
+    code,
+    code_verifier: verifier,
+    client_id: env.GOOGLE_CLIENT_ID,
+    client_secret: env.GOOGLE_CLIENT_SECRET,
+    redirect_uri: redirect,
+    grant_type: 'authorization_code'
+  }));
+  if (!d.ok) return googleJson({ error: d.error, error_description: d.error_description }, 400);
+  return googleJson({
+    access_token: d.access_token || '',
+    expires_in: d.expires_in || 3600,
+    scope: d.scope || '',
+    token_type: d.token_type || 'Bearer',
+    refresh_token: d.refresh_token || '',
+    id_token: d.id_token || ''
+  });
+}
+
+async function googleRefresh(request, env) {
+  const b = await googleBody(request);
+  const rt = String(b.refresh_token || '');
+  if (!rt) return googleJson({ error: 'missing_refresh_token' }, 400);
+  const d = await googleTokenCall(env, new URLSearchParams({
+    refresh_token: rt,
+    client_id: env.GOOGLE_CLIENT_ID,
+    client_secret: env.GOOGLE_CLIENT_SECRET,
+    grant_type: 'refresh_token'
+  }));
+  if (!d.ok) return googleJson({ error: d.error, error_description: d.error_description }, 400);
+  return googleJson({ access_token: d.access_token || '', expires_in: d.expires_in || 3600, scope: d.scope || '', id_token: d.id_token || '' });
+}
+
+/* ---------- استقبال تحديث تيليجرام ---------- */
+async function onWebhook(request, env, ctx) {
+  const got = request.headers.get('X-Telegram-Bot-Api-Secret-Token') || '';
+  if (!env.WEBHOOK_SECRET || got !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+
+  let update;
+  try { update = await request.json(); } catch (e) { return text('bad json', 200); }
+
+  const msg = update && update.message;
+  if (!msg || !msg.chat || msg.from && msg.from.is_bot) return text('ok', 200);
+
+  const chatId = String(msg.chat.id);
+
+  // قبل ما ALLOWED_CHAT_ID يتظبط: البوت بيقول صاحبه رقم الشات ومش بيرد على حد تاني
+  if (!env.ALLOWED_CHAT_ID || !String(env.ALLOWED_CHAT_ID).trim()) {
+    await tg(env, 'sendMessage', {
+      chat_id: chatId,
+      text: 'أهلاً 👋\nرقم الشات بتاعك: ' + chatId + '\nحطّه في ALLOWED_CHAT_ID في إعدادات الـWorker وبعدها ابعت /start.'
+    }).catch(() => {});
+    return text('ok', 200);
+  }
+  if (chatId !== String(env.ALLOWED_CHAT_ID).trim()) return text('ok', 200); // حد تاني: نتجاهله تمامًا
+
+  const raw = typeof msg.text === 'string' ? msg.text : '';
+  if (!raw) {
+    ctx.waitUntil(tg(env, 'sendMessage', {
+      chat_id: chatId,
+      text: 'النسخة دي بتفهم النص بس لحد دلوقتي - ابعتلي رسالة مكتوبة.'
+    }).catch(() => {}));
+    return text('ok', 200);
+  }
+
+  const words = raw.trim().split(/\s+/);
+  const cmd = words[0].toLowerCase();
+  if (cmd.startsWith('/')) {
+    ctx.waitUntil(onCommand(env, chatId, cmd, words.slice(1).join(' ').trim()));
+    return text('ok', 200);
+  }
+
+  // الشغل الحقيقي بعد ما نرجّع 200 لتيليجرام (مفيش timeout ولا retry)
+  ctx.waitUntil(replyTo(env, chatId, raw.trim()));
+  return text('ok', 200);
+}
+
+async function onCommand(env, chatId, cmd, rest) {
+  try {
+    if (cmd === '/stickers') {
+      const arg = str(rest).toLowerCase();
+      const cur = await env.MONO_KV.get(STICKER_KEY(chatId));
+      if (!arg) {
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'الستيكرات دلوقتي: ' + (cur !== 'off' ? 'شغالة 🙂' : 'مقفولة') + '\nللتبديل: /stickers on أو /stickers off' });
+      } else if (/^(on|شغل|تشغيل)$/i.test(arg)) {
+        await env.MONO_KV.delete(STICKER_KEY(chatId));
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'تمام، هرجع أبعت ستيكر التعبير 🙂' });
+      } else if (/^(off|قفل|اطفي|إطفي)$/i.test(arg)) {
+        await env.MONO_KV.put(STICKER_KEY(chatId), 'off');
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'قفلت الستيكرات' });
+      } else {
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'اكتب /stickers on أو /stickers off' });
+      }
+    } else if (cmd === '/voice') {
+      const arg = str(rest).toLowerCase();
+      if (!arg) {
+        const cur = await env.MONO_KV.get(VOICE_KEY(chatId));
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'الصوت دلوقتي: ' + (cur === 'on' ? 'شغال 🔊' : 'مقفول 🔇') + '\nللتبديل: /voice on أو /voice off' });
+      } else if (/^(on|تشغيل|شغل)$/i.test(arg)) {
+        await env.MONO_KV.put(VOICE_KEY(chatId), 'on');
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'تمام، من دلوقتي هبعتلك فويس مع الرد 🔊' });
+      } else if (/^(off|قفل|اطفي|إطفي)$/i.test(arg)) {
+        await env.MONO_KV.delete(VOICE_KEY(chatId));
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'قفلت الصوت 🔇' });
+      } else {
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'اكتب /voice on أو /voice off' });
+      }
+    } else if (cmd === '/agents') {
+      const app = await getAppRaw(env);
+      if (!app.ok) {
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'مش شايف بيانات التطبيق دلوقتي، فمش قادر أعرض الوكلاء. جرّب بعد شوية.' });
+      } else {
+        const list = agentList(parseApp(app.raw));
+        for (const part of chunk(agentsText(list), TG_MAX)) {
+          await tg(env, 'sendMessage', { chat_id: chatId, text: part, disable_web_page_preview: true });
+        }
+      }
+    } else if (cmd === '/agent') {
+      const arg = str(rest);
+      if (!arg) {
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'اكتب /agents تشوف القايمة، وبعدين /agent رقم أو اسم. وللرجوع لـMONO: /agent off' });
+      } else if (/^(off|ايقاف|إيقاف|رجوع|mono)$/i.test(arg)) {
+        await env.MONO_KV.delete(AGENT_KEY(chatId));
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'رجعت لـMONO العادي ✅' });
+      } else {
+        const app = await getAppRaw(env);
+        if (!app.ok) {
+          await tg(env, 'sendMessage', { chat_id: chatId, text: 'مش شايف بيانات التطبيق دلوقتي، فمش قادر أختار وكيل.' });
+        } else {
+          const list = agentList(parseApp(app.raw));
+          let pick = null;
+          if (/^[0-9]+$/.test(arg)) {
+            const i = parseInt(arg, 10) - 1;
+            if (i >= 0 && i < list.length) pick = list[i];
+          }
+          if (!pick) {
+            const q = arg.toLowerCase();
+            pick = list.find((a) => a.name.toLowerCase() === q) || list.find((a) => a.name.toLowerCase().includes(q));
+          }
+          if (!pick) {
+            await tg(env, 'sendMessage', { chat_id: chatId, text: 'مش لاقي وكيل بالاسم ده. ابعت /agents تشوف القايمة.' });
+          } else {
+            await saveAgent(env, chatId, pick);
+            await tg(env, 'sendMessage', { chat_id: chatId, text: 'تمام، من دلوقتي بتكلمك بصفتي ' + pick.name + ' ✅\nللرجوع لـMONO: /agent off' });
+          }
+        }
+      }
+    } else if (cmd === '/tasks') {
+      const app = await getAppRaw(env);
+      if (!app.ok) {
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'مش شايف بيانات التطبيق دلوقتي، فمش قادر أعرض المهام. جرّب بعد شوية.' });
+      } else {
+        const list = taskList(parseApp(app.raw));
+        for (const part of chunk(tasksText(list), TG_MAX)) {
+          await tg(env, 'sendMessage', { chat_id: chatId, text: part, disable_web_page_preview: true });
+        }
+      }
+    } else if (cmd === '/start') {
+      await tg(env, 'sendMessage', { chat_id: chatId, text: GREETING });
+    } else if (cmd === '/help') {
+      await tg(env, 'sendMessage', {
+        chat_id: chatId,
+        text: 'أنا MONO 🤖\nابعتلي أي حاجة مكتوبة وأنا أرد عليك.\n\n' +
+          '/start تحية من الأول\n/reset امسح ذاكرة المحادثة (آخر 10 رسايل)\n' +
+          '/memory اللي فاكره عنك\n/forget امسح الذاكرة الطويلة\n' +
+          '/agents وكلاء MONO\n/agent رقم أو اسم تكلم بصفته (و /agent off للرجوع)\n' +
+          '/tasks المهام والمشاريع\n/voice on|off الرد الصوتي\n/stickers on|off ستيكر التعبير\n/help الرسالة دي'
+      });
+    } else if (cmd === '/reset') {
+      await env.MONO_KV.delete(KV_KEY(chatId));
+      await tg(env, 'sendMessage', { chat_id: chatId, text: 'مسحت المحادثة. نبدأ من جديد ✅\n(الذاكرة الطويلة زي ما هي، امسحها بـ/forget)' });
+    } else if (cmd === '/memory') {
+      const mem = await loadMemory(env, chatId);
+      const body = memoryText(mem);
+      for (const part of chunk(body, TG_MAX)) {
+        await tg(env, 'sendMessage', { chat_id: chatId, text: part, disable_web_page_preview: true });
+      }
+    } else if (cmd === '/forget') {
+      const yes = /^(confirm|تأكيد|اكيد|أكيد|متأكد)$/i.test(rest || '');
+      if (!yes) {
+        await tg(env, 'sendMessage', {
+          chat_id: chatId,
+          text: 'متأكد إنك عايز أمسح كل اللي فاكره عنك؟\nلو أيوه ابعت: /forget confirm'
+        });
+      } else {
+        await env.MONO_KV.delete(MEM_KEY(chatId));
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'مسحت الذاكرة الطويلة. مش فاكر حاجة عنك دلوقتي ✅' });
+      }
+    } else {
+      await tg(env, 'sendMessage', { chat_id: chatId, text: 'الأمر ده مش موجود. جرّب /help' });
+    }
+  } catch (e) { /* الأوامر مش حرجة */ }
+}
+
+/* ---------- الرد على رسالة ---------- */
+async function replyTo(env, chatId, userText) {
+  const key = KV_KEY(chatId);
+  let history = [];
+  try { history = (await env.MONO_KV.get(key, 'json')) || []; } catch (e) { history = []; }
+  if (!Array.isArray(history)) history = [];
+
+  const mem = await loadMemory(env, chatId);
+  const appMem = await getAppMemory(env);       // {ok, text} - لو فشلت منكمل بذاكرتنا المحلية
+  const agent = await loadAgent(env, chatId);   // وكيل مختار بـ/agent أو null
+
+  history.push({ role: 'user', text: userText });
+  history = history.slice(-HISTORY_LIMIT);
+
+  tg(env, 'sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+
+  let answer;
+  let failed = false;
+  try {
+    answer = await geminiReply(env, history, mem, appMem, agent, chatId);
+  } catch (e) {
+    answer = friendlyError(e);
+    failed = true;                 // رسالة الخطأ بتتبعت لمروان بس، مش بتتحفظ في الذاكرة
+  }
+
+  // وسم المشاعر: بيتشال من الرد قبل ما يتبعت أو يتحفظ في الهيستوري.
+  let mood = 'plain';
+  const mm = answer.match(MOOD_TAG);
+  if (mm) {
+    mood = MOOD_MAP[String(mm[1]).toLowerCase()] || 'plain';
+    answer = answer.replace(MOOD_TAG, '').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  if (!failed) {
+    history.push({ role: 'model', text: answer });
+    history = history.slice(-HISTORY_LIMIT);
+  }
+  await kvPut(env, key, JSON.stringify(history));   // كتابة رقم ١
+
+  for (const part of chunk(answer, TG_MAX)) {
+    try {
+      await tg(env, 'sendMessage', { chat_id: chatId, text: part, disable_web_page_preview: true });
+    } catch (e) {
+      // لو تيليجرام رفض جزء، نبعت نسخة من غير أي تنسيق
+      await tg(env, 'sendMessage', { chat_id: chatId, text: part.replace(/[*_`\[\]]/g, '') }).catch(() => {});
+    }
+  }
+
+  // ستيكر التعبير (لو مش مقفول بالـ/stickers off).
+  if (!failed) {
+    try {
+      const off = (await env.MONO_KV.get(STICKER_KEY(chatId))) === 'off';
+      if (!off) await sendMoodSticker(env, chatId, mood);
+    } catch (e) { /* الستيكر مش حرج */ }
+  }
+
+  // الرد الصوتي (لو مروان شغّله بـ/voice on). أي فشل هنا مابيأثرش على الرد النصي.
+  if (!failed) {
+    try {
+      const voiceOn = (await env.MONO_KV.get(VOICE_KEY(chatId))) === 'on';
+      if (voiceOn) await sendVoiceReply(env, chatId, answer, mem, agent, appMem);
+    } catch (e) { /* الصوت مش حرج */ }
+  }
+
+  // بعد ما الرد وصل: تحديث الذاكرة الطويلة (كتابة رقم ٢). أي فشل هنا مابيكسرش الرد.
+  if (!failed) {
+    try {
+      const changed = await updateMemory(env, chatId, userText, answer, mem);
+      // ملاحظات البوت بتتحفظ في ملفه هو في درايف (مش ملف التطبيق)، وبنكتب بس لو الذاكرة اتغيرت
+      if (changed) await saveBotNotesToDrive(env, chatId).catch(() => {});
+    } catch (e) { /* الذاكرة مش حرجة */ }
+  }
+}
+
+/* ---------- الذاكرة الطويلة ---------- */
+async function loadMemory(env, chatId) {
+  let mem = null;
+  try { mem = await env.MONO_KV.get(MEM_KEY(chatId), 'json'); } catch (e) { mem = null; }
+  return normalizeMemory(mem);
+}
+
+/* تنظيف وضبط حدود الذاكرة: شيل المكرر، اقصّ النصوص، احترم سقف العدد والحجم */
+function normalizeMemory(mem) {
+  const rawNotes = mem && Array.isArray(mem.notes) ? mem.notes : [];
+  const seen = new Set();
+  let notes = [];
+  for (const n of rawNotes) {
+    const t = String(n == null ? '' : n).trim();
+    if (!t) continue;
+    const sig = t.toLowerCase().replace(/\s+/g, ' ');
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    notes.push(t.slice(0, MEM_NOTE_CHARS));
+  }
+  let summary = String((mem && mem.summary) || '').trim().slice(-MEM_SUMMARY_CHARS);
+
+  if (notes.length > MEM_MAX_NOTES) {
+    const overflow = notes.slice(0, notes.length - MEM_KEEP_NOTES);
+    notes = notes.slice(-MEM_KEEP_NOTES);
+    summary = ((summary ? summary + ' | ' : '') + overflow.join(' | ')).slice(-MEM_SUMMARY_CHARS);
+  }
+
+  let out = { notes, summary };
+  while (JSON.stringify(out).length > MEM_MAX_BYTES && notes.length > 3) {
+    notes = notes.slice(1);
+    out = { notes, summary };
+  }
+  while (JSON.stringify(out).length > MEM_MAX_BYTES && summary.length > 100) {
+    summary = summary.slice(-600);
+    out = { notes, summary };
+  }
+  return out;
+}
+
+function memoryText(mem) {
+  const notes = (mem && mem.notes) || [];
+  const summary = (mem && mem.summary) || '';
+  if (!notes.length && !summary) return 'لسه مفيش حاجة محفوظة عنك. اتكلم معايا وأنا هفتكر.';
+  let s = 'اللي فاكره عنك:\n';
+  if (summary) s += '\nخلاصة: ' + summary + '\n';
+  if (notes.length) s += '\n' + notes.map((n, i) => (i + 1) + '. ' + n).join('\n');
+  s += '\n\nعايز أمسحهم؟ ابعت /forget';
+  return s;
+}
+
+function memoryBlock(mem) {
+  const notes = (mem && mem.notes) || [];
+  const summary = (mem && mem.summary) || '';
+  if (!notes.length && !summary) return '';
+  let s = 'حاجات فاكرها عن مروان من كلامه قبل كده (استخدمها في الرد من غير ما تقول إنك بتقراها من ذاكرة):';
+  if (summary) s += '\n- خلاصة: ' + summary;
+  if (notes.length) s += '\n' + notes.map((n) => '- ' + n).join('\n');
+  return s;
+}
+
+async function updateMemory(env, chatId, userText, answer, mem) {
+  if (!env.GEMINI_API_KEY) return false;
+  const model = String(env.GEMINI_MODEL || DEFAULT_MODEL).trim();
+  const payload = {
+    systemInstruction: { parts: [{ text: MEM_EXTRACTOR }] },
+    contents: [{
+      role: 'user',
+      parts: [{
+        text: 'الذاكرة الحالية:\n' + JSON.stringify({ summary: mem.summary || '', notes: mem.notes || [] }) +
+          '\n\nآخر رسالة من مروان:\n' + String(userText).slice(0, 2000) +
+          '\n\nرد البوت:\n' + String(answer).slice(0, 2000)
+      }]
+    }],
+    generationConfig: {
+      temperature: 0.2,
+      maxOutputTokens: 1200,
+      responseMimeType: 'application/json'
+    }
+  };
+
+  const res = await fetch(
+    'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+      body: JSON.stringify(payload)
+    }
+  );
+  if (!res.ok) return false;
+
+  const data = await res.json().catch(() => null);
+  const cand = data && data.candidates && data.candidates[0];
+  const raw = cand && cand.content && Array.isArray(cand.content.parts)
+    ? cand.content.parts.map((p) => p.text || '').join('')
+    : '';
+  const parsed = parseJsonObject(raw);
+  if (!parsed) return false;                       // JSON بايظ: منكملش من غيره
+
+  const next = normalizeMemory({
+    notes: Array.isArray(parsed.notes) ? parsed.notes : (mem.notes || []),
+    summary: typeof parsed.summary === 'string' ? parsed.summary : (mem.summary || '')
+  });
+
+  if (JSON.stringify(next) === JSON.stringify(mem)) return false;   // مفيش تغيير: منكتبش عشان نوفّر الكتابات
+  const ok = await kvPut(env, MEM_KEY(chatId), JSON.stringify(next));
+  return ok ? next : false;                                        // بيرجع الذاكرة الجديدة لو اتكتبت
+}
+
+/* JSON من الموديل: بنشيل أي ``` أو كلام حواليه قبل ما نحلله */
+function parseJsonObject(raw) {
+  let s = String(raw == null ? '' : raw).trim();
+  if (!s) return null;
+  s = s.replace(/^```(?:json)?/i, '').replace(/```$/,'').trim();
+  const start = s.indexOf('{');
+  const end = s.lastIndexOf('}');
+  if (start === -1 || end === -1 || end <= start) return null;
+  const body = s.slice(start, end + 1);
+  try {
+    const obj = JSON.parse(body);
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/* KV: كتابة واحدة لكل رسالة. الخطة المجانية بتسمح بكتابة واحدة كل ثانية لنفس المفتاح،
+   فلو حصل تصادم بنستنى شوية ونجرب مرة كمان. */
+async function kvPut(env, key, value) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try { await env.MONO_KV.put(key, value); return true; }
+    catch (e) { if (attempt === 1) return false; await new Promise((r) => setTimeout(r, 900)); }
+  }
+  return false;
+}
+
+/* ---------- ربط جوجل درايف ---------- */
+function randomId(n) {
+  const a = new Uint8Array(n);
+  crypto.getRandomValues(a);
+  return Array.from(a, (b) => ('0' + b.toString(16)).slice(-2)).join('');
+}
+
+async function startAuth(url, env) {
+  // مفيش key مطلوب: الموافقة نفسها محصورة على test users (حساب مروان)،
+  // والـstate هو اللي بيحمي الـcallback. أي حد يفتح /auth مش هياخد حاجة.
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+    return text('مفيش OAuth client متظبط (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).', 500);
+  }
+  const state = randomId(16);
+  try { await env.MONO_KV.put(OAUTH_STATE_KEY, state, { expirationTtl: 900 }); } catch (e) {}
+  const p = new URLSearchParams({
+    client_id: env.GOOGLE_CLIENT_ID,
+    redirect_uri: url.origin + '/auth/callback',
+    response_type: 'code',
+    scope: DRIVE_SCOPE,
+    access_type: 'offline',
+    prompt: 'consent',
+    include_granted_scopes: 'true',
+    state
+  });
+  return Response.redirect('https://accounts.google.com/o/oauth2/v2/auth?' + p.toString(), 302);
+}
+
+async function authCallback(url, env, ctx) {
+  const code = url.searchParams.get('code') || '';
+  const state = url.searchParams.get('state') || '';
+  if (!code) return htmlPage('مفيش كود من جوجل. افتح /auth?key=... تاني.', 400);
+  let saved = null;
+  try { saved = await env.MONO_KV.get(OAUTH_STATE_KEY); } catch (e) { saved = null; }
+  if (!saved || saved !== state) return htmlPage('حالة الربط مش مطابقة. افتح /auth?key=... من الأول.', 400);
+
+  try {
+    const body = new URLSearchParams({
+      code,
+      client_id: env.GOOGLE_CLIENT_ID,
+      client_secret: env.GOOGLE_CLIENT_SECRET,
+      redirect_uri: url.origin + '/auth/callback',
+      grant_type: 'authorization_code'
+    });
+    const r = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString()
+    });
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d || !d.refresh_token) {
+      const msg = (d && (d.error_description || d.error)) || ('HTTP ' + r.status);
+      return htmlPage('جوجل رفض الطلب: ' + msg + '\n\nلو مفيش refresh token، شيل صلاحية التطبيق من myaccount.google.com/permissions وجرب /auth تاني.', 400);
+    }
+    const rec = {
+      refresh_token: d.refresh_token,
+      access_token: d.access_token || '',
+      expires_at: Date.now() + Math.max(60, (d.expires_in || 3600) - 60) * 1000
+    };
+    await env.MONO_KV.put(OAUTH_KEY, JSON.stringify(rec));
+    try { await env.MONO_KV.delete(OAUTH_STATE_KEY); } catch (e) {}
+    try { await env.MONO_KV.delete(DRIVE_CACHE_KEY); } catch (e) {}
+
+    const chatId = String(env.ALLOWED_CHAT_ID || '').trim();
+    if (chatId) {
+      await tg(env, 'sendMessage', { chat_id: chatId, text: 'ربط درايف تمام ✅\nمن دلوقتي بشوف بيانات التطبيق.' }).catch(() => {});
+    }
+    return htmlPage('تم الربط ✅\n\nارجع لتيليجرام وابعت للبوت أي رسالة.', 200);
+  } catch (e) {
+    return htmlPage('حصل خطأ: ' + ((e && e.message) || e), 500);
+  }
+}
+
+/* كاش 5 دقايق في الـKV عشان نوفّر حصة Google API */
+async function getAppRaw(env) {
+  try {
+    const cached = await env.MONO_KV.get(DRIVE_CACHE_KEY, 'json');
+    if (cached && cached.at && (Date.now() - cached.at) < DRIVE_CACHE_MS && typeof cached.raw === 'string') {
+      return { ok: true, raw: cached.raw };
+    }
+  } catch (e) { /* الكاش مش حرج */ }
+
+  try {
+    const token = await googleAccessToken(env);
+    if (!token) return { ok: false, raw: '' };
+    const file = await driveFindFile(env, token, APP_FILE);
+    if (!file) return { ok: false, raw: '' };
+    const raw = (await driveReadFile(env, token, file.id)).slice(0, 50000);
+    try { await env.MONO_KV.put(DRIVE_CACHE_KEY, JSON.stringify({ at: Date.now(), raw })); } catch (e) {}
+    return { ok: true, raw };
+  } catch (e) {
+    return { ok: false, raw: '', error: String((e && e.message) || e) };
+  }
+}
+
+async function getAppMemory(env) {
+  const r = await getAppRaw(env);
+  return { ok: r.ok, text: r.ok ? buildAppBlock(r.raw) : '' };
+}
+
+function parseApp(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  try {
+    const o = JSON.parse(s);
+    return o && typeof o === 'object' ? o : null;
+  } catch (e) { return null; }
+}
+
+/* ملخص مضغوط من JSON التطبيق: أسماء الوكلاء والمشاريع وآخر المهام */
+function buildAppBlock(raw) {
+  const src = String(raw || '').trim();
+  if (!src) return '';
+  let obj = null;
+  try { obj = JSON.parse(src); } catch (e) { obj = null; }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return src.slice(0, APP_BLOCK_CHARS);
+
+  const fmt = (v) => {
+    if (Array.isArray(v)) {
+      return v.slice(0, 8).map((x) => {
+        if (x == null) return '';
+        if (typeof x === 'string') return x;
+        const name = x.name || x.title || x.label || x.id || '';
+        const status = x.status ? (' [' + x.status + ']') : '';
+        return name ? String(name) + status : '';
+      }).filter(Boolean).join('، ');
+    }
+    if (typeof v === 'string') return v;
+    return '';
+  };
+
+  const lines = [];
+  const agents = agentList(obj);
+  if (agents.length) {
+    lines.push('وكلاء: ' + agents.slice(0, 8).map((a) => a.name + (a.specialty ? ' (' + a.specialty + ')' : '')).join('، '));
+  }
+  const tasks = taskList(obj);
+  if (tasks.length) {
+    lines.push('مهام ومشاريع: ' + tasks.slice(0, 12).map((t) => t.name + (t.status ? ' [' + t.status + ']' : '')).join('، '));
+  }
+  for (const [k, v] of Object.entries(obj)) {
+    if (/summary|notes|about|profile|memory/i.test(k)) { const s = fmt(v); if (s) lines.push(k + ': ' + s); }
+  }
+  let out = lines.join('\n');
+  if (!out) out = src.slice(0, APP_BLOCK_CHARS);
+  return out.slice(0, APP_BLOCK_CHARS);
+}
+
+async function googleAccessToken(env) {
+  let tok = null;
+  try { tok = await env.MONO_KV.get(OAUTH_KEY, 'json'); } catch (e) { tok = null; }
+  if (!tok || !tok.refresh_token) return null;
+  if (tok.access_token && tok.expires_at && Date.now() < tok.expires_at) return tok.access_token;
+
+  const body = new URLSearchParams({
+    client_id: env.GOOGLE_CLIENT_ID,
+    client_secret: env.GOOGLE_CLIENT_SECRET,
+    refresh_token: tok.refresh_token,
+    grant_type: 'refresh_token'
+  });
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: body.toString()
+  });
+  const d = await r.json().catch(() => null);
+  if (!r.ok || !d || !d.access_token) {
+    const err = new Error((d && (d.error_description || d.error)) || ('HTTP ' + r.status));
+    err.status = r.status;
+    throw err;
+  }
+  const next = {
+    refresh_token: tok.refresh_token,
+    access_token: d.access_token,
+    expires_at: Date.now() + Math.max(60, (d.expires_in || 3600) - 60) * 1000
+  };
+  try { await env.MONO_KV.put(OAUTH_KEY, JSON.stringify(next)); } catch (e) {}
+  return next.access_token;
+}
+
+async function driveFindFile(env, token, name) {
+  const q = encodeURIComponent("name='" + String(name).replace(/'/g, "\\'") + "' and trashed=false");
+  const u = 'https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&pageSize=5&fields=' +
+    encodeURIComponent('files(id,name,modifiedTime)') + '&q=' + q;
+  const r = await fetch(u, { headers: { Authorization: 'Bearer ' + token } });
+  if (!r.ok) throw new Error('drive list ' + r.status);
+  const d = await r.json().catch(() => null);
+  const files = (d && d.files) || [];
+  return files[0] || null;
+}
+
+async function driveReadFile(env, token, id) {
+  const r = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '?alt=media', {
+    headers: { Authorization: 'Bearer ' + token }
+  });
+  if (!r.ok) throw new Error('drive read ' + r.status);
+  return await r.text();
+}
+
+async function driveWriteFile(env, token, name, content) {
+  const existing = await driveFindFile(env, token, name).catch(() => null);
+  if (existing) {
+    const r = await fetch('https://www.googleapis.com/upload/drive/v3/files/' + encodeURIComponent(existing.id) + '?uploadType=media', {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: content
+    });
+    if (!r.ok) throw new Error('drive update ' + r.status);
+    return existing.id;
+  }
+  const boundary = 'monob' + Date.now();
+  const body = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
+    JSON.stringify({ name, parents: ['appDataFolder'] }) +
+    '\r\n--' + boundary + '\r\nContent-Type: application/json\r\n\r\n' + content +
+    '\r\n--' + boundary + '--';
+  const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'multipart/related; boundary=' + boundary },
+    body
+  });
+  if (!r.ok) throw new Error('drive create ' + r.status);
+  const d = await r.json().catch(() => null);
+  return d && d.id;
+}
+
+/* ملاحظات البوت بتتحفظ في ملفه هو (mono-telegram.json) - ملف التطبيق مقروء بس */
+async function saveBotNotesToDrive(env, chatId) {
+  const token = await googleAccessToken(env);
+  if (!token) return false;
+  const mem = await loadMemory(env, chatId);
+  const payload = JSON.stringify({
+    source: 'telegram-bot',
+    chat_id: chatId,
+    updated_at: new Date().toISOString(),
+    summary: mem.summary,
+    notes: mem.notes
+  }, null, 2);
+  await driveWriteFile(env, token, BOT_FILE, payload);
+  return true;
+}
+
+function htmlPage(msg, status) {
+  const safe = String(msg == null ? '' : msg).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  return new Response(
+    '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">' +
+    '<title>MONO</title><body style="font-family:system-ui;padding:40px;line-height:1.9"><pre style="white-space:pre-wrap;font:inherit">' +
+    safe + '</pre></body></html>',
+    { status: status || 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+  );
+}
+
+/* ---------- الوكلاء والمهام من بيانات التطبيق ---------- */
+function collectArrays(obj) {
+  const out = [];
+  if (Array.isArray(obj)) { out.push({ key: '', arr: obj }); return out; }
+  if (!obj || typeof obj !== 'object') return out;
+  for (const [k, v] of Object.entries(obj)) {
+    if (Array.isArray(v)) out.push({ key: k, arr: v });
+    else if (v && typeof v === 'object') {
+      for (const [k2, v2] of Object.entries(v)) if (Array.isArray(v2)) out.push({ key: k2, arr: v2 });
+    }
+  }
+  return out;
+}
+
+const str = (v) => (v == null ? '' : String(v).trim());
+
+function agentList(obj) {
+  const arrays = collectArrays(obj);
+  const looks = (x) => x && typeof x === 'object' && !Array.isArray(x) && (x.name || x.title || x.id);
+  const preferred = arrays.filter((a) => /agent|assistant|worker|persona/i.test(a.key) && a.arr.some(looks));
+  const chosen = preferred[0] || arrays.find((a) => a.arr.some(looks));
+  if (!chosen) return [];
+  return chosen.arr.filter(looks).map((x) => ({
+    name: str(x.name || x.title || x.id),
+    specialty: str(x.specialty || x.role || x.type || x.expertise || x.field || x.job),
+    description: str(x.description || x.desc || x.about || x.instructions || x.prompt || x.system || x.bio || x.goal),
+    voice: str(x.voice || x.voiceName || x.ttsVoice || '')
+  })).filter((a) => a.name);
+}
+
+function taskList(obj) {
+  const arrays = collectArrays(obj);
+  const looks = (x) => x && typeof x === 'object' && !Array.isArray(x) && (x.name || x.title || x.id);
+  const tasks = arrays.filter((a) => /task|todo|mission/i.test(a.key) && a.arr.some(looks));
+  const projects = arrays.filter((a) => /project/i.test(a.key) && a.arr.some(looks));
+  const chosen = tasks.length || projects.length ? tasks.concat(projects) : [arrays.find((a) => a.arr.some(looks))].filter(Boolean);
+  const projNames = {};
+  for (const p of projects) for (const x of p.arr) if (looks(x) && x.id) projNames[String(x.id)] = str(x.name || x.title);
+  const seen = new Set();
+  const out = [];
+  for (const c of chosen) {
+    for (const x of c.arr.filter(looks)) {
+      const item = {
+        name: str(x.name || x.title || x.id),
+        status: str(x.status || x.state || x.stage),
+        updated: str(x.updated_at || x.updatedAt || x.last_update || x.lastUpdated || x.modified || x.created_at || x.createdAt),
+        project: x.pid && projNames[String(x.pid)] ? projNames[String(x.pid)] : ''
+      };
+      if (!item.name) continue;
+      const sig = item.name.toLowerCase();
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+function agentsText(list) {
+  if (!list.length) return 'مش شايف وكلاء في بيانات التطبيق دلوقتي.';
+  const lines = list.map((a, i) => {
+    let s = (i + 1) + '. ' + a.name;
+    if (a.specialty) s += ' - ' + a.specialty;
+    if (a.description) s += '\n   ' + a.description.slice(0, 160);
+    return s;
+  });
+  return 'وكلاء MONO:\n' + lines.join('\n') + '\n\nعايز تكلم واحد منهم؟ ابعت: /agent رقم أو اسم\nوللرجوع لـMONO: /agent off';
+}
+
+function tasksText(list) {
+  if (!list.length) return 'مش شايف مهام أو مشاريع في بيانات التطبيق دلوقتي.';
+  const lines = list.map((t, i) => {
+    let s = (i + 1) + '. ' + t.name;
+    if (t.status) s += ' [' + t.status + ']';
+    if (t.project) s += ' - ' + t.project;
+    if (t.updated) s += ' - آخر تحديث: ' + t.updated.slice(0, 24);
+    return s;
+  });
+  return 'المهام والمشاريع:\n' + lines.join('\n');
+}
+
+async function loadAgent(env, chatId) {
+  try { return await env.MONO_KV.get(AGENT_KEY(chatId), 'json'); } catch (e) { return null; }
+}
+
+async function saveAgent(env, chatId, agent) {
+  try { await env.MONO_KV.put(AGENT_KEY(chatId), JSON.stringify(agent)); return true; } catch (e) { return false; }
+}
+
+function agentSystem(agent) {
+  let s = 'إنت ' + agent.name + '، واحد من وكلاء MONO (مساعد مروان الشخصي).';
+  if (agent.specialty) s += ' تخصصك: ' + agent.specialty + '.';
+  if (agent.description) s += '\nوصفك من التطبيق: ' + agent.description.slice(0, 700);
+  s += '\nاتكلم بصفتك ' + agent.name + ' مش بصفتك MONO، ولو حد سألك مين إنت قول ' + agent.name + '.\n\n' + PERSONA_RULES;
+  return s;
+}
+
+/* ---------- Gemini ---------- */
+async function geminiReply(env, history, mem, appMem, agent, chatId) {
+  if (!env.GEMINI_API_KEY) throw new Error('مفيش مفتاح Gemini متظبط');
+  const model = String(env.GEMINI_MODEL || DEFAULT_MODEL).trim();
+  let system = agent && agent.name ? agentSystem(agent) : PERSONA;
+  system += MOOD_HINT;
+  system += TOOLS_HINT;
+  const block = memoryBlock(mem);
+  if (block) system += '\n\n' + block;
+  if (appMem && appMem.ok && appMem.text) {
+    system += '\n\nبيانات التطبيق (MONO app) اللي شايفها دلوقتي، استخدمها لو الرسالة عنها:\n' + appMem.text;
+  } else {
+    system += '\n\nملاحظة: مش شايف بيانات التطبيق دلوقتي. لو الرسالة محتاجة معلومة من التطبيق، ضيف في آخر ردك سطر قصير: (مش شايف بيانات التطبيق دلوقتي).';
+  }
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
+  let contents = toContents(history);
+  const useToolsHere = true;
+
+  // دورة الأدوات: الموديل ممكن يطلب أداة، إحنا ننفذها ونرجّعله النتيجة، وبعدها يرد.
+  for (let round = 0; round <= TOOL_ROUNDS_MAX; round++) {
+    const useTools = useToolsHere && round < TOOL_ROUNDS_MAX;   // آخر دورة من غير أدوات عشان يضطر يرد نص
+    const payload = {
+      systemInstruction: { parts: [{ text: system }] },
+      contents,
+      generationConfig: { temperature: 0.9, maxOutputTokens: 1024 }
+    };
+    if (useTools) payload.tools = [{ functionDeclarations: TOOL_DECLS }];
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+      body: JSON.stringify(payload)
+    });
+
+    const raw = await res.text();
+    let data = null;
+    try { data = JSON.parse(raw); } catch (e) { data = null; }
+
+    if (!res.ok) {
+      const detail = (data && data.error && data.error.message) || raw.slice(0, 160);
+      const err = new Error(detail || ('HTTP ' + res.status));
+      err.status = res.status;
+      throw err;
+    }
+
+    const cand = data && data.candidates && data.candidates[0];
+    const parts = (cand && cand.content && Array.isArray(cand.content.parts)) ? cand.content.parts : [];
+    const text = parts.map((p) => (p && p.text) || '').join('').trim();
+    const calls = parts.filter((p) => p && p.functionCall && p.functionCall.name);
+
+    if (!calls.length) {
+      if (!text) {
+        const why = data && data.promptFeedback ? JSON.stringify(data.promptFeedback).slice(0, 120) : '';
+        throw new Error('رد فاضي من الموديل ' + why);
+      }
+      return text;
+    }
+
+    // نفّذ الأدوات المطلوبة وابعت النتيجة للموديل
+    contents = contents.concat([{ role: 'model', parts }]);
+    const responses = [];
+    for (const c of calls) {
+      const out = await runTool(env, c.functionCall.name, c.functionCall.args || {}, chatId);
+      responses.push({ functionResponse: { name: c.functionCall.name, response: out } });
+    }
+    contents = contents.concat([{ role: 'user', parts: responses }]);
+  }
+
+  throw new Error('الموديل فضل يطلب أدوات من غير ما يرد');
+}
+
+/* تحويل المحادثة لشكل Gemini: أدوار user/model، ودمج المتتالي عشان مايرفضش الطلب */
+function toContents(history) {
+  const out = [];
+  for (const m of history) {
+    const role = m && m.role === 'model' ? 'model' : 'user';
+    const t = String((m && m.text) || '').trim();
+    if (!t) continue;
+    if (!out.length && role === 'model') continue;      // لازم يبدأ بـ user
+    const last = out[out.length - 1];
+    if (last && last.role === role) last.parts[0].text += '\n' + t;
+    else out.push({ role, parts: [{ text: t }] });
+  }
+  if (!out.length) out.push({ role: 'user', parts: [{ text: '...' }] });
+  return out;
+}
+
+function friendlyError(e) {
+  const status = e && e.status;
+  if (status === 429) return 'وصلنا لحد الاستخدام المجاني عند Gemini دلوقتي. استنى شوية وجرّب تاني.';
+  if (status === 401 || status === 403) return 'مفتاح Gemini مرفوض. راجع GEMINI_API_KEY في إعدادات الـWorker.';
+  if (status === 404) return 'اسم الموديل مش موجود عند Gemini. غيّر GEMINI_MODEL (مثلاً gemini-3.6-flash).';
+  return 'معلش، مردش عليك: ' + ((e && e.message) || 'خطأ غير معروف');
+}
+
+/* ---------- تيليجرام ---------- */
+async function tg(env, method, payload) {
+  if (!env.TELEGRAM_TOKEN) throw new Error('مفيش توكن تيليجرام متظبط');
+  const r = await fetch('https://api.telegram.org/bot' + env.TELEGRAM_TOKEN + '/' + method, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const d = await r.json().catch(() => null);
+  if (!d || !d.ok) throw new Error((d && d.description) || ('HTTP ' + r.status));
+  return d.result;
+}
+
+/* ---------- الستيكرات ---------- */
+async function sendMoodSticker(env, chatId, mood) {
+  let set = null;
+  try { set = await env.MONO_KV.get(STICKER_SET_KEY, 'json'); } catch (e) { set = null; }
+  const ids = (set && set.ids) || {};
+  const fileId = ids[mood] || ids.plain;
+  if (!fileId) return false;
+  try {
+    await tg(env, 'sendSticker', { chat_id: chatId, sticker: fileId });
+    return true;
+  } catch (e) { return false; }
+}
+
+/* ---------- الأصوات: Gemini TTS ---------- */
+function base64ToBytes(b64) {
+  const bin = atob(String(b64 || ''));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/* PCM خام -> WAV (44 بايت header بس، من غير أي تحويل ثقيل) */
+function pcmToWav(pcm, sampleRate, channels, bitsPerSample) {
+  const sr = sampleRate || 24000;
+  const ch = channels || 1;
+  const bits = bitsPerSample || 16;
+  const dataSize = pcm.length;
+  const buf = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buf);
+  const u8 = new Uint8Array(buf);
+  const wr = (off, str) => { for (let i = 0; i < str.length; i++) u8[off + i] = str.charCodeAt(i); };
+  wr(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  wr(8, 'WAVE');
+  wr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, ch, true);
+  view.setUint32(24, sr, true);
+  view.setUint32(28, sr * ch * bits / 8, true);
+  view.setUint16(32, ch * bits / 8, true);
+  view.setUint16(34, bits, true);
+  wr(36, 'data');
+  view.setUint32(40, dataSize, true);
+  u8.set(pcm, 44);
+  return u8;
+}
+
+/* إعدادات الصوت من بيانات التطبيق لو موجودة (state.settings) */
+async function ttsSettings(env) {
+  try {
+    const app = await getAppRaw(env);
+    if (!app.ok) return {};
+    const obj = parseApp(app.raw);
+    const st = obj && obj.state && obj.state.settings ? obj.state.settings : (obj && obj.settings ? obj.settings : null);
+    if (!st) return {};
+    return {
+      model: str(st.ttsModel || st.tts_model || ''),
+      voice: str(st.ttsVoice || st.voice || '')
+    };
+  } catch (e) { return {}; }
+}
+
+async function ttsAudio(env, text, model, voiceName) {
+  if (!env.GEMINI_API_KEY) return null;
+  const body = {
+    contents: [{ role: 'user', parts: [{ text }] }],
+    generationConfig: {
+      responseModalities: ['AUDIO'],
+      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceName || DEFAULT_VOICE } } }
+    }
+  };
+  const res = await fetch(
+    'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
+    { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY }, body: JSON.stringify(body) }
+  );
+  if (!res.ok) return null;
+  const data = await res.json().catch(() => null);
+  const cand = data && data.candidates && data.candidates[0];
+  const parts = (cand && cand.content && cand.content.parts) || [];
+  for (const p of parts) {
+    const inline = p && (p.inlineData || p.inline_data);
+    const b64 = inline && (inline.data || inline.bytesBase64Encoded);
+    if (b64) {
+      const mime = inline.mimeType || inline.mime_type || 'audio/l16;rate=24000';
+      const m = mime.match(/rate=(\d+)/);
+      return { pcm: base64ToBytes(b64), sampleRate: m ? parseInt(m[1], 10) : 24000 };
+    }
+  }
+  return null;
+}
+
+/* رفع ملف لتيليجرام بـmultipart */
+async function tgUpload(env, method, field, filename, mime, bytes, extra) {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(extra || {})) form.append(k, String(v));
+  form.append(field, new Blob([bytes], { type: mime }), filename);
+  const r = await fetch('https://api.telegram.org/bot' + env.TELEGRAM_TOKEN + '/' + method, { method: 'POST', body: form });
+  const d = await r.json().catch(() => null);
+  return !!(d && d.ok);
+}
+
+/* إرسال الرد الصوتي: sendVoice الأول، وبعده sendAudio، وبعده document */
+async function sendVoiceReply(env, chatId, text, mem, agent, appMem) {
+  const spoken = String(text || '')
+    .replace(/[*_`#>~]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, TTS_MAX_CHARS);
+  if (!spoken) return false;
+
+  const settings = await ttsSettings(env);
+  const voiceName = (agent && agent.voice) || settings.voice || DEFAULT_VOICE;
+
+  // بنجرب موديل التطبيق الأول، وبعده موديل TTS المعروف (لو الأول مش بيدعم generateContent)
+  const models = [];
+  if (settings.model) models.push(settings.model);
+  if (!models.includes(DEFAULT_TTS_MODEL)) models.push(DEFAULT_TTS_MODEL);
+
+  let audio = null;
+  for (const m of models) {
+    try { audio = await ttsAudio(env, spoken, m, voiceName); } catch (e) { audio = null; }
+    if (audio && audio.pcm && audio.pcm.length) break;
+  }
+  if (!audio || !audio.pcm || !audio.pcm.length) return false;
+
+  // جيميني بيرجع WAV جاهز (RIFF) في الموديلات الجديدة، وبيرجع PCM خام في غيرها
+  const isWav = audio.pcm.length > 12 && audio.pcm[0] === 0x52 && audio.pcm[1] === 0x49 && audio.pcm[2] === 0x46 && audio.pcm[3] === 0x46;
+  const wav = isWav ? audio.pcm : pcmToWav(audio.pcm, audio.sampleRate || 24000, 1, 16);
+  const caption = 'بصوت ' + ((agent && agent.name) || 'MONO');
+  const tries = [
+    ['sendVoice', 'voice', 'audio/wav'],
+    ['sendAudio', 'audio', 'audio/wav'],
+    ['sendDocument', 'document', 'audio/wav']
+  ];
+  for (const t of tries) {
+    try {
+      const ok = await tgUpload(env, t[0], t[1], 'mono.wav', t[2], wav, { chat_id: chatId, caption });
+      if (ok) return true;
+    } catch (e) { /* جرب اللي بعده */ }
+  }
+  return false;
+}
+
+/* ---------- تقسيم الرسائل الطويلة (آمن مع الإيموجي) ---------- */
+/* حد تيليجرام 4096 "وحدة" زي ما JavaScript بيقيس (string.length)، فبنقيس بنفس الطريقة،
+   وبنتأكد إننا ما بنقطعش إيموجي نصه. */
+function chunk(text, size) {
+  let rest = String(text == null ? '' : text).trim();
+  const parts = [];
+  while (rest.length > size) {
+    let cut = size;
+    for (let i = size; i > Math.floor(size * 0.6); i--) {
+      const c = rest[i - 1];
+      if (c === '\n' || c === ' ') { cut = i; break; }
+    }
+    if (cut > 0 && /[\uD800-\uDBFF]/.test(rest[cut - 1])) cut -= 1;
+    parts.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) parts.push(rest);
+  return parts.filter(Boolean);
+}
+
+/* ---------- ضبط الويبهوك من المتصفح ---------- */
+async function setupWebhook(url, env) {
+  if (!env.WEBHOOK_SECRET || url.searchParams.get('key') !== env.WEBHOOK_SECRET) {
+    return text('ممنوع. لازم ?key= بنفس WEBHOOK_SECRET.', 403);
+  }
+  const target = url.origin + '/telegram';
+  try {
+    await tg(env, 'setWebhook', {
+      url: target,
+      secret_token: env.WEBHOOK_SECRET,
+      allowed_updates: ['message'],
+      drop_pending_updates: true
+    });
+    const info = await tg(env, 'getWebhookInfo', {});
+    return text(
+      'تم ضبط الويبهوك ✅\n\n' +
+      'العنوان: ' + target + '\n' +
+      'الرسايل المستنية: ' + (info && info.pending_update_count || 0) + '\n' +
+      (info && info.last_error_message ? 'آخر خطأ: ' + info.last_error_message + '\n' : '') +
+      '\nافتح تيليجرام وابعت للبوت /start.'
+    );
+  } catch (e) {
+    return text('مش قدر يضبط الويبهوك: ' + ((e && e.message) || 'خطأ'), 500);
+  }
+}
+
+async function webhookStatus(url, env) {
+  if (!env.WEBHOOK_SECRET || url.searchParams.get('key') !== env.WEBHOOK_SECRET) {
+    return text('ممنوع. لازم ?key= بنفس WEBHOOK_SECRET.', 403);
+  }
+  try {
+    const info = await tg(env, 'getWebhookInfo', {});
+    return text(JSON.stringify(info, null, 2));
+  } catch (e) {
+    return text('خطأ: ' + ((e && e.message) || ''), 500);
+  }
+}
+
+function text(body, status) {
+  return new Response(body, { status: status || 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+}
+
+/* ---------- أدوات حقيقية: Trello + Pixabay (function calling) ---------- */
+const TOOL_ROUNDS_MAX = 3;                     // أقصى 3 دورات أدوات في الرسالة الواحدة
+const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت) وPixabay (بحث صور). لو الرسالة محتاجة حاجة منهم استدعي الأداة المناسبة، ومتقولش إنك عملت حاجة قبل ما الأداة ترجع. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.';
+
+const TOOL_DECLS = [
+  { name: 'trello_boards', description: 'بوردات Trello المفتوحة في حساب مروان.', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'trello_lists', description: 'قوايم (lists) بورد معيّن في Trello.', parameters: { type: 'OBJECT', properties: { board: { type: 'STRING', description: 'اسم البورد أو الـid' } }, required: ['board'] } },
+  { name: 'trello_cards', description: 'كروت قايمة معيّنة داخل بورد.', parameters: { type: 'OBJECT', properties: { board: { type: 'STRING' }, list: { type: 'STRING', description: 'اسم القايمة' } }, required: ['board', 'list'] } },
+  { name: 'trello_add_card', description: 'إضافة كارت جديد في قايمة داخل بورد.', parameters: { type: 'OBJECT', properties: { board: { type: 'STRING' }, list: { type: 'STRING' }, name: { type: 'STRING', description: 'اسم الكارت' }, description: { type: 'STRING', description: 'وصف اختياري' } }, required: ['board', 'list', 'name'] } },
+  { name: 'trello_move_card', description: 'نقل كارت لقايمة تانية في نفس البورد.', parameters: { type: 'OBJECT', properties: { board: { type: 'STRING' }, card: { type: 'STRING', description: 'اسم الكارت أو الـid' }, to_list: { type: 'STRING', description: 'اسم القايمة اللي هيتنقل لها' } }, required: ['board', 'card', 'to_list'] } },
+  { name: 'pixabay_search', description: 'بحث صور على Pixabay ويرجّع اسم المصوّر ولينك الصورة.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING', description: 'كلمة البحث' }, count: { type: 'NUMBER', description: 'عدد النتايج من 1 لـ10، الافتراضي 5' } }, required: ['query'] } },
+  { name: 'notion_search', description: 'بحث في صفحات وداتابيز Notion اللي الإنتيجريشن متشارك عليها.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING', description: 'كلمة البحث، فاضي يعني آخر الصفحات المعدّلة' } } } },
+  { name: 'notion_page', description: 'قراءة محتوى صفحة Notion كنص (بالبحث بالاسم أو بالـid).', parameters: { type: 'OBJECT', properties: { page: { type: 'STRING', description: 'اسم الصفحة أو الـid' } }, required: ['page'] } },
+  { name: 'notion_db_items', description: 'عرض عناصر داتابيز Notion (بالبحث بالاسم أو بالـid).', parameters: { type: 'OBJECT', properties: { database: { type: 'STRING', description: 'اسم الداتابيز أو الـid' } }, required: ['database'] } },
+  { name: 'ticktick_projects', description: 'مشاريع TickTick (قوايم المهام) بتاعة مروان.', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'ticktick_tasks', description: 'مهام مشروع معيّن في TickTick.', parameters: { type: 'OBJECT', properties: { project: { type: 'STRING', description: 'اسم المشروع' } }, required: ['project'] } },
+  { name: 'ticktick_add_task', description: 'إضافة مهمة جديدة في TickTick.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING', description: 'عنوان المهمة' }, project: { type: 'STRING', description: 'اسم المشروع، الافتراضي Inbox' }, content: { type: 'STRING', description: 'تفاصيل اختيارية' }, due: { type: 'STRING', description: 'تاريخ الاستحقاق ISO 8601 زي 2026-12-25T09:00:00+0200' } }, required: ['title'] } },
+  { name: 'calendar_today', description: 'مواعيد النهاردة في جوجل كالندر (توقيت القاهرة).', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'calendar_upcoming', description: 'المواعيد الجاية في جوجل كالندر.', parameters: { type: 'OBJECT', properties: { days: { type: 'NUMBER', description: 'عدد الأيام، الافتراضي 7' } } } },
+  { name: 'calendar_add', description: 'إضافة موعد في جوجل كالندر (توقيت القاهرة).', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING', description: 'عنوان الموعد' }, start: { type: 'STRING', description: 'البداية بصيغة 2026-12-21T09:00 أو ISO كامل' }, duration_min: { type: 'NUMBER', description: 'المدة بالدقايق، الافتراضي 60' }, description: { type: 'STRING', description: 'وصف اختياري' }, location: { type: 'STRING', description: 'مكان اختياري' } }, required: ['title', 'start'] } },
+  { name: 'zernio_accounts', description: 'الحسابات السوشيال المربوطة على Zernio (فيسبوك/تيك توك/إنستجرام...).', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'zernio_post', description: 'نشر أو جدولة بوست على السوشيال عن طريق Zernio. لو مفيش وقت ولا publish_now بيتحفظ كمسودة.', parameters: { type: 'OBJECT', properties: { content: { type: 'STRING', description: 'نص البوست' }, platforms: { type: 'STRING', description: 'أسماء المنصات مفصولة بمسافة أو فاصلة (facebook tiktok instagram)، فاضي يعني كل الحسابات' }, scheduled_for: { type: 'STRING', description: 'وقت النشر بتوقيت القاهرة زي 2026-12-21T09:00' }, publish_now: { type: 'BOOLEAN', description: 'true للنشر فوراً' } }, required: ['content'] } },
+  { name: 'buffer_channels', description: 'القنوات السوشيال المربوطة على Buffer في الحسابين (digital و fable).', parameters: { type: 'OBJECT', properties: { account: { type: 'STRING', description: 'اختياري: digital أو fable. لو مش محدد بيرجّع الاتنين.' } } } },
+  { name: 'buffer_scheduled', description: 'البوستات المجدولة حالياً على Buffer (قراءة بس) — من الحسابين أو حساب واحد.', parameters: { type: 'OBJECT', properties: { account: { type: 'STRING', description: 'اختياري: digital أو fable.' } } } },
+  { name: 'buffer_preview_post', description: 'معاينة بوست قبل الجدولة: بيرجّع معاينة + كود تأكيد. مش بيجدول أي حاجة.', parameters: { type: 'OBJECT', properties: { account: { type: 'STRING', description: 'الحساب: digital أو fable' }, channel: { type: 'STRING', description: 'اسم القناة زي instagram أو tiktok' }, text: { type: 'STRING', description: 'نص البوست' }, due_at: { type: 'STRING', description: 'وقت النشر بتوقيت القاهرة زي 2026-12-21T09:00' } }, required: ['account', 'channel', 'text', 'due_at'] } },
+  { name: 'buffer_confirm_post', description: 'تنفيذ الجدولة بعد ما مروان يأكد بكود المعاينة. متستخدموش غير لما مروان يبعت الكود بنفسه.', parameters: { type: 'OBJECT', properties: { code: { type: 'STRING', description: 'كود التأكيد اللي ظهر في المعاينة' } }, required: ['code'] } },
+  { name: 'pixabay_sfx', description: 'مؤثرات صوتية وموسيقى: بيرجّع لينك بحث جاهز على موقع Pixabay (sound-effects و music) مش نتايج صوت فعلية، لأن Pixabay مابيديش صوت عن طريق الـAPI.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING', description: 'كلمة البحث زي whoosh أو riser أو background music' } }, required: ['query'] } }
+];
+
+/* كل المفاتيح بقت أسرار على الـworker (env) — مفيش قراءة لأي ملف مفاتيح */
+function envStr(env, name) { const v = env && env[name]; return v == null ? '' : String(v).trim(); }
+
+async function trelloCreds(env) {
+  const key = envStr(env, 'TRELLO_KEY');
+  const token = envStr(env, 'TRELLO_TOKEN');
+  if (key && token) return { key, token };
+  return null;
+}
+
+async function pixabayKey(env) {
+  return envStr(env, 'PIXABAY_KEY');
+}
+
+async function trelloApi(creds, path, params, opts) {
+  const u = new URL('https://api.trello.com/1' + path);
+  u.searchParams.set('key', creds.key);
+  u.searchParams.set('token', creds.token);
+  if (params) for (const k of Object.keys(params)) if (params[k] != null) u.searchParams.set(k, params[k]);
+  const init = { method: (opts && opts.method) || 'GET' };
+  if (opts && opts.json) { init.headers = { 'Content-Type': 'application/json' }; init.body = JSON.stringify(opts.json); }
+  let res;
+  try { res = await fetch(u.toString(), init); } catch (e) { throw new Error('تعذر الاتصال بـTrello'); }
+  if (res.status === 401 || res.status === 403) throw new Error('تريلو رفض الصلاحية (' + res.status + ') — راجع التوكن');
+  if (res.status === 429) throw new Error('طلبات كتير على Trello، استنى دقيقة');
+  if (res.status === 404) throw new Error('مش لاقي الحاجة دي في Trello');
+  if (!res.ok) throw new Error('Trello رجّع خطأ (' + res.status + ')');
+  if (res.status === 204) return null;
+  try { return await res.json(); } catch (e) { return null; }
+}
+
+function pickByName(items, q, label) {
+  const s = String(q || '').trim().toLowerCase();
+  if (!s) return null;
+  const byId = items.find((b) => b.id === q);
+  if (byId) return byId;
+  const exact = items.find((b) => String(b.name || '').toLowerCase() === s);
+  if (exact) return exact;
+  const part = items.filter((b) => String(b.name || '').toLowerCase().includes(s));
+  if (part.length === 1) return part[0];
+  if (part.length > 1) throw new Error('في أكتر من ' + label + ' بالاسم ده: ' + part.map((b) => b.name).join(' / '));
+  return null;
+}
+
+async function toolBoardAndLists(env, boardQ) {
+  const c = await trelloCreds(env);
+  if (!c) throw new Error('Trello مش متظبط على السيرفر: مفيش مفتاح/توكن');
+  const boards = (await trelloApi(c, '/members/me/boards', { fields: 'name,closed', filter: 'open' })) || [];
+  const board = pickByName(boards, boardQ, 'بورد');
+  if (!board) throw new Error('مش لاقي بورد بالاسم: ' + String(boardQ || '') + '. البوردات المتاحة: ' + boards.map((b) => b.name).join(' / '));
+  const lists = (await trelloApi(c, '/boards/' + encodeURIComponent(board.id) + '/lists', { fields: 'name,pos', filter: 'open' })) || [];
+  lists.sort((x, y) => (x.pos || 0) - (y.pos || 0));
+  return { creds: c, board, lists };
+}
+
+async function toolTrelloBoards(env) {
+  const c = await trelloCreds(env);
+  if (!c) throw new Error('Trello مش متظبط على السيرفر: مفيش مفتاح/توكن');
+  const boards = (await trelloApi(c, '/members/me/boards', { fields: 'name,dateLastActivity,closed', filter: 'open' })) || [];
+  return boards
+    .sort((x, y) => String(y.dateLastActivity || '').localeCompare(String(x.dateLastActivity || '')))
+    .slice(0, 20)
+    .map((b) => ({ id: b.id, name: b.name || '', lastActivity: b.dateLastActivity || '' }));
+}
+
+async function toolTrelloLists(env, boardQ) {
+  const r = await toolBoardAndLists(env, boardQ);
+  return { board: r.board.name, lists: r.lists.map((l) => ({ id: l.id, name: l.name })) };
+}
+
+async function toolTrelloCards(env, boardQ, listQ) {
+  const r = await toolBoardAndLists(env, boardQ);
+  const list = pickByName(r.lists, listQ, 'قايمة');
+  if (!list) throw new Error('مش لاقي قايمة بالاسم: ' + String(listQ || '') + ' في بورد ' + r.board.name + '. القوايم: ' + r.lists.map((l) => l.name).join(' / '));
+  const cards = (await trelloApi(r.creds, '/boards/' + encodeURIComponent(r.board.id) + '/cards', { fields: 'name,idList,due,closed,desc', filter: 'open' })) || [];
+  const mine = cards.filter((cd) => cd.idList === list.id).slice(0, 30);
+  return { board: r.board.name, list: list.name, count: mine.length, cards: mine.map((cd) => ({ id: cd.id, name: cd.name || '', due: cd.due || '', description: String(cd.desc || '').slice(0, 200) })) };
+}
+
+async function toolTrelloAddCard(env, a) {
+  const r = await toolBoardAndLists(env, a.board);
+  const list = pickByName(r.lists, a.list, 'قايمة');
+  if (!list) throw new Error('مش لاقي قايمة بالاسم: ' + String(a.list || '') + '. القوايم: ' + r.lists.map((l) => l.name).join(' / '));
+  const name = String(a.name || '').trim();
+  if (!name) throw new Error('محتاج اسم للكارت');
+  const desc = String(a.description || '').trim();
+  const card = await trelloApi(r.creds, '/cards', null, { method: 'POST', json: { idList: list.id, name, desc, pos: 'bottom' } });
+  return { ok: true, id: (card && card.id) || '', name, board: r.board.name, list: list.name };
+}
+
+async function toolTrelloMoveCard(env, a) {
+  const r = await toolBoardAndLists(env, a.board);
+  const target = pickByName(r.lists, a.to_list, 'قايمة');
+  if (!target) throw new Error('مش لاقي قايمة بالاسم: ' + String(a.to_list || '') + '. القوايم: ' + r.lists.map((l) => l.name).join(' / '));
+  const cards = (await trelloApi(r.creds, '/boards/' + encodeURIComponent(r.board.id) + '/cards', { fields: 'name,idList,closed', filter: 'open' })) || [];
+  const card = pickByName(cards, a.card, 'كارت');
+  if (!card) throw new Error('مش لاقي كارت بالاسم: ' + String(a.card || '') + ' في بورد ' + r.board.name);
+  await trelloApi(r.creds, '/cards/' + encodeURIComponent(card.id), null, { method: 'PUT', json: { idList: target.id } });
+  return { ok: true, card: card.name, from: (r.lists.find((l) => l.id === card.idList) || {}).name || '', to: target.name, board: r.board.name };
+}
+
+async function toolPixabay(env, query, count) {
+  const key = await pixabayKey(env);
+  if (!key) throw new Error('مفتاح Pixabay مش متظبط على السيرفر');
+  const q = String(query || '').trim();
+  if (!q) throw new Error('محتاج كلمة بحث');
+  const n = Math.min(10, Math.max(3, Math.round(Number(count) || 5)));   // Pixabay بيرفض أقل من 3
+  const u = new URL('https://pixabay.com/api/');
+  u.searchParams.set('key', key);
+  u.searchParams.set('q', q);
+  u.searchParams.set('per_page', String(n));
+  u.searchParams.set('page', '1');
+  u.searchParams.set('safesearch', 'true');
+  u.searchParams.set('order', 'popular');
+  u.searchParams.set('image_type', 'photo');
+  let res;
+  try { res = await fetch(u.toString()); } catch (e) { throw new Error('تعذر الاتصال بـPixabay'); }
+  if (res.status === 400 || res.status === 401 || res.status === 403) throw new Error('Pixabay رفض المفتاح (' + res.status + ')');
+  if (res.status === 429) throw new Error('Pixabay: طلبات كتير، استنى شوية');
+  if (!res.ok) throw new Error('Pixabay رجّع ' + res.status);
+  const d = await res.json().catch(() => null);
+  const hits = (d && d.hits) || [];
+  return {
+    total: Number((d && d.totalHits) || 0),
+    results: hits.map((h) => ({ id: h.id, photographer: h.user || '', page: h.pageURL || '', image: h.largeImageURL || h.webformatURL || '', tags: h.tags || '' }))
+  };
+}
+
+async function runTool(env, name, args, chatId) {
+  const a = (args && typeof args === 'object') ? args : {};
+  try {
+    if (name === 'trello_boards') return { ok: true, boards: await toolTrelloBoards(env) };
+    if (name === 'trello_lists') return { ok: true, result: await toolTrelloLists(env, a.board) };
+    if (name === 'trello_cards') return { ok: true, result: await toolTrelloCards(env, a.board, a.list) };
+    if (name === 'trello_add_card') return { ok: true, result: await toolTrelloAddCard(env, a) };
+    if (name === 'trello_move_card') return { ok: true, result: await toolTrelloMoveCard(env, a) };
+    if (name === 'pixabay_search') return { ok: true, result: await toolPixabay(env, a.query, a.count) };
+    if (name === 'pixabay_sfx') return { ok: true, result: toolPixabaySfx(a.query) };
+    if (name === 'buffer_channels') return { ok: true, result: await toolBufferChannels(env, a.account) };
+    if (name === 'buffer_scheduled') return { ok: true, result: await toolBufferScheduled(env, a.account) };
+    if (name === 'buffer_preview_post') return { ok: true, result: await toolBufferPreview(env, String(chatId || ''), a) };
+    if (name === 'buffer_confirm_post') return { ok: true, result: await toolBufferConfirm(env, String(chatId || ''), a) };
+    if (name === 'zernio_accounts') return { ok: true, result: await toolZernioAccounts(env) };
+    if (name === 'zernio_post') return { ok: true, result: await toolZernioPost(env, a) };
+    if (name === 'calendar_today') return { ok: true, result: await toolCalToday(env) };
+    if (name === 'calendar_upcoming') return { ok: true, result: await toolCalUpcoming(env, a.days) };
+    if (name === 'calendar_add') return { ok: true, result: await toolCalAdd(env, a) };
+    if (name === 'ticktick_projects') return { ok: true, result: await toolTickProjects(env) };
+    if (name === 'ticktick_tasks') return { ok: true, result: await toolTickTasks(env, a.project) };
+    if (name === 'ticktick_add_task') return { ok: true, result: await toolTickAddTask(env, a) };
+    if (name === 'notion_search') return { ok: true, result: await toolNotionSearch(env, a.query) };
+    if (name === 'notion_page') return { ok: true, result: await toolNotionPage(env, a.page) };
+    if (name === 'notion_db_items') return { ok: true, result: await toolNotionDb(env, a.database) };
+    return { ok: false, error: 'أداة غير معروفة: ' + name };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+}
+
+/* أداة Pixabay للصوت: مفيش API للصوت، فبترجّع لينكات بحث جاهزة على الموقع */
+function toolPixabaySfx(query) {
+  const q = String(query || '').trim();
+  if (!q) throw new Error('محتاج كلمة بحث');
+  const e = encodeURIComponent(q);
+  return {
+    ok: true,
+    note: 'دي لينكات بحث جاهزة على موقع Pixabay مش نتايج صوت من الـAPI (Pixabay مابيديش صوت عن طريق الـAPI). افتح اللينك ونزّل المقطع من الموقع.',
+    query: q,
+    soundEffects: 'https://pixabay.com/sound-effects/search/' + e + '/',
+    music: 'https://pixabay.com/music/search/' + e + '/',
+    license: 'محتوى Pixabay متاح للاستخدام التجاري حسب Pixabay Content License (بشرط عدم إعادة بيع المحتوى نفسه زي ما هو).'
+  };
+}
+
+/* ---------- Notion (قراءة بس) ---------- */
+const NOTION_API = 'https://api.notion.com/v1';
+const NOTION_VER = '2022-06-28';
+
+async function notionToken(env) {
+  return envStr(env, 'NOTION_TOKEN');
+}
+
+async function notionApi(env, path, opts) {
+  const token = await notionToken(env);
+  if (!token) throw new Error('Notion مش متظبط على السيرفر');
+  const init = { method: (opts && opts.method) || 'GET', headers: {
+    'Authorization': 'Bearer ' + token, 'Notion-Version': NOTION_VER, 'Content-Type': 'application/json'
+  } };
+  if (opts && opts.body) init.body = JSON.stringify(opts.body);
+  let res;
+  try { res = await fetch(NOTION_API + path, init); } catch (e) { throw new Error('تعذر الاتصال بـNotion'); }
+  if (res.status === 401) throw new Error('Notion رفض السر (401)');
+  if (res.status === 403) throw new Error('الإنتيجريشن مش متشارك على الصفحة دي (403) — افتح الصفحة في Notion ← ••• ← Connections');
+  if (res.status === 404) throw new Error('الصفحة أو الداتابيز مش موجودة (404)');
+  if (res.status === 429) throw new Error('طلبات كتير على Notion، استنى شوية');
+  if (!res.ok) throw new Error('Notion رجّع خطأ (' + res.status + ')');
+  try { return await res.json(); } catch (e) { return null; }
+}
+
+function nRich(arr) {
+  return (arr || []).map((x) => x.plain_text || (x.text && x.text.content) || '').join('').trim();
+}
+
+function nTitle(o) {
+  if (!o) return 'بدون عنوان';
+  if (Array.isArray(o.title)) { const t = nRich(o.title); if (t) return t; }
+  const props = o.properties || {};
+  for (const k of Object.keys(props)) {
+    const p = props[k];
+    if (p && p.type === 'title') { const t = nRich(p.title); if (t) return t; }
+  }
+  if (o.name) return String(o.name);
+  return 'بدون عنوان';
+}
+
+async function toolNotionSearch(env, q) {
+  const body = { page_size: 10, sort: { direction: 'descending', timestamp: 'last_edited_time' } };
+  const s = String(q || '').trim();
+  if (s) body.query = s;
+  const d = await notionApi(env, '/search', { method: 'POST', body });
+  const items = (d && d.results) || [];
+  return {
+    count: items.length,
+    results: items.map((o) => ({ id: o.id, type: o.object, title: nTitle(o), url: o.url || '' })),
+    note: items.length ? '' : 'مفيش نتايج — لو الصفحة موجودة، لازم تضيف الإنتيجريشن كـConnection من ••• جوه الصفحة'
+  };
+}
+
+async function toolNotionPage(env, q) {
+  const s = String(q || '').trim();
+  if (!s) throw new Error('محتاج اسم الصفحة أو الـid');
+  let id = s;
+  let title = '';
+  let url = '';
+  if (!/^[0-9a-f]{8}-?[0-9a-f]{4}/i.test(s)) {
+    const found = await toolNotionSearch(env, s);
+    const page = (found.results || []).find((r) => r.type === 'page');
+    if (!page) throw new Error('مش لاقي صفحة بالاسم: ' + s);
+    id = page.id; title = page.title; url = page.url;
+  }
+  const d = await notionApi(env, '/blocks/' + encodeURIComponent(id) + '/children?page_size=50');
+  const blocks = (d && d.results) || [];
+  const lines = blocks.map((b) => {
+    const t = b && b.type && b[b.type] ? nRich(b[b.type].rich_text) : '';
+    return t ? t : '';
+  }).filter(Boolean);
+  return { id, title: title || 'صفحة', url, blocks: blocks.length, text: lines.join('\n').slice(0, 4000) };
+}
+
+async function toolNotionDb(env, q) {
+  const s = String(q || '').trim();
+  if (!s) throw new Error('محتاج اسم الداتابيز أو الـid');
+  let id = s;
+  let title = '';
+  if (!/^[0-9a-f]{8}-?[0-9a-f]{4}/i.test(s)) {
+    const found = await toolNotionSearch(env, s);
+    const db = (found.results || []).find((r) => r.type === 'database');
+    if (!db) throw new Error('مش لاقي داتابيز بالاسم: ' + s);
+    id = db.id; title = db.title;
+  }
+  const d = await notionApi(env, '/databases/' + encodeURIComponent(id) + '/query', { method: 'POST', body: { page_size: 20 } });
+  const rows = ((d && d.results) || []).map((r) => ({ id: r.id, title: nTitle(r), url: r.url || '' }));
+  return { id, title: title || 'داتابيز', count: rows.length, rows };
+}
+
+/* ---------- TickTick (Open API) ---------- */
+const TT_API = 'https://api.ticktick.com/open/v1';
+const TT_OAUTH_KEY = 'ticktick:oauth';        // {access_token, refresh_token, expires_at}
+
+async function ticktickConf(env) {
+  let kv = null;
+  try { kv = await env.MONO_KV.get(TT_OAUTH_KEY, 'json'); } catch (e) { kv = null; }
+  return {
+    client_id: envStr(env, 'TICKTICK_CLIENT_ID'),
+    client_secret: envStr(env, 'TICKTICK_CLIENT_SECRET'),
+    access_token: (kv && kv.access_token) || '',
+    refresh_token: (kv && kv.refresh_token) || '',
+    expires_at: Number((kv && kv.expires_at) || 0)
+  };
+}
+
+async function ticktickRefresh(env, c) {
+  if (!c.client_id || !c.client_secret || !c.refresh_token) return c;
+  const basic = btoa(c.client_id + ':' + c.client_secret);
+  const body = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: c.refresh_token, scope: 'tasks:read tasks:write' });
+  const res = await fetch('https://ticktick.com/oauth/token', { method: 'POST',
+    headers: { 'Authorization': 'Basic ' + basic, 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
+  if (!res.ok) throw new Error('TickTick رفض تجديد التوكن (' + res.status + ')');
+  const d = await res.json().catch(() => null);
+  if (!d || !d.access_token) throw new Error('TickTick مارجّعش توكن جديد');
+  const next = { access_token: d.access_token, refresh_token: d.refresh_token || c.refresh_token, expires_at: Date.now() + (Number(d.expires_in || 15552000) - 60) * 1000 };
+  try { await env.MONO_KV.put(TT_OAUTH_KEY, JSON.stringify(next)); } catch (e) {}
+  return Object.assign({}, c, next);
+}
+
+async function ticktickToken(env) {
+  let c = await ticktickConf(env);
+  if (!c.access_token) throw new Error('TickTick مش متظبط على السيرفر');
+  if (c.expires_at && Date.now() > c.expires_at) c = await ticktickRefresh(env, c);
+  return c.access_token;
+}
+
+async function ticktickApi(env, path, opts) {
+  const token = await ticktickToken(env);
+  const init = { method: (opts && opts.method) || 'GET', headers: { 'Authorization': 'Bearer ' + token } };
+  if (opts && opts.body) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
+  let res;
+  try { res = await fetch(TT_API + path, init); } catch (e) { throw new Error('تعذر الاتصال بـTickTick'); }
+  if (res.status === 401) throw new Error('TickTick رفض التوكن (401) — محتاج OAuth من جديد');
+  if (res.status === 403) throw new Error('TickTick: الصلاحية دي مش ممنوحة للتطبيق (403)');
+  if (res.status === 429) throw new Error('طلبات كتير على TickTick، استنى شوية');
+  if (!res.ok) throw new Error('TickTick رجّع خطأ (' + res.status + ')');
+  if (res.status === 204) return null;
+  try { return await res.json(); } catch (e) { return null; }
+}
+
+async function toolTickProjects(env) {
+  const d = await ticktickApi(env, '/project');
+  const list = Array.isArray(d) ? d : [];
+  return { count: list.length, projects: list.map((p) => ({ id: p.id, name: p.name || '' })) };
+}
+
+async function toolTickTasks(env, projectQ) {
+  const projects = await toolTickProjects(env);
+  const s = String(projectQ || '').trim().toLowerCase();
+  let target = null;
+  if (s) {
+    target = projects.projects.find((p) => p.id === projectQ) || projects.projects.find((p) => String(p.name || '').toLowerCase() === s)
+      || projects.projects.filter((p) => String(p.name || '').toLowerCase().includes(s))[0];
+    if (!target) throw new Error('مش لاقي مشروع بالاسم: ' + projectQ + '. المتاح: ' + projects.projects.map((p) => p.name).join(' / '));
+  }
+  if (!target) throw new Error('محتاج اسم المشروع (شوف ticktick_projects)');
+  const d = await ticktickApi(env, '/project/' + encodeURIComponent(target.id) + '/data');
+  const tasks = (d && d.tasks) || [];
+  return { project: target.name, count: tasks.length, tasks: tasks.slice(0, 30).map((t) => ({ id: t.id, title: t.title || '', dueDate: t.dueDate || '', priority: t.priority || 0, status: t.status || 0 })) };
+}
+
+async function toolTickAddTask(env, a) {
+  const title = String(a.title || '').trim();
+  if (!title) throw new Error('محتاج عنوان للمهمة');
+  let projectId = a.project_id || '';
+  if (!projectId) {
+    const projects = await toolTickProjects(env);
+    const s = String(a.project || 'Inbox').trim().toLowerCase();
+    const p = projects.projects.find((x) => x.id === a.project) || projects.projects.find((x) => String(x.name || '').toLowerCase() === s)
+      || projects.projects.filter((x) => String(x.name || '').toLowerCase().includes(s))[0];
+    if (p) projectId = p.id;
+    else throw new Error('مش لاقي مشروع بالاسم: ' + a.project + '. المتاح: ' + projects.projects.map((x) => x.name).join(' / '));
+  }
+  const body = { title, projectId };
+  if (a.content) body.content = String(a.content);
+  if (a.due) body.dueDate = String(a.due);
+  const d = await ticktickApi(env, '/task', { method: 'POST', body });
+  return { ok: true, id: (d && d.id) || '', title, projectId };
+}
+
+/* ---------- TickTick OAuth ---------- */
+const TT_REDIRECT = 'https://mono-telegram.mono-telegram-bot.workers.dev/ticktick/callback';
+
+async function ticktickStart(url, env) {
+  const c = await ticktickConf(env);
+  if (!c.client_id) return htmlPage('مفيش client_id لـTickTick على السيرفر', 400);
+  const u = new URL('https://ticktick.com/oauth/authorize');
+  u.searchParams.set('client_id', c.client_id);
+  u.searchParams.set('redirect_uri', TT_REDIRECT);
+  u.searchParams.set('response_type', 'code');
+  u.searchParams.set('scope', 'tasks:read tasks:write');
+  u.searchParams.set('state', 'mono');
+  return Response.redirect(u.toString(), 302);
+}
+
+async function ticktickCallback(url, env) {
+  const code = url.searchParams.get('code');
+  if (!code) return htmlPage('مفيش code في الرابط. جرّب /ticktick/start تاني.', 400);
+  const c = await ticktickConf(env);
+  if (!c.client_id || !c.client_secret) return htmlPage('مفيش client_id/client_secret لـTickTick على السيرفر', 400);
+  const basic = btoa(c.client_id + ':' + c.client_secret);
+  const body = new URLSearchParams({ code, grant_type: 'authorization_code', redirect_uri: TT_REDIRECT, scope: 'tasks:read tasks:write' });
+  const res = await fetch('https://ticktick.com/oauth/token', { method: 'POST',
+    headers: { 'Authorization': 'Basic ' + basic, 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
+  const d = await res.json().catch(() => null);
+  if (!res.ok || !d || !d.access_token) {
+    return htmlPage('TickTick رفض الكود: ' + ((d && (d.error_description || d.error)) || ('HTTP ' + res.status)), 400);
+  }
+  const rec = { access_token: d.access_token, refresh_token: d.refresh_token || '', expires_at: Date.now() + (Number(d.expires_in || 15552000) - 60) * 1000 };
+  await env.MONO_KV.put(TT_OAUTH_KEY, JSON.stringify(rec));
+  const chatId = String(env.ALLOWED_CHAT_ID || '').trim();
+  if (chatId) await tg(env, 'sendMessage', { chat_id: chatId, text: 'ربط TickTick تمام ✅\nمن دلوقتي أقدر أشوف مهامك وأضيف مهام.' }).catch(() => {});
+  return htmlPage('تم ربط TickTick ✅\n\nارجع لتيليجرام.', 200);
+}
+
+/* ---------- Google Calendar ---------- */
+const CAL_TZ = 'Africa/Cairo';
+const CAL_API = 'https://www.googleapis.com/calendar/v3';
+
+function tzParts(date, tz) {
+  const dtf = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour12: false,
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const o = {};
+  for (const p of dtf.formatToParts(date)) o[p.type] = p.value;
+  return { year: Number(o.year), month: Number(o.month), day: Number(o.day), hour: Number(o.hour === '24' ? '0' : o.hour), minute: Number(o.minute), second: Number(o.second) };
+}
+
+function tzOffsetMs(date, tz) {
+  const p = tzParts(date, tz);
+  const asUTC = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  return asUTC - date.getTime();
+}
+
+// نص ISO بالتوقيت المحلي للقاهرة، زي 2026-12-20T09:00:00+02:00
+function calIso(date) {
+  const off = tzOffsetMs(date, CAL_TZ);
+  const shifted = new Date(date.getTime() + off);
+  const sign = off >= 0 ? '+' : '-';
+  const absMin = Math.round(Math.abs(off) / 60000);       // دقايق صحيحة بس (الجوجل بيرفض الكسور)
+  const hh = String(Math.floor(absMin / 60)).padStart(2, '0');
+  const mm = String(absMin % 60).padStart(2, '0');
+  return shifted.toISOString().slice(0, 19) + sign + hh + ':' + mm;
+}
+
+// منتصف ليل القاهرة لعدد أيام معيّن من النهاردة
+function cairoMidnight(addDays) {
+  const now = new Date();
+  const p = tzParts(now, CAL_TZ);
+  const wall = Date.UTC(p.year, p.month - 1, p.day + (addDays || 0), 0, 0, 0);
+  let guess = wall - tzOffsetMs(new Date(wall), CAL_TZ);
+  guess = wall - tzOffsetMs(new Date(guess), CAL_TZ);
+  return new Date(guess);
+}
+
+async function calendarApi(env, path, opts) {
+  const token = await googleAccessToken(env);
+  if (!token) throw new Error('مفيش ربط جوجل. افتح /auth الأول.');
+  const init = { method: (opts && opts.method) || 'GET', headers: { Authorization: 'Bearer ' + token } };
+  if (opts && opts.body) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
+  let res;
+  try { res = await fetch(CAL_API + path, init); } catch (e) { throw new Error('تعذر الاتصال بجوجل كالندر'); }
+  if (res.status === 401) throw new Error('توكن جوجل مرفوض (401) — محتاج /auth من جديد');
+  if (res.status === 403) throw new Error('الكالندر مش متاح بالصلاحية الحالية (403) — محتاج توافق على صلاحية calendar من /auth');
+  if (res.status === 429) throw new Error('طلبات كتير على جوجل، استنى شوية');
+  if (!res.ok) {
+    const d = await res.json().catch(() => null);
+    throw new Error('جوجل كالندر رجّع خطأ (' + res.status + ') ' + ((d && d.error && d.error.message) || ''));
+  }
+  return await res.json().catch(() => null);
+}
+
+function calEvent(e) {
+  const start = (e.start && (e.start.dateTime || e.start.date)) || '';
+  const end = (e.end && (e.end.dateTime || e.end.date)) || '';
+  return { id: e.id, title: e.summary || '(بدون عنوان)', start, end, location: e.location || '', description: String(e.description || '').slice(0, 200) };
+}
+
+async function toolCalRange(env, timeMin, timeMax, maxResults) {
+  const q = new URLSearchParams({
+    timeMin, timeMax, singleEvents: 'true', orderBy: 'startTime',
+    maxResults: String(maxResults || 25), timeZone: CAL_TZ
+  });
+  const d = await calendarApi(env, '/calendars/primary/events?' + q.toString());
+  const items = (d && d.items) || [];
+  return { timezone: CAL_TZ, count: items.length, events: items.map(calEvent) };
+}
+
+async function toolCalToday(env) {
+  const from = cairoMidnight(0), to = cairoMidnight(1);
+  const r = await toolCalRange(env, calIso(from), calIso(to), 30);
+  r.range = 'النهاردة ' + calIso(from).slice(0, 10);
+  return r;
+}
+
+async function toolCalUpcoming(env, days) {
+  const n = Math.min(30, Math.max(1, Math.round(Number(days) || 7)));
+  const from = new Date(), to = new Date(Date.now() + n * 86400000);
+  const r = await toolCalRange(env, calIso(from), calIso(to), 40);
+  r.range = 'الـ' + n + ' يوم الجايين';
+  return r;
+}
+
+// بيحوّل وقت محلي (بدون منطقة) لتوقيت القاهرة
+function calNormalizeStart(value) {
+  const s = String(value || '').trim();
+  if (!s) throw new Error('محتاج وقت البداية');
+  if (/[+-]\d{2}:\d{2}$/.test(s) || /Z$/.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(s)) {
+    const base = s.length === 16 ? s + ':00' : s;
+    const wall = Date.parse(base + 'Z');
+    const off = tzOffsetMs(new Date(wall), CAL_TZ);
+    return calIso(new Date(wall - off));
+  }
+  throw new Error('صيغة الوقت مش مفهومة: ' + s + ' — استخدم 2026-12-21T09:00');
+}
+
+async function toolCalAdd(env, a) {
+  const title = String(a.title || '').trim();
+  if (!title) throw new Error('محتاج عنوان للموعد');
+  const startIso = calNormalizeStart(a.start);
+  const dur = Math.min(1440, Math.max(5, Math.round(Number(a.duration_min) || 60)));
+  const startMs = Date.parse(startIso);
+  const endIso = calIso(new Date(startMs + dur * 60000));
+  const body = {
+    summary: title,
+    start: { dateTime: startIso, timeZone: CAL_TZ },
+    end: { dateTime: endIso, timeZone: CAL_TZ }
+  };
+  if (a.description) body.description = String(a.description);
+  if (a.location) body.location = String(a.location);
+  const d = await calendarApi(env, '/calendars/primary/events', { method: 'POST', body });
+  return { ok: true, id: (d && d.id) || '', title, start: startIso, end: endIso, duration_min: dur, link: (d && d.htmlLink) || '' };
+}
+
+/* ---------- Zernio (نشر وجدولة) ---------- */
+const ZERNIO_API = 'https://api.zernio.com/v2';
+
+async function zernioKey(env) {
+  return envStr(env, 'ZERNIO_KEY');
+}
+
+async function zernioApi(env, path, opts) {
+  const key = await zernioKey(env);
+  if (!key) throw new Error('Zernio مش متظبط على السيرفر');
+  const init = { method: (opts && opts.method) || 'GET', headers: { Authorization: 'Bearer ' + key } };
+  if (opts && opts.body) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
+  let res;
+  try { res = await fetch(ZERNIO_API + path, init); } catch (e) { throw new Error('تعذر الاتصال بـZernio'); }
+  const d = await res.json().catch(() => null);
+  if (res.status === 401 || res.status === 403) throw new Error('Zernio رفض المفتاح (' + res.status + ')');
+  if (res.status === 402) throw new Error('Zernio: الحساب محتاج رصيد/باقة للحاجة دي (402)');
+  if (res.status === 422) throw new Error('Zernio رفض الطلب: ' + ((d && (d.message || d.error)) || '422'));
+  if (res.status === 429) throw new Error('Zernio: طلبات كتير، استنى شوية (429)');
+  if (!res.ok) throw new Error('Zernio رجّع خطأ (' + res.status + ') ' + ((d && (d.message || d.error)) || ''));
+  return d;
+}
+
+async function toolZernioAccounts(env) {
+  const d = await zernioApi(env, '/accounts');
+  const list = (d && d.data) || [];
+  return { count: list.length, accounts: list.map((a) => ({ id: a.id, platform: a.platform, name: a.username || a.displayName || '' })) };
+}
+
+async function toolZernioPost(env, a) {
+  const content = String(a.content || '').trim();
+  if (!content) throw new Error('محتاج نص البوست');
+  const accs = (await zernioApi(env, '/accounts')).data || [];
+  if (!accs.length) throw new Error('مفيش حسابات مربوطة على Zernio');
+  let chosen = accs;
+  if (a.platforms) {
+    const wanted = String(a.platforms).toLowerCase().split(/[,\s]+/).filter(Boolean);
+    chosen = accs.filter((x) => wanted.some((w) => String(x.platform).toLowerCase().includes(w) || String(x.username || '').toLowerCase().includes(w)));
+    if (!chosen.length) throw new Error('مفيش حساب مطابق لـ' + a.platforms + '. المتاح: ' + accs.map((x) => x.platform).join(' / '));
+  }
+  const body = { content, platforms: chosen.map((x) => ({ platform: x.platform, accountId: x.id })), timezone: CAL_TZ };
+  let when = '';
+  if (a.publish_now) { body.publishNow = true; when = 'دلوقتي'; }
+  else if (a.scheduled_for) { body.scheduledFor = calNormalizeStart(a.scheduled_for); when = body.scheduledFor; }
+  else { body.isDraft = true; when = 'مسودة'; }
+  const d = await zernioApi(env, '/posts', { method: 'POST', body });
+  const p = (d && (d.data || d)) || {};
+  return { ok: true, id: p.id || '', status: p.status || '', when, platforms: chosen.map((x) => x.platform), scheduledFor: p.scheduledFor || '' };
+}
+
+/* ---------- Buffer (GraphQL) ---------- */
+const BUFFER_API = 'https://api.buffer.com';
+const BUFFER_PENDING_KEY = (chatId) => 'buffer:pending:' + chatId;
+
+/* حسابين Buffer: digital (Digital Marketing) و fable (Fable Forge) — كل واحد مفتاحه */
+const BUFFER_ACCOUNTS = [
+  { key: 'digital', label: 'Digital Marketing', env: 'BUFFER_API_KEY_DIGITAL' },
+  { key: 'fable', label: 'Fable Forge', env: 'BUFFER_API_KEY_FABLE' }
+];
+
+function bufferConfigured(env) {
+  return BUFFER_ACCOUNTS.filter((a) => String(env[a.env] || '').trim());
+}
+
+/* الحسابات المطلوبة: الكل لو مش محدد، أو حساب واحد — وحساب مكتوب غلط بيرمي خطأ بدل ما ياخد الكل */
+function bufferTargets(env, account) {
+  const name = String(account || '').trim();
+  if (!name) return bufferConfigured(env);
+  const one = bufferAccount(env, name);
+  if (!one) throw new Error('حساب Buffer مش معروف: ' + name + '. المتاح: ' + bufferConfigured(env).map((a) => a.key).join(' / '));
+  return [one];
+}
+
+function bufferRequireKeys(env) {
+  const accs = bufferConfigured(env);
+  if (!accs.length) throw new Error('Buffer مش متظبط: مفيش أي مفتاح (BUFFER_API_KEY_DIGITAL أو BUFFER_API_KEY_FABLE)');
+  return accs;
+}
+
+function bufferAccount(env, name) {
+  const want = String(name || '').toLowerCase().trim();
+  const accs = bufferConfigured(env);
+  if (!want) return accs.length === 1 ? accs[0] : null;
+  return accs.find((a) => a.key === want || a.label.toLowerCase().indexOf(want) > -1) || null;
+}
+
+async function bufferGql(env, accountKey, query, variables) {
+  bufferRequireKeys(env);
+  const acc = bufferAccount(env, accountKey);
+  if (!acc) throw new Error('حساب Buffer مش معروف: ' + (accountKey || '') + '. المتاح: ' + bufferConfigured(env).map((a) => a.key).join(' / '));
+  const key = String(env[acc.env] || '');
+  if (!key) throw new Error('Buffer مش متظبط: مفيش ' + acc.env);
+  let res;
+  try {
+    res = await fetch(BUFFER_API, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ query, variables: variables || {} }) });
+  } catch (e) { throw new Error('تعذر الاتصال بـBuffer'); }
+  const d = await res.json().catch(() => null);
+  if (!res.ok) throw new Error('Buffer رجّع ' + res.status);
+  if (d && d.errors && d.errors.length) throw new Error('Buffer: ' + (d.errors[0].message || 'خطأ'));
+  return d && d.data;
+}
+
+async function bufferOrgId(env, accountKey) {
+  const d = await bufferGql(env, accountKey, 'query { account { organizations { id name } } }');
+  const org = d && d.account && d.account.organizations && d.account.organizations[0];
+  if (!org) throw new Error('مفيش organization في حساب Buffer (' + accountKey + ')');
+  return org.id;
+}
+
+/* القنوات: من حساب واحد لو اتحدد، أو من الحسابين مع بعض */
+async function toolBufferChannels(env, account) {
+  bufferRequireKeys(env);
+  const targets = bufferTargets(env, account);
+  const out = [];
+  for (let i = 0; i < targets.length; i++) {
+    const acc = targets[i];
+    const org = await bufferOrgId(env, acc.key);
+    const d = await bufferGql(env, acc.key, 'query($o: OrganizationId!) { channels(input: { organizationId: $o }) { id name service displayName } }', { o: org });
+    const list = (d && d.channels) || [];
+    list.forEach((c) => out.push({ account: acc.key, accountLabel: acc.label, id: c.id, service: c.service, name: c.displayName || c.name || '' }));
+  }
+  return { count: out.length, accounts: targets.map((a) => a.key), channels: out };
+}
+
+async function toolBufferScheduled(env, account) {
+  bufferRequireKeys(env);
+  const targets = bufferTargets(env, account);
+  const out = [];
+  for (let i = 0; i < targets.length; i++) {
+    const acc = targets[i];
+    const org = await bufferOrgId(env, acc.key);
+    const d = await bufferGql(env, acc.key, 'query($o: OrganizationId!) { posts(input: { organizationId: $o, filter: { status: [scheduled] } }) { edges { node { id text status dueAt channelService } } } }', { o: org });
+    const edges = (d && d.posts && d.posts.edges) || [];
+    edges.slice(0, 20).forEach((e) => out.push({ account: acc.key, id: e.node.id, text: String(e.node.text || '').slice(0, 120), dueAt: e.node.dueAt || '', channel: e.node.channelService || '', status: e.node.status || '' }));
+  }
+  return { count: out.length, accounts: targets.map((a) => a.key), posts: out };
+}
+
+async function toolBufferPreview(env, chatId, a) {
+  const channels = await toolBufferChannels(env, a.account);
+  if (!channels.count) throw new Error('مفيش قنوات مربوطة في Buffer');
+  const want = String(a.channel || '').toLowerCase().trim();
+  const ch = channels.channels.find((c) => c.id === a.channel) || channels.channels.find((c) => String(c.service).toLowerCase() === want) || channels.channels.find((c) => String(c.name).toLowerCase().indexOf(want) > -1);
+  if (!ch) throw new Error('مش لاقي قناة: ' + a.channel + '. المتاح: ' + channels.channels.map((c) => c.account + ':' + c.service + ' (' + c.name + ')').join(' / '));
+  const text = String(a.text || '').trim();
+  if (!text) throw new Error('محتاج نص البوست');
+  const due = calNormalizeStart(a.due_at);
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  try { await env.MONO_KV.put(BUFFER_PENDING_KEY(chatId), JSON.stringify({ code, account: ch.account, channelId: ch.id, channel: ch.service, text, dueAt: due, at: Date.now() }), { expirationTtl: 1800 }); } catch (e) {}
+  return {
+    preview: true,
+    account: ch.account,
+    channel: ch.service,
+    channelName: ch.name,
+    text,
+    dueAt: due,
+    code,
+    note: 'ده معاينة بس — مفيش حاجة اتجدولت. لو مروان موافق، ابعتله الكود ' + code + ' وهو لازم يأكده بنفسه قبل أي جدولة.'
+  };
+}
+
+async function toolBufferConfirm(env, chatId, a) {
+  const raw = await env.MONO_KV.get(BUFFER_PENDING_KEY(chatId), 'json').catch(() => null);
+  if (!raw || !raw.code) throw new Error('مفيش بوست مستني تأكيد');
+  const code = String(a.code || '').trim();
+  if (code !== String(raw.code)) throw new Error('الكود غلط — مفيش أي جدولة');
+  if (Date.now() - Number(raw.at || 0) > 30 * 60 * 1000) throw new Error('المعاينة قديمة، اعمل معاينة جديدة');
+  const q = 'mutation($input: CreatePostInput!) { createPost(input: $input) { __typename } }';
+  await bufferGql(env, raw.account, q, { input: { channelId: raw.channelId, text: raw.text, dueAt: raw.dueAt, mode: 'customScheduled', schedulingType: 'automatic', needsApproval: false } });
+  try { await env.MONO_KV.delete(BUFFER_PENDING_KEY(chatId)); } catch (e) {}
+  return { ok: true, scheduled: true, account: raw.account || '', channel: raw.channel, dueAt: raw.dueAt, text: raw.text };
+}
+
+/* =====================================================================
+   تطبيق MONO (PWA) — مسارات وسيطة على الـworker
+   ---------------------------------------------------------------------
+   كل نداء خارجي من التطبيق بيعدي من هنا. المفاتيح كلها أسرار على الـworker
+   (env) ومش بتنزل للمتصفح ولا لدرايف.
+   المصادقة: التطبيق بيبعت توكن جوجل بتاع مروان (ID token، أو access token)
+   في هيدر Authorization: Bearer، وهنا بنتحقق منه (توقيع + aud + إيميل)
+   قبل أي تنفيذ. مفيش أي مسار مفتوح من غير تحقق.
+   ===================================================================== */
+
+const APP_ALLOWED_ORIGINS = new Set([
+  'https://marwanmetowlly.github.io',
+  'http://localhost:8080', 'http://127.0.0.1:8080',
+  'http://localhost:8000', 'http://127.0.0.1:8000'
+]);
+const APP_DEFAULT_EMAIL = 'digital.mktg.journey@gmail.com';
+const APP_SERVICE_HEADERS = 'Authorization, Content-Type, Accept, Notion-Version, X-GitHub-Api-Version';
+const APP_MAX_BODY = 6 * 1024 * 1024;          // 6 ميجا كفاية لكل نداءات التطبيق
+
+function appOrigin(request) {
+  const o = request.headers.get('Origin') || '';
+  return APP_ALLOWED_ORIGINS.has(o) ? o : 'https://marwanmetowlly.github.io';
+}
+
+function appCors(origin) {
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': APP_SERVICE_HEADERS,
+    'Access-Control-Max-Age': '86400',
+    'Vary': 'Origin'
+  };
+}
+
+function appJson(obj, status, origin) {
+  return new Response(JSON.stringify(obj), {
+    status: status || 200,
+    headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, appCors(origin))
+  });
+}
+
+/* ---------- التحقق من توكن جوجل ---------- */
+let APP_JWKS = { at: 0, keys: [] };
+
+function b64urlBytes(s) {
+  const t = String(s || '').replace(/-/g, '+').replace(/_/g, '/');
+  const pad = t.length % 4 ? '='.repeat(4 - (t.length % 4)) : '';
+  const bin = atob(t + pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function b64urlJson(s) {
+  try { return JSON.parse(new TextDecoder().decode(b64urlBytes(s))); } catch (e) { return null; }
+}
+
+async function appJwks(force) {
+  if (!force && APP_JWKS.keys.length && (Date.now() - APP_JWKS.at) < 3600 * 1000) return APP_JWKS.keys;
+  const r = await fetch('https://www.googleapis.com/oauth2/v3/certs', { cf: { cacheTtl: 3600 } });
+  if (!r.ok) throw new Error('jwks ' + r.status);
+  const d = await r.json().catch(() => null);
+  APP_JWKS = { at: Date.now(), keys: (d && d.keys) || [] };
+  return APP_JWKS.keys;
+}
+
+/* ID token: توقيع RS256 على مفاتيح جوجل + iss/aud/exp + الإيميل */
+async function appVerifyIdToken(token, clientId) {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 3) return null;
+  const head = b64urlJson(parts[0]);
+  const body = b64urlJson(parts[1]);
+  if (!head || !body || head.alg !== 'RS256') return null;
+  let keys = await appJwks(false);
+  let jwk = keys.find((k) => k.kid === head.kid);
+  if (!jwk) { keys = await appJwks(true); jwk = keys.find((k) => k.kid === head.kid); }
+  if (!jwk) return null;
+  const key = await crypto.subtle.importKey(
+    'jwk',
+    { kty: 'RSA', n: jwk.n, e: jwk.e, alg: 'RS256', ext: true },
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['verify']
+  );
+  const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64urlBytes(parts[2]), new TextEncoder().encode(parts[0] + '.' + parts[1]));
+  if (!ok) return null;
+  const iss = String(body.iss || '');
+  if (iss !== 'accounts.google.com' && iss !== 'https://accounts.google.com') return null;
+  if (String(body.aud || '') !== String(clientId)) return null;
+  if (!(Number(body.exp || 0) * 1000 > Date.now())) return null;
+  if (body.email_verified === false) return null;
+  const email = String(body.email || '').toLowerCase();
+  if (!email) return null;
+  return { email, via: 'id_token', sub: String(body.sub || '') };
+}
+
+/* access token (لو التوكن الحالي مش فيه openid): tokeninfo بيأكد إنه توكن جوجل صادر للتطبيق */
+async function appAccessTokenInfo(token, clientId) {
+  const r = await fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(token));
+  if (!r.ok) return null;
+  const d = await r.json().catch(() => null);
+  if (!d) return null;
+  const aud = String(d.aud || d.azp || d.issued_to || '');
+  if (aud !== String(clientId)) return null;
+  const email = String(d.email || '').toLowerCase();
+  if (!email) return null;
+  if (Number(d.expires_in || 0) <= 0) return null;
+  return { email, via: 'access_token', sub: String(d.sub || '') };
+}
+
+async function appIdentity(request, env) {
+  const h = String(request.headers.get('Authorization') || '').trim();
+  const m = /^Bearer\s+(.+)$/i.exec(h);
+  if (!m) return { error: 'missing_token' };
+  const token = m[1].trim();
+  const clientId = envStr(env, 'GOOGLE_CLIENT_ID');
+  if (!clientId) return { error: 'server_misconfigured' };
+  const allowed = (envStr(env, 'ALLOWED_APP_EMAIL') || APP_DEFAULT_EMAIL).toLowerCase();
+  let who = await appVerifyIdToken(token, clientId).catch(() => null);
+  if (!who) who = await appAccessTokenInfo(token, clientId).catch(() => null);
+  if (!who) return { error: 'invalid_token' };
+  if (who.email !== allowed) return { error: 'wrong_account', email: who.email };
+  return who;
+}
+
+/* ---------- الخدمات اللي التطبيق بينادي عليها ---------- */
+const APP_SERVICES = {
+  gemini: {
+    base: 'https://generativelanguage.googleapis.com/',
+    prefixes: ['v1beta/', 'v1/'],
+    methods: ['GET', 'POST'],
+    keyEnv: 'GEMINI_API_KEY',
+    applyKey: (h, key) => { h['x-goog-api-key'] = key; }
+  },
+  eleven: {
+    base: 'https://api.elevenlabs.io/',
+    prefixes: ['v1/'],
+    methods: ['GET', 'POST'],
+    keyEnv: 'ELEVEN_API_KEY',
+    applyKey: (h, key) => { h['xi-api-key'] = key; }
+  },
+  github: {
+    base: 'https://api.github.com/',
+    prefixes: ['repos/', 'rate_limit'],
+    methods: ['GET'],
+    keyEnv: 'GITHUB_TOKEN',
+    applyKey: (h, key) => {
+      h['Authorization'] = 'Bearer ' + key;
+      h['Accept'] = 'application/vnd.github+json';
+      h['X-GitHub-Api-Version'] = '2022-11-28';
+      h['User-Agent'] = 'MONO-app';
+    }
+  },
+  notion: {
+    base: 'https://api.notion.com/',
+    prefixes: ['v1/'],
+    methods: ['GET', 'POST'],
+    keyEnv: 'NOTION_TOKEN',
+    applyKey: (h, key) => {
+      h['Authorization'] = 'Bearer ' + key;
+      h['Notion-Version'] = '2022-06-28';
+    }
+  },
+  trello: {
+    base: 'https://api.trello.com/',
+    prefixes: ['1/'],
+    methods: ['GET', 'POST', 'PUT', 'DELETE'],
+    keyEnv: 'TRELLO_KEY',
+    query: (u, env) => {
+      u.searchParams.set('key', envStr(env, 'TRELLO_KEY'));
+      u.searchParams.set('token', envStr(env, 'TRELLO_TOKEN'));
+    }
+  },
+  pixabay: {
+    base: 'https://pixabay.com/',
+    prefixes: ['api/'],
+    methods: ['GET'],
+    keyEnv: 'PIXABAY_KEY',
+    query: (u, env) => { u.searchParams.set('key', envStr(env, 'PIXABAY_KEY')); }
+  },
+  llm: {
+    base: 'https://api.groq.com/',
+    prefixes: ['openai/'],
+    methods: ['POST'],
+    keyEnv: 'GROQ_API_KEY',
+    applyKey: (h, key) => { h['Authorization'] = 'Bearer ' + key; }
+  }
+};
+
+const APP_DROP_REQ_HEADERS = new Set(['host', 'authorization', 'cookie', 'origin', 'referer', 'content-length', 'cf-connecting-ip', 'x-forwarded-for', 'accept-encoding']);
+const APP_DROP_RES_HEADERS = new Set(['set-cookie', 'content-encoding', 'content-length', 'transfer-encoding', 'connection', 'vary']);
+
+async function appRoute(request, env, url) {
+  const origin = appOrigin(request);
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: appCors(origin) });
+
+  const who = await appIdentity(request, env);
+  if (who.error) {
+    const status = who.error === 'missing_token' || who.error === 'invalid_token' ? 401 : (who.error === 'wrong_account' ? 403 : 500);
+    return appJson({ error: who.error, email: who.email || '' }, status, origin);
+  }
+
+  const rest = url.pathname.replace(/^\/app\/?/, '');
+  if (!rest || rest === 'whoami') return appJson({ ok: true, email: who.email, via: who.via }, 200, origin);
+
+  const slash = rest.indexOf('/');
+  const name = slash === -1 ? rest : rest.slice(0, slash);
+  const tail = slash === -1 ? '' : rest.slice(slash + 1);
+  const svc = APP_SERVICES[name];
+  if (!svc) return appJson({ error: 'unknown_service', service: name }, 404, origin);
+  if (!svc.prefixes.some((p) => tail.startsWith(p))) return appJson({ error: 'path_not_allowed', path: tail }, 403, origin);
+  if (svc.methods.indexOf(request.method) === -1) return appJson({ error: 'method_not_allowed' }, 405, origin);
+
+  const key = envStr(env, svc.keyEnv);
+  if (!key) return appJson({ error: 'service_not_configured', service: name }, 503, origin);
+
+  const target = new URL(svc.base + tail);
+  target.search = url.search;
+  if (svc.query) svc.query(target, env);
+
+  const headers = {};
+  request.headers.forEach((v, k) => {
+    const lk = k.toLowerCase();
+    if (APP_DROP_REQ_HEADERS.has(lk)) return;
+    headers[k] = v;
+  });
+  if (svc.applyKey) svc.applyKey(headers, key);
+
+  let body;
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    const buf = await request.arrayBuffer();
+    if (buf.byteLength > APP_MAX_BODY) return appJson({ error: 'body_too_large' }, 413, origin);
+    body = buf;
+  }
+
+  let upstream;
+  try {
+    upstream = await fetch(target.toString(), { method: request.method, headers, body });
+  } catch (e) {
+    return appJson({ error: 'upstream_unreachable', service: name }, 502, origin);
+  }
+
+  const out = new Headers();
+  upstream.headers.forEach((v, k) => {
+    const lk = k.toLowerCase();
+    if (APP_DROP_RES_HEADERS.has(lk)) return;
+    out.set(k, v);
+  });
+  const cors = appCors(origin);
+  Object.keys(cors).forEach((k) => out.set(k, cors[k]));
+  out.set('Cache-Control', 'no-store');
+  return new Response(upstream.body, { status: upstream.status, headers: out });
+}
