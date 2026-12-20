@@ -1,5 +1,5 @@
-const CACHE = 'mono-v82'; // غيّر الرقم مع كل تحديث للملفات
-const VERSION = '82';     // نفس رقم CACHE — لازم يتطابق مع version.json و __IV في index.html
+const CACHE = 'mono-v84'; // غيّر الرقم مع كل تحديث للملفات
+const VERSION = '84';     // نفس رقم CACHE — لازم يتطابق مع version.json و __IV في index.html
 const FILES = ['./', './index.html', './style.css', './app.js', './google.js', './srv.js', './trello.js', './eleven.js', './pixabay.js', './github.js', './notion.js', './memory.js', './gemini.js', './vo.js', './call.js', './persona.js', './games.js', './sokoban.js', './chess.js', './platformer.js', './update.js', './version.json', './manifest.json', './icon.svg',
   './fonts/cairo-arabic.woff2', './fonts/cairo-latin.woff2',
   './fonts/tajawal-arabic-400.woff2', './fonts/tajawal-arabic-700.woff2',
@@ -7,7 +7,13 @@ const FILES = ['./', './index.html', './style.css', './app.js', './google.js', '
   './fonts/inter-latin.woff2'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));
+  /* كل ملف لوحده: لو ملف واحد فشل (شبكة/404) الـSW الجديد لسه يتركب ويتفعّل،
+     بدل ما addAll يفشل ويخلّي النسخة القديمة عالقة للأبد */
+  e.waitUntil(
+    caches.open(CACHE)
+      .then(c => Promise.all(FILES.map(f => c.add(f).catch(() => null))))
+      .catch(() => null)
+  );
   self.skipWaiting();
 });
 
