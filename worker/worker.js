@@ -34,7 +34,18 @@ const MEM_NOTE_CHARS = 300;
 const MEM_SUMMARY_CHARS = 1200;
 
 /* ---------- درايف (ذاكرة التطبيق المشتركة) ---------- */
-const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/calendar.events';
+/* الصلاحيات اللي البوت بيطلبها مرة واحدة من /auth:
+   - drive.appdata: ملفات البوت المخفية في درايف (mono-memory.json / mono-telegram.json) — دي اللي شغالة من الأول
+   - gmail.readonly: قراءة الإيميلات والمرفقات
+   - gmail.compose: إنشاء مسودات بس — الكود ده مابيبعتش إيميل خالص
+   - calendar.events: المواعيد
+   ملحوظة: مفيش صلاحية drive كاملة — البوت مش شايف ملفات مروان العادية، بس ملفاته هو. */
+const SCOPE_APPDATA = 'https://www.googleapis.com/auth/drive.appdata';
+const SCOPE_GMAIL_READ = 'https://www.googleapis.com/auth/gmail.readonly';
+const SCOPE_GMAIL_DRAFT = 'https://www.googleapis.com/auth/gmail.compose';
+const SCOPE_CALENDAR = 'https://www.googleapis.com/auth/calendar.events';
+const GOOGLE_SCOPES = [SCOPE_APPDATA, SCOPE_GMAIL_READ, SCOPE_GMAIL_DRAFT, SCOPE_CALENDAR];
+const DRIVE_SCOPE = GOOGLE_SCOPES.join(' ');
 const OAUTH_KEY = 'oauth:google';            // {refresh_token, access_token, expires_at}
 const OAUTH_STATE_KEY = 'oauth:state';       // حالة مؤقتة للتحقق من الـcallback
 const DRIVE_CACHE_KEY = 'drive:cache';       // {at, text} - كاش 5 دقايق
@@ -448,6 +459,18 @@ async function onCommand(env, chatId, cmd, rest) {
           'من جوه تيليجرام: زرار القايمة (☰) جنب خانة الكتابة بيفتحه كـMini App.\n' +
           'لو تسجيل الدخول بجوجل ماكملش جوه تيليجرام، افتح نفس اللينك في المتصفح وهيشتغل عادي.'
       });
+    } else if (cmd === '/auth') {
+      const gs = await googleStatus(env);
+      await tg(env, 'sendMessage', {
+        chat_id: chatId,
+        disable_web_page_preview: true,
+        text: '🔗 ربط جوجل (جيميل + كالندر):\n' + WORKER_URL + '/auth\n\n' +
+          'هتفتح شاشة جوجل وتختار حساب digital.mktg.journey. لو ظهرت شاشة "Google hasn\'t verified this app" دوس Advanced ← Go to MONO (unsafe) ← Continue.\n' +
+          'بعد الموافقة هتوصلك رسالة هنا إن الربط تمام.\n\n' +
+          'الحالة دلوقتي: ' + (gs.linked
+            ? 'جيميل ' + (gs.gmail ? '✅' : '❌') + ' · كالندر ' + (gs.calendar ? '✅' : '❌')
+            : 'مفيش ربط جوجل محفوظ')
+      });
     } else if (cmd === '/apps') {
       await tg(env, 'sendMessage', {
         chat_id: chatId,
@@ -507,7 +530,8 @@ async function onCommand(env, chatId, cmd, rest) {
           '🧩 /apps التطبيقات المربوطة · 📊 /balance الرصيد والاستهلاك\n' +
           '🔎 /find بحث في المحادثات والمهام والسجل · 💾 /save احفظ فكرة\n' +
           '⏰ /remind تذكير · 🗓 /summary ملخص الأسبوع\n' +
-          '📱 /app رابط التطبيق · 🧠 /memory اللي فاكره عنك · /forget امسحه\n' +
+          '📱 /app رابط التطبيق · 🔗 /auth ربط صلاحيات جوجل (جيميل)\n' +
+          '🧠 /memory اللي فاكره عنك · /forget امسحه\n' +
           '🔁 /reset امسح آخر 10 رسايل · 🔊 /voice on|off · 🙂 /stickers on|off\n\n' +
           'والأزرار تحت خانة الكتابة بتعمل نفس الحاجات.'
       });
@@ -571,6 +595,7 @@ async function onProjectButton(env, chatId, cb) {
 /* ================= v78: أزرار + قايمة أوامر + تطبيقات + رصيد + بحث/حفظ/تذكير/ملخص ================= */
 
 const APP_URL = 'https://marwanmetowlly.github.io/MONO/';
+const WORKER_URL = 'https://mono-telegram.mono-telegram-bot.workers.dev';
 const KB_OPEN = '☰ القائمة';
 const KB_HIDE = '🙈 إخفاء';
 const KB_APP = '📱 التطبيق';
@@ -599,6 +624,7 @@ const MY_COMMANDS = [
   { command: 'remind', description: 'تذكير بعد شوية' },
   { command: 'summary', description: 'ملخص الأسبوع' },
   { command: 'app', description: 'فتح التطبيق' },
+  { command: 'auth', description: 'ربط/تجديد صلاحيات جوجل' },
   { command: 'help', description: 'كل الأوامر' }
 ];
 
@@ -778,6 +804,7 @@ const APP_LIST = [
   { key: 'notion', label: 'Notion', emoji: '📝', what: 'بحث في الصفحات والداتابيز، وقراءة محتوى أي صفحة.' },
   { key: 'ticktick', label: 'TickTick', emoji: '✅', what: 'مشاريع TickTick، مهامها، وإضافة مهمة بموعد.' },
   { key: 'calendar', label: 'Google Calendar', emoji: '📅', what: 'مواعيد النهاردة والجاي، وإضافة موعد.' },
+  { key: 'gmail', label: 'Gmail', emoji: '✉️', what: 'ملخص الجديد، بحث، قراءة إيميل ومرفقاته، ورد كمسودة (مش إرسال).' },
   { key: 'pixabay', label: 'Pixabay', emoji: '🔍', what: 'بحث صور وفيديو مجاني مع اسم المصوّر.' },
   { key: 'buffer', label: 'Buffer', emoji: '🔁', what: 'قنوات Buffer والبوستات المجدولة (قراءة بس).' },
   { key: 'eleven', label: 'ElevenLabs', emoji: '🎙', what: 'التعليق الصوتي، والرصيد المتبقي من الاشتراك.' },
@@ -799,15 +826,17 @@ async function appStatus(env) {
     gemini: !!envStr(env, 'GEMINI_API_KEY'),
     github: !!envStr(env, 'GITHUB_TOKEN'),
     ticktick: false,
-    calendar: false
+    calendar: false,
+    gmail: false
   };
   try {
     const t = await env.MONO_KV.get(TT_OAUTH_KEY, 'json');
     st.ticktick = !!(t && t.access_token);
   } catch (e) { /* KV مش متاح */ }
   try {
-    const g = await env.MONO_KV.get(OAUTH_KEY, 'json');
-    st.calendar = !!(g && g.refresh_token);
+    const gs = await googleStatus(env);
+    st.calendar = gs.linked && gs.calendar;
+    st.gmail = gs.linked && gs.gmail;
   } catch (e) { /* KV مش متاح */ }
   return st;
 }
@@ -841,6 +870,7 @@ async function appDetail(env, key) {
   if (!st[a.key]) {
     const why = a.key === 'ticktick' ? 'مفيش توكن TickTick محفوظ (محتاج ربط OAuth من /ticktick/start)'
       : a.key === 'calendar' ? 'مفيش ربط جوجل محفوظ (محتاج /auth)'
+      : a.key === 'gmail' ? 'محتاج توافق جوجل على صلاحية جيميل (اكتب /auth ووافق)'
       : 'مفيش مفتاح متظبط على السيرفر';
     return a.emoji + ' ' + a.label + '\nمش متظبط دلوقتي: ' + why + '.';
   }
@@ -867,6 +897,9 @@ async function appDetail(env, key) {
     } else if (a.key === 'zernio') {
       const z = await toolZernioAccounts(env);
       lines.push('الحسابات: ' + ((z && z.count) || 0) + (z && z.accounts && z.accounts.length ? ' (' + z.accounts.map((x) => x.name || x.platform).join(' · ') + ')' : ''));
+    } else if (a.key === 'gmail') {
+      const u = await gmailList(env, 'is:unread in:inbox', 1);
+      lines.push('غير المقروء في الإنبوكس: ~' + num(u.estimatedTotal));
     }
   } catch (e) {
     lines.push('مقدرتش أسأل التطبيق دلوقتي: ' + String((e && e.message) || e).slice(0, 120));
@@ -1395,6 +1428,7 @@ async function authCallback(url, env, ctx) {
     const rec = {
       refresh_token: d.refresh_token,
       access_token: d.access_token || '',
+      scope: d.scope || '',
       expires_at: Date.now() + Math.max(60, (d.expires_in || 3600) - 60) * 1000
     };
     await env.MONO_KV.put(OAUTH_KEY, JSON.stringify(rec));
@@ -1403,7 +1437,7 @@ async function authCallback(url, env, ctx) {
 
     const chatId = String(env.ALLOWED_CHAT_ID || '').trim();
     if (chatId) {
-      await tg(env, 'sendMessage', { chat_id: chatId, text: 'ربط درايف تمام ✅\nمن دلوقتي بشوف بيانات التطبيق.' }).catch(() => {});
+      await tg(env, 'sendMessage', { chat_id: chatId, text: 'ربط جوجل تمام ✅\nمن دلوقتي بشوف درايف وجيميل (قراءة + مسودات) وكالندر.' }).catch(() => {});
     }
     return htmlPage('تم الربط ✅\n\nارجع لتيليجرام وابعت للبوت أي رسالة.', 200);
   } catch (e) {
@@ -1613,10 +1647,29 @@ async function googleAccessToken(env) {
   const next = {
     refresh_token: tok.refresh_token,
     access_token: d.access_token,
+    scope: d.scope || tok.scope || '',
     expires_at: Date.now() + Math.max(60, (d.expires_in || 3600) - 60) * 1000
   };
   try { await env.MONO_KV.put(OAUTH_KEY, JSON.stringify(next)); } catch (e) {}
   return next.access_token;
+}
+
+function hasScope(scopeStr, scope) {
+  return String(scopeStr || '').split(/\s+/).indexOf(scope) !== -1;
+}
+
+/* حالة ربط جوجل والصلاحيات الممنوحة فعلاً (بتتخزن مع التوكن وقت الموافقة) */
+async function googleStatus(env) {
+  let g = null;
+  try { g = await env.MONO_KV.get(OAUTH_KEY, 'json'); } catch (e) { g = null; }
+  const scope = String((g && g.scope) || '');
+  return {
+    linked: !!(g && g.refresh_token),
+    scopes: scope.split(/\s+/).filter(Boolean),
+    gmail: hasScope(scope, SCOPE_GMAIL_READ) && hasScope(scope, SCOPE_GMAIL_DRAFT),
+    appdata: hasScope(scope, SCOPE_APPDATA),
+    calendar: hasScope(scope, SCOPE_CALENDAR)
+  };
 }
 
 async function driveFindFile(env, token, name) {
@@ -2235,7 +2288,11 @@ async function webhookStatus(url, env) {
   }
   try {
     const info = await tg(env, 'getWebhookInfo', {});
-    return text(JSON.stringify(info, null, 2));
+    let gs = { linked: false, scopes: [], gmail: false, appdata: false, calendar: false };
+    try { gs = await googleStatus(env); } catch (e) { /* KV مش متاح */ }
+    return text(JSON.stringify(Object.assign({}, info, {
+      google: { linked: gs.linked, scopes: gs.scopes, gmail: gs.gmail, appdata: gs.appdata, calendar: gs.calendar }
+    }), null, 2));
   } catch (e) {
     return text('خطأ: ' + ((e && e.message) || ''), 500);
   }
@@ -2485,8 +2542,8 @@ function youtubeUrls(text) {
 function isYoutubeUrl(s) { const t = String(s || '').trim(); YT_RE.lastIndex = 0; const m = t.match(YT_RE); return !!(m && m.length); }
 
 /* ---------- أدوات حقيقية: Trello + Pixabay (function calling) ---------- */
-const TOOL_ROUNDS_MAX = 3;                     // أقصى 3 دورات أدوات في الرسالة الواحدة
-const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيوصلك مرفق كفيديو، فمتستدعيش web_read عليه أبدًا واستخدم محتواه (الصوت والصورة) في الرد. لو مش شايف محتوى الفيديو لأي سبب، قول صريح: «مقدرتش أشوف الفيديو، وده اللي فهمته من العنوان والوصف بس» — ومتقولش أبدًا إنك شاهدت فيديو مش شايفه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.';
+const TOOL_ROUNDS_MAX = 4;                     // أقصى 4 دورات أدوات في الرسالة الواحدة (جيميل محتاجة بحث ← قراءة ← مسودة)
+const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيوصلك مرفق كفيديو، فمتستدعيش web_read عليه أبدًا واستخدم محتواه (الصوت والصورة) في الرد. لو مش شايف محتوى الفيديو لأي سبب، قول صريح: «مقدرتش أشوف الفيديو، وده اللي فهمته من العنوان والوصف بس» — ومتقولش أبدًا إنك شاهدت فيديو مش شايفه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.\n\nعندك كمان جيميل: gmail_inbox (الجديد/غير المقروء)، gmail_search، gmail_read (إيميل كامل + مرفقاته)، gmail_attachment، وgmail_draft. قاعدة صارمة: إنت مابتبعتش إيميل أبدًا ومتقولش إنك بعتت — كل اللي تعمله مسودة، وقبل ما تعملها اعرض النص على مروان واستنى موافقته. لو أي أداة جيميل رجّعت خطأ صلاحية أو تفعيل، قول لمروان إنه محتاج يفتح /auth (أو لينك التفعيل اللي رجع) وكمل عادي.';
 
 const TOOL_DECLS = [
   { name: 'trello_boards', description: 'بوردات Trello المفتوحة في حساب مروان.', parameters: { type: 'OBJECT', properties: {} } },
@@ -2511,6 +2568,11 @@ const TOOL_DECLS = [
   { name: 'buffer_scheduled', description: 'البوستات المجدولة حالياً على Buffer (قراءة بس) — من الحسابين أو حساب واحد.', parameters: { type: 'OBJECT', properties: { account: { type: 'STRING', description: 'اختياري: digital أو fable.' } } } },
   { name: 'buffer_preview_post', description: 'معاينة بوست قبل الجدولة: بيرجّع معاينة + كود تأكيد. مش بيجدول أي حاجة.', parameters: { type: 'OBJECT', properties: { account: { type: 'STRING', description: 'الحساب: digital أو fable' }, channel: { type: 'STRING', description: 'اسم القناة زي instagram أو tiktok' }, text: { type: 'STRING', description: 'نص البوست' }, due_at: { type: 'STRING', description: 'وقت النشر بتوقيت القاهرة زي 2026-12-21T09:00' } }, required: ['account', 'channel', 'text', 'due_at'] } },
   { name: 'buffer_confirm_post', description: 'تنفيذ الجدولة بعد ما مروان يأكد بكود المعاينة. متستخدموش غير لما مروان يبعت الكود بنفسه.', parameters: { type: 'OBJECT', properties: { code: { type: 'STRING', description: 'كود التأكيد اللي ظهر في المعاينة' } }, required: ['code'] } },
+  { name: 'gmail_inbox', description: 'ملخص الإيميلات في جيميل (المرسل، الموضوع، التاريخ، أول سطر). الافتراضي غير المقروء في الإنبوكس.', parameters: { type: 'OBJECT', properties: { count: { type: 'NUMBER', description: 'عدد الإيميلات، الافتراضي 10 والأقصى 12' }, unread_only: { type: 'BOOLEAN', description: 'true = غير المقروء بس (الافتراضي)، false = آخر إيميلات الإنبوكس' } } } },
+  { name: 'gmail_search', description: 'بحث في جيميل بصيغة بحث جوجل زي from:client@x.com أو subject:فاتورة أو after:2026/12/01 أو has:attachment.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING', description: 'نص البحث بصيغة جيميل' }, count: { type: 'NUMBER', description: 'عدد النتايج، الافتراضي 10 والأقصى 12' } }, required: ['query'] } },
+  { name: 'gmail_read', description: 'قراءة إيميل واحد كامل (نص الرسالة + قايمة المرفقات) بالـid أو بالبحث عنه.', parameters: { type: 'OBJECT', properties: { message: { type: 'STRING', description: 'id الإيميل، أو نص تدور بيه عليه (زي اسم المرسل أو الموضوع)' } }, required: ['message'] } },
+  { name: 'gmail_attachment', description: 'قراءة مرفق نصي من إيميل (txt/csv/md/json/html). المرفقات التانية زي PDF مش بتنفع هنا.', parameters: { type: 'OBJECT', properties: { message: { type: 'STRING', description: 'id الإيميل من gmail_read' }, filename: { type: 'STRING', description: 'اسم المرفق' } }, required: ['message'] } },
+  { name: 'gmail_draft', description: 'إنشاء مسودة في جيميل (مش إرسال). استخدمها لما مروان يوافق على نص الرد.', parameters: { type: 'OBJECT', properties: { to: { type: 'STRING', description: 'إيميل اللي هيتبعت له' }, subject: { type: 'STRING', description: 'الموضوع' }, body: { type: 'STRING', description: 'نص الرسالة' }, reply_to: { type: 'STRING', description: 'اختياري: id الإيميل اللي بنرد عليه عشان المسودة تتسلسل في نفس المحادثة' } }, required: ['to', 'body'] } },
   { name: 'pixabay_sfx', description: 'مؤثرات صوتية وموسيقى: بيرجّع لينك بحث جاهز على موقع Pixabay (sound-effects و music) مش نتايج صوت فعلية، لأن Pixabay مابيديش صوت عن طريق الـAPI.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING', description: 'كلمة البحث زي whoosh أو riser أو background music' } }, required: ['query'] } }
 ];
 
@@ -2653,6 +2715,11 @@ async function runTool(env, name, args, chatId) {
     if (name === 'pixabay_search') return { ok: true, result: await toolPixabay(env, a.query, a.count) };
     if (name === 'web_read') return await toolWebRead(a.url);
     if (name === 'pixabay_sfx') return { ok: true, result: toolPixabaySfx(a.query) };
+    if (name === 'gmail_inbox') return { ok: true, result: await toolGmailInbox(env, a) };
+    if (name === 'gmail_search') return { ok: true, result: await toolGmailSearch(env, a) };
+    if (name === 'gmail_read') return { ok: true, result: await toolGmailRead(env, a) };
+    if (name === 'gmail_attachment') return { ok: true, result: await toolGmailAttachment(env, a) };
+    if (name === 'gmail_draft') return { ok: true, result: await toolGmailDraft(env, a) };
     if (name === 'buffer_channels') return { ok: true, result: await toolBufferChannels(env, a.account) };
     if (name === 'buffer_scheduled') return { ok: true, result: await toolBufferScheduled(env, a.account) };
     if (name === 'buffer_preview_post') return { ok: true, result: await toolBufferPreview(env, String(chatId || ''), a) };
@@ -3023,6 +3090,315 @@ async function toolCalAdd(env, a) {
   if (a.location) body.location = String(a.location);
   const d = await calendarApi(env, '/calendars/primary/events', { method: 'POST', body });
   return { ok: true, id: (d && d.id) || '', title, start: startIso, end: endIso, duration_min: dur, link: (d && d.htmlLink) || '' };
+}
+
+/* ---------- جيميل (قراءة، ومسودات بس) ----------
+   قراءة الرسائل والمرفقات النصية + إنشاء مسودة. مفيش إرسال خالص في الكود ده. */
+const GMAIL_API = 'https://gmail.googleapis.com/gmail/v1/users/me';
+const MAIL_BODY_CHARS = 6000;              // أقصى طول نص إيميل بنبعته للموديل
+const MAIL_LIST_MAX = 12;                  // أقصى عدد إيميلات في القايمة (كل واحد نداء زيادة)
+
+function utf8ToB64(text) {
+  const bytes = new TextEncoder().encode(String(text == null ? '' : text));
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function b64ToUtf8(b64) {
+  const clean = String(b64 || '').replace(/-/g, '+').replace(/_/g, '/').replace(/\s+/g, '');
+  const bin = atob(clean + '='.repeat((4 - (clean.length % 4)) % 4));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder('utf-8').decode(bytes);
+}
+
+function b64UrlSafe(b64) { return String(b64 || '').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+
+function b64Wrap(b64) {
+  const out = [];
+  for (let i = 0; i < b64.length; i += 76) out.push(b64.slice(i, i + 76));
+  return out.join('\r\n');
+}
+
+/* عناوين الإيميل بتيجي مشفّرة: =?UTF-8?B?...?= أو ?Q?...?= */
+function decodeMimeHeader(s) {
+  return String(s || '').replace(/=\?([^?]+)\?([BbQq])\?([^?]*)\?=/g, (m, cs, enc, data) => {
+    try {
+      if (String(enc).toUpperCase() === 'B') return b64ToUtf8(data);
+      return decodeURIComponent(String(data).replace(/_/g, ' ').replace(/=([0-9A-Fa-f]{2})/g, '%$1'));
+    } catch (e) { return m; }
+  }).replace(/\s+/g, ' ').trim();
+}
+
+function mailHtmlToText(h) {
+  return String(h || '')
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|tr|li|h[1-6])>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"').replace(/&#39;/g, "'")
+    .replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/* رابط تفعيل الـAPI من رد جوجل (بيظهر لما الـAPI يبقى مش مفعّل في المشروع) */
+function googleActivationLink(d) {
+  try {
+    const errs = (d && d.error && d.error.details) || [];
+    for (const e of errs) {
+      if (e && e.metadata && e.metadata.activationUrl) return e.metadata.activationUrl;
+      if (e && Array.isArray(e.links) && e.links[0] && e.links[0].url) return e.links[0].url;
+    }
+  } catch (e) { /* مش مهم */ }
+  return '';
+}
+
+async function googleApiFetch(env, url, init, token) {
+  const tok = token || await googleAccessToken(env);
+  if (!tok) throw new Error('مفيش ربط جوجل. افتح /auth.');
+  const opts = Object.assign({}, init || {});
+  opts.headers = Object.assign({ Authorization: 'Bearer ' + tok }, (init && init.headers) || {});
+  let res;
+  try { res = await fetch(url, opts); } catch (e) { throw new Error('تعذر الاتصال بجوجل'); }
+  if (res.ok) return res;
+  const d = await res.json().catch(() => null);
+  const msg = (d && d.error && (d.error.message || d.error.status)) || '';
+  if (res.status === 401) throw new Error('توكن جوجل مرفوض (401) — محتاج /auth من جديد');
+  if (res.status === 403) {
+    const link = googleActivationLink(d);
+    if (link) throw new Error('جوجل API مش مفعّل في مشروع MONO (403). افتح اللينك ده مرة واحدة ودوس Enable وبعدها جرب تاني: ' + link);
+    if (/insufficient|scope/i.test(msg)) throw new Error('الصلاحية دي مش ممنوحة للتوكن (403). مروان يفتح /auth ويوافق على صلاحيات جيميل/درايف.');
+    throw new Error('جوجل رفض الطلب (403) ' + msg);
+  }
+  if (res.status === 429) throw new Error('طلبات كتير على جوجل، استنى دقيقة');
+  if (res.status === 404) throw new Error('مش لاقي الحاجة دي في جوجل (404)');
+  throw new Error('جوجل رجّع خطأ (' + res.status + ') ' + msg);
+}
+
+/* --- جيميل --- */
+function gmailHeaders(msg) {
+  const hs = (msg && msg.payload && msg.payload.headers) || [];
+  const o = {};
+  for (const h of hs) o[String(h.name || '').toLowerCase()] = h.value || '';
+  return o;
+}
+
+function gmailLeaves(payload, out) {
+  const list = out || [];
+  if (!payload) return list;
+  if (Array.isArray(payload.parts) && payload.parts.length) {
+    for (const p of payload.parts) gmailLeaves(p, list);
+  } else {
+    list.push(payload);
+  }
+  return list;
+}
+
+function gmailBodyText(msg) {
+  let plain = '', html = '';
+  for (const p of gmailLeaves(msg && msg.payload)) {
+    const mt = String((p && p.mimeType) || '');
+    const data = p && p.body && p.body.data;
+    if (!data) continue;
+    if (mt === 'text/plain') plain += (plain ? '\n' : '') + b64ToUtf8(data);
+    else if (mt === 'text/html') html += (html ? '\n' : '') + b64ToUtf8(data);
+  }
+  return (plain.trim() || mailHtmlToText(html)).trim();
+}
+
+function gmailAttachments(msg) {
+  const out = [];
+  for (const p of gmailLeaves(msg && msg.payload)) {
+    const name = p && p.filename;
+    if (!name) continue;
+    out.push({
+      filename: String(name),
+      mimeType: String(p.mimeType || ''),
+      size: Number((p.body && p.body.size) || 0),
+      attachmentId: String((p.body && p.body.attachmentId) || '')
+    });
+  }
+  return out;
+}
+
+async function gmailMeta(env, id, token) {
+  const u = GMAIL_API + '/messages/' + encodeURIComponent(id) +
+    '?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date';
+  const r = await googleApiFetch(env, u, null, token);
+  return await r.json().catch(() => null);
+}
+
+async function gmailList(env, q, count) {
+  const n = Math.min(MAIL_LIST_MAX, Math.max(1, Math.round(Number(count) || 10)));
+  const token = await googleAccessToken(env);
+  if (!token) throw new Error('مفيش ربط جوجل. افتح /auth.');
+  const u = new URL(GMAIL_API + '/messages');
+  if (q) u.searchParams.set('q', q);
+  u.searchParams.set('maxResults', String(n));
+  const r = await googleApiFetch(env, u.toString(), null, token);
+  const d = await r.json().catch(() => null);
+  const ids = ((d && d.messages) || []).map((m) => m.id).filter(Boolean);
+  const rows = await Promise.all(ids.map(async (id) => {
+    try {
+      const md = await gmailMeta(env, id, token);
+      const h = gmailHeaders(md);
+      return {
+        id,
+        from: decodeMimeHeader(h.from || ''),
+        subject: decodeMimeHeader(h.subject || '') || '(بدون موضوع)',
+        date: h.date || '',
+        unread: ((md && md.labelIds) || []).indexOf('UNREAD') !== -1,
+        snippet: String((md && md.snippet) || '').slice(0, 160)
+      };
+    } catch (e) {
+      return { id, error: String((e && e.message) || e).slice(0, 120) };
+    }
+  }));
+  return {
+    query: q || '',
+    count: rows.length,
+    estimatedTotal: Number((d && d.resultSizeEstimate) || rows.length),
+    messages: rows
+  };
+}
+
+async function toolGmailInbox(env, a) {
+  const unreadOnly = a.unread_only !== false;
+  const q = unreadOnly ? 'is:unread in:inbox' : 'in:inbox';
+  const r = await gmailList(env, q, a.count);
+  r.scope = unreadOnly ? 'غير المقروء في الإنبوكس' : 'آخر إيميلات الإنبوكس';
+  if (!r.count) r.note = 'مفيش إيميلات مطابقة.';
+  return r;
+}
+
+async function toolGmailSearch(env, a) {
+  const q = String(a.query || '').trim();
+  if (!q) throw new Error('محتاج كلمة بحث');
+  const r = await gmailList(env, q, a.count);
+  if (!r.count) r.note = 'مفيش نتايج للبحث: ' + q;
+  return r;
+}
+
+async function gmailGetFull(env, id, token) {
+  const u = GMAIL_API + '/messages/' + encodeURIComponent(id) + '?format=full';
+  const r = await googleApiFetch(env, u, null, token);
+  return await r.json().catch(() => null);
+}
+
+async function toolGmailRead(env, a) {
+  const ref = String(a.message || '').trim();
+  if (!ref) throw new Error('محتاج id الإيميل أو نص تدور بيه عليه');
+  const token = await googleAccessToken(env);
+  if (!token) throw new Error('مفيش ربط جوجل. افتح /auth.');
+  let msg = null;
+  if (/^[0-9a-zA-Z_-]{12,}$/.test(ref)) {
+    msg = await gmailGetFull(env, ref, token).catch(() => null);
+  }
+  if (!msg) {
+    const found = await gmailList(env, ref, 1);
+    const first = (found.messages || [])[0];
+    if (!first || !first.id) throw new Error('مش لاقي إيميل بالبحث: ' + ref);
+    msg = await gmailGetFull(env, first.id, token);
+  }
+  if (!msg || !msg.id) throw new Error('مش لاقي الإيميل ده');
+  const h = gmailHeaders(msg);
+  const body = gmailBodyText(msg);
+  return {
+    id: msg.id,
+    threadId: msg.threadId || '',
+    from: decodeMimeHeader(h.from || ''),
+    to: decodeMimeHeader(h.to || ''),
+    cc: decodeMimeHeader(h.cc || ''),
+    subject: decodeMimeHeader(h.subject || '') || '(بدون موضوع)',
+    date: h.date || '',
+    messageId: h['message-id'] || '',
+    body: body.slice(0, MAIL_BODY_CHARS),
+    truncated: body.length > MAIL_BODY_CHARS,
+    attachments: gmailAttachments(msg)
+  };
+}
+
+async function toolGmailAttachment(env, a) {
+  const id = String(a.message || '').trim();
+  if (!id) throw new Error('محتاج id الإيميل (من gmail_read)');
+  const want = String(a.filename || '').trim();
+  const token = await googleAccessToken(env);
+  if (!token) throw new Error('مفيش ربط جوجل. افتح /auth.');
+  const msg = await gmailGetFull(env, id, token);
+  const atts = gmailAttachments(msg);
+  if (!atts.length) throw new Error('الإيميل ده مفيش فيه مرفقات');
+  const low = want.toLowerCase();
+  const pick = atts.find((x) => x.filename.toLowerCase() === low) ||
+    (atts.length === 1 ? atts[0] : atts.find((x) => low && x.filename.toLowerCase().indexOf(low) !== -1));
+  if (!pick) throw new Error('مش لاقي مرفق بالاسم: ' + want + '. المرفقات: ' + atts.map((x) => x.filename).join(' / '));
+  if (!pick.attachmentId) throw new Error('المرفق ده مش قابل للتنزيل من الـAPI');
+  if (pick.size > 2 * 1024 * 1024) throw new Error('المرفق كبير (' + Math.round(pick.size / 1024) + ' كيلو) ومش هينفع أقراه هنا');
+  const textLike = /^text\//i.test(pick.mimeType) || /json|csv|xml|javascript/i.test(pick.mimeType) || /\.(txt|csv|md|json|html|log|srt)$/i.test(pick.filename);
+  if (!textLike) throw new Error('المرفق نوعه ' + (pick.mimeType || 'مش معروف') + ' ومش نص، فمش هقدر أقراه. لو عايزه ابعتهولي كملف في تيليجرام.');
+  const au = GMAIL_API + '/messages/' + encodeURIComponent(id) + '/attachments/' + encodeURIComponent(pick.attachmentId);
+  const r = await googleApiFetch(env, au, null, token);
+  const d = await r.json().catch(() => null);
+  const raw = b64ToUtf8((d && d.data) || '');
+  const text = /html/i.test(pick.mimeType) ? mailHtmlToText(raw) : raw;
+  return {
+    filename: pick.filename,
+    mimeType: pick.mimeType,
+    chars: text.length,
+    text: text.slice(0, MAIL_BODY_CHARS),
+    truncated: text.length > MAIL_BODY_CHARS
+  };
+}
+
+async function toolGmailDraft(env, a) {
+  const to = String(a.to || '').trim();
+  const body = String(a.body == null ? '' : a.body);
+  if (!to) throw new Error('محتاج عنوان اللي هيتبعت له (to)');
+  if (!body.trim()) throw new Error('محتاج نص الرسالة');
+  let subject = String(a.subject || '').trim();
+  let threadId = '';
+  let inReplyTo = '';
+  let references = '';
+  const replyTo = String(a.reply_to || '').trim();
+  if (replyTo) {
+    const u = GMAIL_API + '/messages/' + encodeURIComponent(replyTo) +
+      '?format=metadata&metadataHeaders=Message-ID&metadataHeaders=Subject&metadataHeaders=References';
+    const r = await googleApiFetch(env, u);
+    const d = await r.json().catch(() => null);
+    const h = gmailHeaders(d);
+    threadId = (d && d.threadId) || '';
+    inReplyTo = h['message-id'] || '';
+    references = (h.references ? h.references + ' ' : '') + inReplyTo;
+    if (!subject) subject = decodeMimeHeader(h.subject || '');
+  }
+  if (subject && !/^re\s*:/i.test(subject) && replyTo) subject = 'Re: ' + subject;
+  if (!subject) subject = '(بدون موضوع)';
+  const lines = [
+    'To: ' + to,
+    'Subject: =?UTF-8?B?' + utf8ToB64(subject) + '?=',
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset="UTF-8"',
+    'Content-Transfer-Encoding: base64'
+  ];
+  if (inReplyTo) lines.push('In-Reply-To: ' + inReplyTo);
+  if (references.trim()) lines.push('References: ' + references.trim());
+  const raw = lines.join('\r\n') + '\r\n\r\n' + b64Wrap(utf8ToB64(body));
+  const message = { raw: b64UrlSafe(utf8ToB64(raw)) };
+  if (threadId) message.threadId = threadId;
+  const r = await googleApiFetch(env, GMAIL_API + '/drafts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message })
+  });
+  const d = await r.json().catch(() => null);
+  return {
+    ok: true,
+    draftId: (d && d.id) || '',
+    threadId: (d && d.message && d.message.threadId) || threadId,
+    to,
+    subject,
+    note: 'اتحفظت مسودة في جيميل — مفيش إرسال. مروان يراجعها ويبعتها بنفسه.'
+  };
 }
 
 /* ---------- Zernio (نشر وجدولة) ---------- */

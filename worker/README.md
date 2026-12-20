@@ -100,3 +100,17 @@ curl -X PUT "https://api.cloudflare.com/client/v4/accounts/$ACC/workers/scripts/
   -F 'metadata=@metadata.json;type=application/json' \
   -F 'worker.js=@worker/worker.js;filename=worker.js;type=application/javascript+module'
 ```
+
+## جيميل (v79)
+- **الصلاحيات:** `/auth` بقى بيطلب `drive.appdata` + `gmail.readonly` + `gmail.compose` + `calendar.events`.
+  مفيش صلاحية `drive` كاملة — البوت مش شايف ملفات مروان العادية، بس ملفاته المخفية (mono-memory / mono-telegram).
+  الموافقة الجديدة بتحل محل القديمة، والـ`scope` الممنوح فعلاً بيتخزن مع التوكن في `oauth:google`،
+  و`/status?key=...` بيرجّع `google.scopes` مع الحالة.
+- **الأدوات:** `gmail_inbox` (غير المقروء أو آخر الإنبوكس) · `gmail_search` (صيغة بحث جيميل) ·
+  `gmail_read` (نص الرسالة + قايمة المرفقات) · `gmail_attachment` (المرفقات النصية بس) · `gmail_draft` (مسودة).
+  **مفيش إرسال في الكود خالص** — الكتابة الوحيدة في جيميل هي إنشاء مسودة، والبرومبت بيقول للموديل يعرض النص
+  على مروان الأول ويستنى موافقته.
+- **حدود معروفة:** مرفقات PDF مش بتتقرا (يتبعت الملف في تيليجرام ويتقري هناك)؛ قايمة الإيميلات بحد أقصى 12
+  عشان عدد الـsubrequests في الطلب الواحد.
+- **`/auth`:** أمر في البوت بيبعت لينك الموافقة + حالة الصلاحيات (جيميل/كالندر ✅❌).
+  شاشة جوجل بتظهر «Google hasn't verified this app» → Advanced → Go to MONO (unsafe) → Continue.
