@@ -8,7 +8,6 @@ const G_CLIENT = '958226681526-eocn075dcsou9fprcclma388r5d0fn5k.apps.googleuserc
 const G_SCOPES = [
   'https://www.googleapis.com/auth/drive.readonly',
   'https://www.googleapis.com/auth/drive.file',
-  'https://www.googleapis.com/auth/drive.appdata',
   'https://www.googleapis.com/auth/spreadsheets'
 ].join(' ');
 const G_STORE = 'mono_google_v1';
@@ -238,8 +237,6 @@ async function gBoot() {
     logEvt('ربط جوجل', gEmail() || '', true);
     try { render(); } catch (e) {}
     toast('اتربط حساب جوجل ✓');
-    /* لو المزامنة السحابية شغالة: نكمّلها على طول بعد الربط */
-    try { if (typeof memOn === 'function' && memOn() && typeof memSync === 'function') setTimeout(() => memSync({ quiet: true }), 600); } catch (e) {}
   } catch (e) {
     gCleanUrl();
     try { logEvt('ربط جوجل', e.message, false); } catch (e2) {}
