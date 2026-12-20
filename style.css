@@ -448,6 +448,14 @@ button{touch-action:manipulation}
 .ft-pick-s{font-size:12px;color:var(--muted)}
 .ft-change{width:100%;margin-top:8px;font-size:13px}
 .ft-row5 .ft-btn{font-size:12px;padding:0 1px;height:44px}
+.ft-dpad{display:grid;grid-template-columns:repeat(3,80px);grid-template-rows:repeat(2,50px);gap:6px;justify-content:center;margin:0 auto}
+.ft-dpad .ft-btn{width:80px;height:50px;font-size:17px;padding:0}
+.ft-dpad #ftJump{grid-column:2;grid-row:1}
+.ft-dpad #ftLeft{grid-column:1;grid-row:2}
+.ft-dpad #ftDuck{grid-column:2;grid-row:2}
+.ft-dpad #ftRight{grid-column:3;grid-row:2}
+.ft-btn.ft-jump{background:linear-gradient(180deg,#BFDBFE,#60A5FA);color:#0B2545;border-color:transparent}
+.ft-btn.ft-duck{background:linear-gradient(180deg,#DDD6FE,#A78BFA);color:#2E1065;border-color:transparent}
 .ft-btn.ft-skill{background:linear-gradient(180deg,#A7F3D0,#10B981);color:#052E16;border-color:transparent}
 .ft-btn.ft-skill.cool{background:var(--bg);color:var(--muted);border-color:var(--line);opacity:.7}
 .ft-btn.ft-sup{background:linear-gradient(180deg,#FDE68A,#F59E0B);color:#3B2508;border-color:transparent;opacity:.55}
