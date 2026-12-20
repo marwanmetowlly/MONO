@@ -241,6 +241,246 @@ async function googleRefresh(request, env) {
   return googleJson({ access_token: d.access_token || '', expires_in: d.expires_in || 3600, scope: d.scope || '', id_token: d.id_token || '' });
 }
 
+/* ================= v83: تحدي تسويق يومي ================= */
+
+const CHAL_STATE = (chatId) => 'chal:' + chatId;
+const CHAL_STATS = (chatId) => 'chalstats:' + chatId;
+const CHAL_SEEN = (chatId) => 'chalseen:' + chatId;
+const CHAL_SECONDS = 30;
+const CHAL_MS = CHAL_SECONDS * 1000;
+const CHAL_POINTS = 10;
+const CHAL_WINDOW = 15;          // مفيش تكرار قبل ما يعدّي 15 سؤال
+const CHAL_LETTERS = ['أ', 'ب', 'ج', 'د'];
+
+/* بنك الأسئلة: سؤال + ٤ اختيارات + رقم الصح (من صفر) + سطر شرح */
+const CHAL_QS = [
+  { q: 'ROAS معناه إيه بالظبط؟', o: ['النقرات ÷ مرات الظهور', 'الإيراد اللي رجع ÷ المصروف على الإعلان', 'المصروف ÷ عدد الأوردرات', 'مرات الظهور ÷ عدد الناس'], a: 1, w: 'ROAS = العائد على الإنفاق الإعلاني: كل جنيه صرفت عليه رجع منه كام.' },
+  { q: 'CTR بيتحسب إزاي؟', o: ['النقرات ÷ مرات الظهور × 100', 'المصروف ÷ النقرات', 'التحويلات ÷ النقرات', 'مرات الظهور ÷ الميزانية'], a: 0, w: 'CTR = نسبة النقر من مرات الظهور، وبتقولك الكرياتيف بيشد ولا لأ.' },
+  { q: 'CPM هو تكلفة إيه؟', o: ['كل نقرة', 'كل ألف ظهور', 'كل عميل جديد', 'كل تحويل'], a: 1, w: 'CPM = تكلفة الألف ظهور، وبيتحكم فيها المنافسة وجودة الإعلان.' },
+  { q: 'لو CTR بينزل والتكرار (Frequency) بيطلع، أشهر سبب إيه؟', o: ['الميزانية كبيرة', 'الكرياتيف قدم والناس زهقت منه', 'اللاندنج بطيئة', 'الاستهداف ضيق'], a: 1, w: 'ده إجهاد الكرياتيف (Ad fatigue): نفس الإعلان بيتكرر على نفس الناس فبيبطّل يشد.' },
+  { q: 'Retargeting بيستهدف مين؟', o: ['ناس ما تعرفش البراند خالص', 'ناس تفاعلت معاك قبل كده (زاروا أو شافوا)', 'منافسينك', 'كل مستخدمي المنصة'], a: 1, w: 'ريتارجتنج = ناس دخلت الموقع أو شافت الفيديو أو حطّت في السلة، فإعلانك بيفكرهم.' },
+  { q: 'Lookalike audience معناها إيه؟', o: ['جمهور عشوائي', 'جمهور شبه أفضل عملائك', 'متابعينك على السوشيال', 'جمهور منافسيك'], a: 1, w: 'اللوكالايك بيتبني من قايمة عملاء أو مشترين، والمنصة بتدور على ناس شبههم.' },
+  { q: 'إيه الطريقة الصح في اختبار A/B؟', o: ['تغيّر الكرياتيف والاستهداف واللاندنج مرة واحدة', 'تغيّر عنصر واحد بس في المرة', 'تغيّر الإعلان كل يوم', 'تختبر من غير ميزانية محددة'], a: 1, w: 'لو غيّرت أكتر من حاجة مش هتعرف مين السبب في الفرق.' },
+  { q: 'الـUTM parameters فايدتها إيه؟', o: ['بتسرّع الموقع', 'بتوريك مصدر كل زيارة في التحليلات', 'بتقلل تكلفة الإعلان', 'بتحسّن جودة الصورة'], a: 1, w: 'الـUTM وسوم في اللينك بتخلي جوجل أناليتكس يعرف الزيارة جاية من فين بالظبط.' },
+  { q: 'Message match يعني إيه؟', o: ['إن الإعلان واللاندنج بيقولوا نفس الوعد', 'إن الصورة تكون كبيرة', 'إن السعر يبان في الإعلان', 'إن اللاندنج تفتح بسرعة'], a: 0, w: 'لما اللي في الإعلان يطابق اللي في اللاندنج، التحويل بيطلع؛ الاختلاف بيلخبط الناس.' },
+  { q: 'الـHook في الفيديو أو الإعلان هو إيه؟', o: ['آخر جملة في الإعلان', 'أول ثانية لثلاثة بتوقف السكرول', 'اسم البراند', 'زرار الشراء'], a: 1, w: 'لو الهوك ما مسكش في أول لحظة، باقي الإعلان مش هيتشاف أصلاً.' },
+  { q: 'CTA معناه إيه؟', o: ['الجملة اللي بتطلب من العميل الخطوة الجاية', 'لون الزرار', 'اسم الحملة', 'ميزانية الإعلان'], a: 0, w: 'الـCTA بيقول للعميل يعمل إيه دلوقتي: اطلب، احجز، كلّمنا.' },
+  { q: 'Cold audience هو مين؟', o: ['ناس اشترت منك قبل كده', 'ناس ما تعرفش البراند لسه', 'عملاء دايمين', 'متابعينك'], a: 1, w: 'البارد هو اللي مش سامع عنك، وبيحتاج رسالة أوضح وأطول شوية من الجمهور الدافي.' },
+  { q: 'الـPixel والـConversions API وظيفتهم إيه؟', o: ['بيرفعوا سرعة الموقع', 'بيرجّعوا أحداث الموقع للإعلانات للقياس والتحسين', 'بيصمموا الإعلان', 'بينشروا البوستات'], a: 1, w: 'من غير رجوع الأحداث، المنصة مش هتعرف مين اشترى ولا تتعلم على مين.' },
+  { q: 'CAC هو تكلفة إيه؟', o: ['اكتساب عميل واحد', 'ألف ظهور', 'نقرة واحدة', 'شهر إعلانات'], a: 0, w: 'CAC = إجمالي المصروف ÷ عدد العملاء الجدد.' },
+  { q: 'LTV معناه إيه؟', o: ['قيمة العميل على مدى تعامله معاك', 'سعر المنتج', 'تكلفة الإعلان', 'عدد المتابعين'], a: 0, w: 'LTV = كل اللي العميل هيدفعه معاك على مدار الوقت، مش أول أوردر بس.' },
+  { q: 'لو تكلفة اكتساب العميل (CAC) أعلى من قيمته (LTV)؟', o: ['مكسب كبير', 'بتخسر على كل عميل جديد', 'مفيش مشكلة', 'البراند قوي'], a: 1, w: 'لو بتدفع في العميل أكتر من اللي هيرجعه، النمو بيستهلك فلوس مش بيكسبها.' },
+  { q: 'Conversion rate بتتحسب إزاي؟', o: ['التحويلات ÷ عدد الزوار', 'النقرات ÷ الظهور', 'المصروف ÷ التحويلات', 'الزوار ÷ الظهور'], a: 0, w: 'معدل التحويل = نسبة اللي عملوا الفعل المطلوب من إجمالي اللي دخلوا.' },
+  { q: 'Bounce rate عالية معناها إيه؟', o: ['ناس بتشتري كتير', 'ناس دخلت ومشيت من غير ما تعمل حاجة', 'الموقع سريع', 'الإعلان ناجح'], a: 1, w: 'الارتداد العالي معناه إن الصفحة مش مسكت الناس: إما وعد مختلف أو تجربة وحشة.' },
+  { q: 'Negative keywords بتعمل إيه؟', o: ['بتمنع إعلانك يظهر على بحث مش مناسب', 'بتزود الظهور', 'بتقلل سرعة الموقع', 'بتحسّن الصور'], a: 0, w: 'استبعاد الكلمات الغلط بيوفر ميزانية ويحسّن جودة الترافيك.' },
+  { q: 'Quality Score في جوجل بيعتمد على إيه؟', o: ['حجم الميزانية بس', 'صلة الإعلان بالكلمة + تجربة اللاندنج + نسبة النقر المتوقعة', 'عدد الكلمات في الحملة', 'عمر الحساب'], a: 1, w: 'الكواليتي سكور بيأثر في تكلفة النقرة وترتيب ظهورك.' },
+  { q: 'حملة جديدة: تبدأ الاستهداف إزاي؟', o: ['ضيّق جدًا من أول يوم', 'واسع شوية وتسيب المنصة تتعلم، وبعدين تضيّق بالبيانات', 'من غير استهداف خالص', 'نفس استهداف حملة قديمة'], a: 1, w: 'التضييق الزيادة من الأول بيخنق الخوارزمية قبل ما تلاقي اللي بيحوّل.' },
+  { q: 'Budget pacing معناه إيه؟', o: ['توزيع الميزانية على أيام الشهر من غير ما تخلص بدري', 'زيادة الميزانية كل يوم', 'إيقاف الحملة نص اليوم', 'تحويل الميزانية لحملة تانية'], a: 0, w: 'لو الميزانية خلصت في أول أسبوع، باقي الشهر بيبقى من غير ظهور.' },
+  { q: 'Attribution window هي إيه؟', o: ['مدة الحملة', 'المدة اللي بنحسب فيها التحويل إنه جاي من الإعلان', 'وقت نشر الإعلان', 'مدة الفيديو'], a: 1, w: 'النافذة بتحدد التحويل بيتحسب لمين، واختيارها بيغيّر الأرقام اللي بتشوفها.' },
+  { q: 'عايز تحسّن نتيجة حملة بأقل مجهود: تبدأ بإيه؟', o: ['الميزانية', 'العرض والكرياتيف', 'عدد الإعلانات', 'تغيير المنصة'], a: 1, w: 'العرض والكرياتيف هما اللي بيحركوا النتيجة أكتر من أي حاجة تانية.' },
+  { q: 'Social proof معناه إيه؟', o: ['شهادات وآراء عملاء حقيقية', 'خصم كبير', 'إعلان مدفوع', 'تصميم فخم'], a: 0, w: 'الناس بتثق في تجربة ناس تانية أكتر من كلام البراند عن نفسه.' },
+  { q: 'شهادة العميل تبقى قوية لما؟', o: ['تكون عامة: «خدمة ممتازة»', 'تكون محددة برقم ونتيجة واسم', 'تكون طويلة', 'تكون مكتوبة بالإنجليزي'], a: 1, w: 'التفصيل هو اللي بيخلي الشهادة تصدَّق: كام قبل وكام بعد وفي قد إيه.' },
+  { q: 'الإلحاح (Scarcity) بيشتغل صح لما؟', o: ['يكون حقيقي: كمية أو وقت فعلاً محدود', 'يكون مكتوب في كل بوست', 'يكون مبالغ فيه', 'يكون من غير تاريخ'], a: 0, w: 'الإلحاح المزيف بيحرق الثقة، والحقيقي بيحرك القرار.' },
+  { q: 'Price anchoring معناه إيه؟', o: ['تحط سعر أعلى جنب السعر الأساسي فيبان أرخص', 'تخفض السعر كل أسبوع', 'تشيل السعر', 'تقسّط السعر'], a: 0, w: 'المقارنة بتغيّر إحساس الناس بالسعر حتى لو السعر نفسه ما اتغيرش.' },
+  { q: 'سرعة اللاندنج بيدج بتأثر في إيه؟', o: ['مفيش تأثير', 'معدل التحويل والتكلفة', 'اسم الدومين', 'عدد المتابعين'], a: 1, w: 'كل ثانية تأخير بتقلل اللي بيكمّل، وبتزوّد تكلفة التحويل.' },
+  { q: 'كلمة زي «اشتري جزمة رجالي أونلاين» نيتها إيه؟', o: ['نية شراء عالية', 'بحث عن معلومة', 'مقارنة أسعار بس', 'مفيش نية'], a: 0, w: 'الكلمات اللي فيها فعل شراء نيتها أقرب للتحويل من الكلمات العامة.' },
+  { q: 'Long-tail keyword هي إيه؟', o: ['كلمة قصيرة وبحثها كتير', 'كلمة أطول وبحثها أقل بس نيتها أوضح', 'كلمة ممنوعة', 'كلمة بالعربي بس'], a: 1, w: 'الكلمات الطويلة بتجيب ترافيك أقل بس أقرب للشراء وأرخص في المنافسة.' },
+  { q: 'Open rate في الإيميل بيتحسب إزاي؟', o: ['اللي فتحوا ÷ اللي وصلهم', 'اللي ضغطوا ÷ اللي فتحوا', 'اللي اشتروا ÷ اللي وصلهم', 'اللي فتحوا ÷ المتابعين'], a: 0, w: 'الأوبن ريت بيركز على العنوان واسم المُرسل، مش على طول الإيميل.' },
+  { q: 'أهم حاجة في عنوان الإيميل؟', o: ['إنه يبان ذكي', 'إنه يوضح فايدة ويتفتح', 'إنه طويل', 'إنه فيه إيموجي كتير'], a: 1, w: 'الوضوح بيكسب؛ العنوان اللي مش واضح بيتقفل من غير ما يتقرأ.' },
+  { q: 'حملة بتجيب ليدز كتير وجودتها وحشة: تعمل إيه؟', o: ['تزوّد الميزانية', 'تحسّن الاوفر والفورم والاستهداف على الجودة مش الكمية', 'تقلل السعر', 'تغيّر المنصة'], a: 1, w: 'لو بتقيس كمية بس هتجيب كمية؛ قيس جودة الليد وخلّي المنصة تتعلم عليها.' },
+  { q: 'حملة prospecting: ليه بتستبعد المشترين قبل كده؟', o: ['عشان توفّر ميزانية ما تصرفهاش على ناس اشترت خلاص', 'عشان تقلل الظهور', 'عشان تغيّر الجمهور', 'مفيش سبب'], a: 0, w: 'اللي اشترى بيتصرف عليه في الريتارجتنج (بيع تاني)، مش في حملة عملاء جدد.' },
+  { q: 'أول ثانية في إعلان ريلز/تيك توك أهم من إيه؟', o: ['أهم من الصوت', 'أهم من باقي الإعلان كله — لو ما مسكش محدش هيكمّل', 'أهم من الاسم', 'مش مهمة'], a: 1, w: 'المنصات دي سريعة، والهوك هو اللي بيحدد لو الفيديو هيتشاف ولا لأ.' },
+  { q: 'واتساب ماركتنج شروطه إيه؟', o: ['تبعت لأي رقم عندك', 'العميل يكون وافق يستقبل رسايلك (opt-in)', 'تبعت مرة واحدة بس', 'تبعت من غير اسم'], a: 1, w: 'من غير موافقة، الرسايل بتتحسب سبام والرقم بيتقفل.' },
+  { q: 'إمتى تقدر تحكم إن إعلان أحسن من التاني؟', o: ['بعد يوم واحد', 'بعد ما تجمع بيانات كفاية (وقت وميزانية) على الاتنين', 'من أول 100 ظهور', 'من عدد اللايكات'], a: 1, w: 'الحكم بدري بيخليك توقف إعلان شغال أو تكمّل في إعلان ضعيف.' },
+  { q: 'إيه أكتر حاجة بتقتل حملة ناجحة مع الوقت؟', o: ['الإعلان بيقدم والناس بتبطّل تتفاعل', 'زيادة الظهور', 'تحسين اللاندنج', 'الرد على الكومنتات'], a: 0, w: 'تجديد الكرياتيف بشكل دوري هو اللي بيحافظ على النتيجة.' },
+  { q: 'Cost per lead بيتحسب إزاي؟', o: ['المصروف ÷ عدد الليدز', 'الليدز ÷ الظهور', 'المصروف ÷ النقرات', 'النقرات ÷ الليدز'], a: 0, w: 'تكلفة الليد = كل ما صرفته ÷ عدد الليدز اللي جبتها.' }
+];
+
+function chalPick(seen) {
+  const pool = CHAL_QS.map((x, i) => i).filter((i) => seen.indexOf(i) < 0);
+  const from = pool.length ? pool : CHAL_QS.map((x, i) => i);
+  const qid = from[Math.floor(Math.random() * from.length)];
+  const order = [0, 1, 2, 3];
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const t = order[i]; order[i] = order[j]; order[j] = t;
+  }
+  return { qid, order };
+}
+
+function chalQuestionText(qid) {
+  const it = CHAL_QS[qid];
+  return '🧠 تحدي التسويق اليومي\n\n' + it.q;
+}
+
+function chalKeyboard(qid, order) {
+  const it = CHAL_QS[qid];
+  return {
+    inline_keyboard: order.map((oi, pos) => ([{
+      text: CHAL_LETTERS[pos] + ') ' + it.o[oi],
+      callback_data: 'chal:' + qid + ':' + pos
+    }]))
+  };
+}
+
+function chalPlural(n, one, two, few, many) {
+  const v = Number(n) || 0;
+  if (v === 1) return one;
+  if (v === 2) return two;
+  if (v >= 3 && v <= 10) return v + ' ' + few;
+  return v + ' ' + many;
+}
+
+function chalStatsLine(st) {
+  const pts = Number(st.points) || 0;
+  const stk = Number(st.streak) || 0;
+  if (!pts && !stk) return '';
+  return '🔥 السلسلة: ' + chalPlural(stk, 'يوم واحد', 'يومين', 'أيام', 'يوم') +
+    ' · ⭐ ' + chalPlural(pts, 'نقطة واحدة', 'نقطتين', 'نقاط', 'نقطة');
+}
+
+function chalStatsSuffix(st) {
+  const line = chalStatsLine(st);
+  return line ? '\n' + line : '';
+}
+
+async function chalLoad(env, chatId) {
+  let state = null;
+  let stats = null;
+  let seen = [];
+  try { state = await env.MONO_KV.get(CHAL_STATE(chatId), 'json'); } catch (e) {}
+  try { stats = await env.MONO_KV.get(CHAL_STATS(chatId), 'json'); } catch (e) {}
+  try { seen = (await env.MONO_KV.get(CHAL_SEEN(chatId), 'json')) || []; } catch (e) { seen = []; }
+  return { state, stats: stats || { points: 0, streak: 0, best: 0, lastDay: '', played: 0, correct: 0 }, seen: Array.isArray(seen) ? seen : [] };
+}
+
+async function chalSave(env, chatId, state, stats, seen) {
+  if (state) {
+    try { await env.MONO_KV.put(CHAL_STATE(chatId), JSON.stringify(state), { expirationTtl: 172800 }); } catch (e) {}
+  }
+  if (stats) {
+    try { await env.MONO_KV.put(CHAL_STATS(chatId), JSON.stringify(stats)); } catch (e) {}
+  }
+  if (seen) {
+    try { await env.MONO_KV.put(CHAL_SEEN(chatId), JSON.stringify(seen.slice(-CHAL_WINDOW))); } catch (e) {}
+  }
+}
+
+function chalYesterday(today) {
+  return cairoToday(Date.now() - 86400000);
+}
+
+/* /تحدي — سؤال واحد في اليوم */
+async function dailyChallenge(env, chatId) {
+  const today = cairoToday();
+  const { state, stats, seen } = await chalLoad(env, chatId);
+
+  if (state && state.day === today) {
+    if (state.answered) {
+      await tg(env, 'sendMessage', {
+        chat_id: chatId,
+        text: 'جاوبت على سؤال النهارده ✅' + chalStatsSuffix(stats) + '\n\nسؤال جديد بكرة 🤝'
+      });
+      return;
+    }
+    if (Date.now() - Number(state.at || 0) <= CHAL_MS + 1500) {
+      const left = Math.max(1, Math.ceil((CHAL_MS - (Date.now() - Number(state.at))) / 1000));
+      await tg(env, 'sendMessage', {
+        chat_id: chatId,
+        text: chalQuestionText(state.qid) + '\n\n⏱ فاضل ' + left + ' ثانية — دوس على إجابتك.',
+        reply_markup: chalKeyboard(state.qid, state.order)
+      });
+      return;
+    }
+    /* الوقت خلص والسؤال ما اتحلّش */
+    const st2 = Object.assign({}, stats, { streak: 0 });
+    await chalSave(env, chatId, Object.assign({}, state, { answered: true, missed: true }), st2, null);
+    await tg(env, 'sendMessage', {
+      chat_id: chatId,
+      text: '⌛ الوقت خلص على سؤال النهارده.\nالسلسلة رجعت صفر — بكرة سؤال جديد تبدأ بيه من أول وجديد.'
+    });
+    return;
+  }
+
+  const pick = chalPick(seen);
+  const now = Date.now();
+  const fresh = { day: today, qid: pick.qid, order: pick.order, at: now, answered: false };
+  const nextSeen = seen.concat([pick.qid]);
+  await chalSave(env, chatId, fresh, null, nextSeen);
+  await tg(env, 'sendMessage', {
+    chat_id: chatId,
+    text: chalQuestionText(pick.qid) + '\n\n⏱ ' + CHAL_SECONDS + ' ثانية بس — دوس على إجابتك.' + chalStatsSuffix(stats),
+    reply_markup: chalKeyboard(pick.qid, pick.order)
+  });
+}
+
+/* زرار إجابة */
+async function onChallengeAnswer(env, chatId, cb) {
+  try {
+    const data = str(cb && cb.data);
+    const m = data.match(/^chal:(\d+):(\d)$/);
+    const today = cairoToday();
+    const { state, stats } = await chalLoad(env, chatId);
+    if (!m || !state || state.day !== today || Number(m[1]) !== Number(state.qid)) {
+      await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'السؤال ده مش شغال دلوقتي — ابعت /تحدي' }).catch(() => {});
+      return;
+    }
+    if (state.answered) {
+      await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'جاوبت خلاص على السؤال ده' }).catch(() => {});
+      return;
+    }
+    const it = CHAL_QS[state.qid];
+    const pos = Number(m[2]);
+    const msgId = cb.message && cb.message.message_id;
+    const base = chalQuestionText(state.qid);
+
+    if (Date.now() - Number(state.at || 0) > CHAL_MS + 1500) {
+      const st2 = Object.assign({}, stats, { streak: 0 });
+      await chalSave(env, chatId, Object.assign({}, state, { answered: true, missed: true }), st2, null);
+      await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'الوقت خلص ⌛' }).catch(() => {});
+      if (msgId) {
+        await tg(env, 'editMessageText', {
+          chat_id: chatId, message_id: msgId,
+          text: base + '\n\n⌛ الوقت خلص قبل ما تجاوب.\nالسلسلة رجعت صفر — بكرة سؤال جديد.',
+          reply_markup: { inline_keyboard: [] }
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    const picked = state.order[pos];
+    const ok = Number(picked) === Number(it.a);
+    const rightText = CHAL_LETTERS[state.order.indexOf(it.a)] + ') ' + it.o[it.a];
+
+    const st = Object.assign({}, stats);
+    if (st.lastDay !== today) {
+      st.streak = st.lastDay === chalYesterday(today) ? (Number(st.streak) || 0) + 1 : 1;
+      st.lastDay = today;
+      st.played = (Number(st.played) || 0) + 1;
+    }
+    if (ok) {
+      st.points = (Number(st.points) || 0) + CHAL_POINTS;
+      st.correct = (Number(st.correct) || 0) + 1;
+    }
+    st.best = Math.max(Number(st.best) || 0, Number(st.streak) || 0);
+
+    await chalSave(env, chatId, Object.assign({}, state, { answered: true, picked: pos, ok }), st, null);
+    await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: ok ? 'صح ✅' : 'غلط ❌' }).catch(() => {});
+
+    const head = ok
+      ? '✅ صح! +' + chalPlural(CHAL_POINTS, 'نقطة', 'نقطتين', 'نقاط', 'نقطة')
+      : '❌ غلط — الصح: ' + rightText;
+    const body = base + '\n\n' + head + '\n' + it.w + chalStatsSuffix(st);
+    if (msgId) {
+      await tg(env, 'editMessageText', {
+        chat_id: chatId, message_id: msgId, text: body, reply_markup: { inline_keyboard: [] }
+      }).catch(() => {});
+    } else {
+      await tg(env, 'sendMessage', { chat_id: chatId, text: body });
+    }
+  } catch (e) { /* التحدي مش حرج */ }
+}
+
 /* ---------- استقبال تحديث تيليجرام ---------- */
 async function onWebhook(request, env, ctx) {
   const got = request.headers.get('X-Telegram-Bot-Api-Secret-Token') || '';
@@ -312,7 +552,9 @@ async function onWebhook(request, env, ctx) {
 
 async function onCommand(env, chatId, cmd, rest) {
   try {
-    if (cmd === '/stickers') {
+    if (cmd === '/تحدي' || cmd === '/challenge' || cmd === '/تحدى') {
+      await dailyChallenge(env, chatId);
+    } else if (cmd === '/stickers') {
       const arg = str(rest).toLowerCase();
       const cur = await env.MONO_KV.get(STICKER_KEY(chatId));
       if (!arg) {
@@ -535,6 +777,7 @@ async function onCommand(env, chatId, cmd, rest) {
           '🧩 /apps التطبيقات المربوطة · 📊 /balance الرصيد والاستهلاك\n' +
           '🔎 /find بحث في المحادثات والمهام والسجل · 💾 /save احفظ فكرة\n' +
           '⏰ /remind تذكير · 🗓 /summary ملخص الأسبوع\n' +
+          '🧠 /تحدي تحدي تسويق يومي — سؤال و٤ اختيارات في ٣٠ ثانية\n' +
           '📱 /app رابط التطبيق · 🔗 /auth ربط صلاحيات جوجل (جيميل + درايف)\n' +
           '🧠 /memory اللي فاكره عنك · /forget امسحه\n' +
           '🔁 /reset امسح آخر 10 رسايل · 🔊 /voice on|off · 🙂 /stickers on|off\n\n' +
@@ -571,6 +814,10 @@ async function onProjectButton(env, chatId, cb) {
   try {
     await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
     const data = str(cb && cb.data);
+    if (/^chal:/.test(data)) {
+      await onChallengeAnswer(env, chatId, cb);
+      return;
+    }
     if (/^app:/.test(data)) {
       const body = await appDetail(env, data.slice(4));
       for (const part of chunk(body, TG_MAX)) await tg(env, 'sendMessage', { chat_id: chatId, text: part, disable_web_page_preview: true });
@@ -628,6 +875,7 @@ const MY_COMMANDS = [
   { command: 'save', description: 'حفظ فكرة' },
   { command: 'remind', description: 'تذكير بعد شوية' },
   { command: 'summary', description: 'ملخص الأسبوع' },
+  { command: 'challenge', description: 'تحدي تسويق يومي' },
   { command: 'app', description: 'فتح التطبيق' },
   { command: 'auth', description: 'ربط/تجديد صلاحيات جوجل' },
   { command: 'help', description: 'كل الأوامر' }
