@@ -102,22 +102,25 @@ function applyTheme() {
 }
 
 /* ---------- مزود الذكاء ---------- */
-async function callLLM(system, user) {
+async function callLLM(system, user, media) {
   if (!srvLinked()) throw new Error(SRV_ERR.noauth);
   const { provider, model } = S.settings;
+  const mediaParts = Array.isArray(media) ? media.filter(Boolean) : [];
   let res;
   try {
     if (provider === 'gemini') {
+      const parts = [{ text: user }].concat(mediaParts);
       res = await srvFetch(SRV_GEMINI + '/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }] })
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }] })
       });
     } else {
+      const note = mediaParts.length ? '\n\n(فيديو مرفق مش هيتقرا مع المزود ده — قراءة الفيديو بتشتغل مع Gemini بس)' : '';
       res = await srvFetch(SRV_LLM + '/openai/v1/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] })
+        body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: user + note }] })
       });
     }
   } catch (e) {

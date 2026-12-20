@@ -237,24 +237,26 @@ async function onWebhook(request, env, ctx) {
   }
   if (chatId !== String(env.ALLOWED_CHAT_ID).trim()) return text('ok', 200); // حد تاني: نتجاهله تمامًا
 
-  const raw = typeof msg.text === 'string' ? msg.text : '';
-  if (!raw) {
-    ctx.waitUntil(tg(env, 'sendMessage', {
-      chat_id: chatId,
-      text: 'النسخة دي بتفهم النص بس لحد دلوقتي - ابعتلي رسالة مكتوبة.'
-    }).catch(() => {}));
-    return text('ok', 200);
-  }
+  const raw = typeof msg.text === 'string' ? msg.text : (typeof msg.caption === 'string' ? msg.caption : '');
+  const media = tgMedia(msg);                    // صورة/فيديو/فويس/ملف — أو null
 
   const words = raw.trim().split(/\s+/);
   const cmd = words[0].toLowerCase();
-  if (cmd.startsWith('/')) {
+  if (raw && cmd.startsWith('/')) {
     ctx.waitUntil(onCommand(env, chatId, cmd, words.slice(1).join(' ').trim()));
     return text('ok', 200);
   }
 
+  if (!raw && !media) {
+    ctx.waitUntil(tg(env, 'sendMessage', {
+      chat_id: chatId,
+      text: 'ابعتلي رسالة مكتوبة، أو صورة/فيديو/فويس وأنا أقراه.'
+    }).catch(() => {}));
+    return text('ok', 200);
+  }
+
   // الشغل الحقيقي بعد ما نرجّع 200 لتيليجرام (مفيش timeout ولا retry)
-  ctx.waitUntil(replyTo(env, chatId, raw.trim()));
+  ctx.waitUntil(replyTo(env, chatId, raw.trim(), media));
   return text('ok', 200);
 }
 
@@ -376,7 +378,7 @@ async function onCommand(env, chatId, cmd, rest) {
 }
 
 /* ---------- الرد على رسالة ---------- */
-async function replyTo(env, chatId, userText) {
+async function replyTo(env, chatId, userText, media) {
   const key = KV_KEY(chatId);
   let history = [];
   try { history = (await env.MONO_KV.get(key, 'json')) || []; } catch (e) { history = []; }
@@ -386,6 +388,22 @@ async function replyTo(env, chatId, userText) {
   const appMem = await getAppMemory(env);       // {ok, text} - لو فشلت منكمل بذاكرتنا المحلية
   const agent = await loadAgent(env, chatId);   // وكيل مختار بـ/agent أو null
 
+  // الميديا: صور/فيديو/فويس من تيليجرام + لينكات يوتيوب (بتتبعت للموديل مع الرسالة دي بس)
+  let mediaParts = [];
+  if (media) {
+    const placeholder = media.kind === 'photo' ? '[صورة]' : media.kind === 'audio' ? '[رسالة صوتية]' : '[فيديو]';
+    if (!userText) userText = placeholder;
+    try {
+      const got = await mediaPart(env, media);
+      mediaParts.push(got);
+    } catch (e) {
+      const why = (e && e.message) || 'خطأ غير معروف';
+      await tg(env, 'sendMessage', { chat_id: chatId, text: why }).catch(() => {});
+      if (!userText || userText === placeholder) return;   // مفيش نص نتكلم عليه
+    }
+  }
+  for (const y of youtubeUrls(userText)) mediaParts.push({ fileData: { fileUri: y } });
+
   history.push({ role: 'user', text: userText });
   history = history.slice(-HISTORY_LIMIT);
 
@@ -394,7 +412,7 @@ async function replyTo(env, chatId, userText) {
   let answer;
   let failed = false;
   try {
-    answer = await geminiReply(env, history, mem, appMem, agent, chatId);
+    answer = await geminiReply(env, history, mem, appMem, agent, chatId, mediaParts);
   } catch (e) {
     answer = friendlyError(e);
     failed = true;                 // رسالة الخطأ بتتبعت لمروان بس، مش بتتحفظ في الذاكرة
@@ -934,7 +952,7 @@ function agentSystem(agent) {
 }
 
 /* ---------- Gemini ---------- */
-async function geminiReply(env, history, mem, appMem, agent, chatId) {
+async function geminiReply(env, history, mem, appMem, agent, chatId, mediaParts) {
   if (!env.GEMINI_API_KEY) throw new Error('مفيش مفتاح Gemini متظبط');
   const model = String(env.GEMINI_MODEL || DEFAULT_MODEL).trim();
   let system = agent && agent.name ? agentSystem(agent) : PERSONA;
@@ -949,6 +967,11 @@ async function geminiReply(env, history, mem, appMem, agent, chatId) {
   }
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
   let contents = toContents(history);
+  if (Array.isArray(mediaParts) && mediaParts.length) {
+    const li = contents.length - 1;
+    if (li >= 0 && contents[li].role === 'user') contents[li] = { role: 'user', parts: contents[li].parts.concat(mediaParts) };
+    else contents.push({ role: 'user', parts: mediaParts.slice() });
+  }
   const useToolsHere = true;
 
   // دورة الأدوات: الموديل ممكن يطلب أداة، إحنا ننفذها ونرجّعله النتيجة، وبعدها يرد.
@@ -1029,6 +1052,58 @@ function friendlyError(e) {
 }
 
 /* ---------- تيليجرام ---------- */
+/* حدود الميديا: تيليجرام نفسه مابيسيبهاش تنزّل أكتر من 20 ميجا للبوت،
+   وجيميني بياخد الملف جوّه الطلب (inline) فالحد العملي أقل عشان الذاكرة والـCPU. */
+const TG_FILE_MAX = 20 * 1024 * 1024;
+const MEDIA_LIMITS = { photo: 5 * 1024 * 1024, audio: 10 * 1024 * 1024, video: 10 * 1024 * 1024 };
+
+/* بيستخرج الميديا من رسالة تيليجرام: صورة/فيديو/فيديو-نوت/فويس/صوت/ملف وسائط */
+function tgMedia(msg) {
+  if (!msg) return null;
+  const d = msg.document;
+  if (Array.isArray(msg.photo) && msg.photo.length) {
+    const ph = msg.photo[msg.photo.length - 1];
+    return { kind: 'photo', fileId: ph.file_id, mime: 'image/jpeg', size: Number(ph.file_size || 0), name: 'photo.jpg' };
+  }
+  if (msg.video) return { kind: 'video', fileId: msg.video.file_id, mime: msg.video.mime_type || 'video/mp4', size: Number(msg.video.file_size || 0), name: msg.video.file_name || 'video.mp4', duration: Number(msg.video.duration || 0) };
+  if (msg.video_note) return { kind: 'video', fileId: msg.video_note.file_id, mime: msg.video_note.mime_type || 'video/mp4', size: Number(msg.video_note.file_size || 0), name: 'note.mp4', duration: Number(msg.video_note.duration || 0) };
+  if (msg.voice) return { kind: 'audio', fileId: msg.voice.file_id, mime: msg.voice.mime_type || 'audio/ogg', size: Number(msg.voice.file_size || 0), name: 'voice.ogg', duration: Number(msg.voice.duration || 0) };
+  if (msg.audio) return { kind: 'audio', fileId: msg.audio.file_id, mime: msg.audio.mime_type || 'audio/mpeg', size: Number(msg.audio.file_size || 0), name: msg.audio.file_name || 'audio.mp3', duration: Number(msg.audio.duration || 0) };
+  if (d && /^(image|video|audio)\//.test(String(d.mime_type || ''))) {
+    const kind = String(d.mime_type).startsWith('image/') ? 'photo' : String(d.mime_type).startsWith('video/') ? 'video' : 'audio';
+    return { kind, fileId: d.file_id, mime: d.mime_type, size: Number(d.file_size || 0), name: d.file_name || 'file' };
+  }
+  return null;
+}
+
+function bytesToBase64(bytes) {
+  let bin = '';
+  const STEP = 0x8000;
+  for (let i = 0; i < bytes.length; i += STEP) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + STEP));
+  return btoa(bin);
+}
+
+/* بينزّل الملف من تيليجرام ويرجّعه للموديل كـinlineData (الحدود متطبّقة) */
+async function mediaPart(env, media) {
+  const limit = MEDIA_LIMITS[media.kind] || MEDIA_LIMITS.audio;
+  const mb = (n) => Math.round((n / (1024 * 1024)) * 10) / 10;
+  const label = media.kind === 'photo' ? 'الصورة' : media.kind === 'audio' ? 'الصوت' : 'الفيديو';
+  if (media.size && media.size > TG_FILE_MAX) throw new Error(label + ' حجمه ' + mb(media.size) + ' ميجا، وتيليجرام نفسه مابيسيبني أنزّل أكتر من 20 ميجا للبوت. ابعته أصغر أو حط لينك.');
+  if (media.size && media.size > limit) throw new Error(label + ' حجمه ' + mb(media.size) + ' ميجا، وأنا بقرا لحد ' + mb(limit) + ' ميجا. ابعته أصغر أو حط لينك (يوتيوب بيتقري من اللينك على طول).');
+
+  const f = await tg(env, 'getFile', { file_id: media.fileId });
+  const path = f && f.file_path;
+  if (!path) throw new Error('تيليجرام مارجّعش مسار ' + label + '.');
+  const size = Number((f && f.file_size) || media.size || 0);
+  if (size > limit) throw new Error(label + ' حجمه ' + mb(size) + ' ميجا، وأنا بقرا لحد ' + mb(limit) + ' ميجا.');
+
+  const r = await fetch('https://api.telegram.org/file/bot' + env.TELEGRAM_TOKEN + '/' + path);
+  if (!r.ok) throw new Error('مقدرتش أنزّل ' + label + ' من تيليجرام (HTTP ' + r.status + ').');
+  const buf = await r.arrayBuffer();
+  if (buf.byteLength > limit) throw new Error(label + ' حجمه ' + mb(buf.byteLength) + ' ميجا، وأنا بقرا لحد ' + mb(limit) + ' ميجا.');
+  return { inlineData: { mimeType: media.mime || 'application/octet-stream', data: bytesToBase64(new Uint8Array(buf)) } };
+}
+
 async function tg(env, method, payload) {
   if (!env.TELEGRAM_TOKEN) throw new Error('مفيش توكن تيليجرام متظبط');
   const r = await fetch('https://api.telegram.org/bot' + env.TELEGRAM_TOKEN + '/' + method, {
@@ -1247,9 +1322,245 @@ function text(body, status) {
   return new Response(body, { status: status || 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 }
 
+/* ---------- قراءة اللينكات (web_read) ----------
+   بتفتح لينك http/https وترجّع نص الصفحة من غير وسوم ولا سكربتات.
+   الحماية: http/https بس، ومنع العناوين الداخلية والخاصة (SSRF)، ومنع التحويلات
+   لمسارات داخلية، وحد للحجم (٢ ميجا) والوقت (١٠ ثواني) والطول (٢٠ ألف حرف). */
+
+const WEB_MAX_CHARS = 20000;
+const WEB_MAX_BYTES = 2 * 1024 * 1024;
+const WEB_TIMEOUT_MS = 10000;
+const WEB_MAX_HOPS = 4;
+const WEB_UA = 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36 MONO/1.0';
+
+function webErr(msg, code) { const e = new Error(msg); e.code = code || 'web_error'; return e; }
+
+/* هل ده عنوان داخلي أو خاص؟ (منع SSRF) */
+function isPrivateHost(host) {
+  const h = String(host || '').toLowerCase().replace(/^\[/, '').replace(/\]$/, '').replace(/\.$/, '');
+  if (!h) return true;
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal') || h.endsWith('.home.arpa') || h.endsWith('.lan')) return true;
+  if (h === 'metadata' || h === 'metadata.google.internal') return true;
+  if (h.indexOf(':') !== -1) {                    // IPv6
+    if (h === '::1' || h === '::') return true;
+    if (/^f[cd][0-9a-f]{2}:/.test(h)) return true;   // fc00::/7 (unique local)
+    if (/^fe[89ab][0-9a-f]:/.test(h)) return true;   // fe80::/10 (link local)
+    const m = h.match(/^::ffff:(.+)$/);              // IPv4-mapped (بيتحوّل لصيغة hex)
+    if (m) {
+      const tail = m[1];
+      if (/^\d{1,3}(\.\d{1,3}){3}$/.test(tail)) return isPrivateHost(tail);
+      const g = tail.split(':');
+      if (g.length === 2) {
+        const hi = parseInt(g[0], 16), lo = parseInt(g[1], 16);
+        if (!isNaN(hi) && !isNaN(lo)) return isPrivateHost([(hi >> 8) & 255, hi & 255, (lo >> 8) & 255, lo & 255].join('.'));
+      }
+      return true;
+    }
+    return false;
+  }
+  const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;                            // اسم دومين عادي
+  const a = +m[1], b = +m[2];
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;         // link-local + metadata
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;  // CGNAT
+  if (a >= 224) return true;                       // multicast/reserved
+  return false;
+}
+
+/* بيتحقق من اللينك ويرجّع URL — بيرفض أي scheme غير http/https وأي عنوان داخلي */
+function webUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) throw webErr('مفيش لينك.', 'no_url');
+  let u;
+  try { u = new URL(s); } catch (e) { throw webErr('اللينك مش صحيح: ' + s.slice(0, 140), 'bad_url'); }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw webErr('مسموح بلينكات http وhttps بس (ده ' + u.protocol + ').', 'bad_scheme');
+  if (u.username || u.password) throw webErr('اللينك فيه بيانات دخول، ومش هفتحه.', 'bad_url');
+  if (isPrivateHost(u.hostname)) throw webErr('اللينك ده بيشاور على عنوان داخلي أو خاص، ومش مسموح أفتحه.', 'blocked_host');
+  const port = u.port ? Number(u.port) : (u.protocol === 'https:' ? 443 : 80);
+  if (port !== 80 && port !== 443) throw webErr('البورت ' + port + ' مش مسموح (80 و443 بس).', 'blocked_port');
+  return u;
+}
+
+function decodeEntities(s) {
+  const map = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', shy: '', mdash: '—', ndash: '–', hellip: '…', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', laquo: '«', raquo: '»', middot: '·', bull: '•', copy: '©', reg: '®', trade: '™', deg: '°', times: '×' };
+  return String(s)
+    .replace(/&#x([0-9a-f]+);/gi, (m, h) => { try { const c = parseInt(h, 16); return (c >= 32 && c <= 0x10ffff) ? String.fromCodePoint(c) : ' '; } catch (e) { return ' '; } })
+    .replace(/&#(\d+);/g, (m, d) => { try { const c = Number(d); return (c >= 32 && c <= 0x10ffff) ? String.fromCodePoint(c) : ' '; } catch (e) { return ' '; } })
+    .replace(/&([a-z][a-z0-9]{1,9});/gi, (m, n) => (map[String(n).toLowerCase()] != null ? map[String(n).toLowerCase()] : m));
+}
+
+/* HTML → نص: عنوان + المحتوى الأساسي، من غير وسوم ولا سكربتات */
+function htmlToText(html) {
+  let h = String(html || '');
+  const titleM = h.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleM ? decodeEntities(titleM[1]).replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+
+  h = h.replace(/<!--[\s\S]*?-->/g, ' ');
+  h = h.replace(/\sdata-[a-z0-9-]+\s*=\s*'[^']*'/gi, ' ');      // سمات JSON مخفية (ويكيبيديا وغيرها)
+  h = h.replace(/\sdata-[a-z0-9-]+\s*=\s*"[^"]*"/gi, ' ');
+  h = h.replace(/<(script|style|noscript|template|svg|canvas|iframe|object|embed|form|select|textarea|button|nav|footer|aside|dialog|picture|video|audio)[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+  h = h.replace(/<(script|style|noscript|template|svg|canvas|iframe|object|embed|form|select|textarea|button|nav|footer|aside|dialog|picture|video|audio)\b[^>]*\/?>/gi, ' ');
+
+  /* المحتوى الأساسي: <article> أو <main> لو فيهم نص كفاية، وإلا <body> */
+  const bodyM = h.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+  let core = bodyM ? bodyM[1] : h;
+  const artM = core.match(/<article[^>]*>([\s\S]*?)<\/article>/i) || core.match(/<main[^>]*>([\s\S]*?)<\/main>/i);
+  if (artM) {
+    const artTxt = artM[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (artTxt.length >= 300) core = artM[1];
+  }
+  core = core.replace(/<header[^>]*>[\s\S]*?<\/header>/gi, ' ');
+
+  core = core.replace(/<br\s*\/?>/gi, '\n');
+  core = core.replace(/<\/(p|div|section|article|main|li|ul|ol|h[1-6]|tr|table|blockquote|pre|figure|figcaption|dd|dt)>/gi, '\n');
+  core = core.replace(/<(li|tr)[^>]*>/gi, '\n- ');
+  core = core.replace(/<\/t[dh]>/gi, ' | ');
+  core = core.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' ');   // وسوم مع مراعاة علامات التنصيص
+
+  let txt = decodeEntities(core);
+  txt = txt.replace(/\r/g, '');
+  txt = txt.split('\n')
+    .map((l) => l.replace(/[ \t\u00a0]+/g, ' ').trim())
+    .filter((l) => l && !/^[-\u2022\u00b7|\s]+$/.test(l))          // سطور فاضية أو رموز بس
+    .join('\n');
+  txt = txt.replace(/\n{3,}/g, '\n\n').trim();
+  return { title, text: txt };
+}
+
+/* بيقرا الرد بحد أقصى ٢ ميجا (بيقف عن التحميل لما يوصل) */
+async function readCapped(res) {
+  const clen = Number(res.headers.get('content-length') || 0);
+  if (clen && clen > WEB_MAX_BYTES) throw webErr('الصفحة كبيرة (' + Math.round(clen / 1024) + ' كيلوبايت) وأكبر من الحد (٢ ميجا).', 'too_large');
+  if (!res.body || !res.body.getReader) {
+    const buf = await res.arrayBuffer();
+    if (buf.byteLength > WEB_MAX_BYTES) throw webErr('الصفحة أكبر من الحد (٢ ميجا).', 'too_large');
+    return { text: new TextDecoder('utf-8').decode(buf), bytes: buf.byteLength, cut: false };
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0, cut = false;
+  while (true) {
+    const step = await reader.read();
+    if (step.done) break;
+    if (step.value) {
+      chunks.push(step.value);
+      total += step.value.byteLength;
+      if (total >= WEB_MAX_BYTES) { cut = true; try { await reader.cancel(); } catch (e) {} break; }
+    }
+  }
+  const all = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) { all.set(c, off); off += c.byteLength; }
+  return { text: new TextDecoder('utf-8').decode(all), bytes: total, cut };
+}
+
+/* web_read: بيرجّع {ok, url, finalUrl, title, text, chars, truncated} أو بيرمي خطأ برسالة مفهومة */
+async function webRead(rawUrl) {
+  let u = webUrl(rawUrl);
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), WEB_TIMEOUT_MS);
+  try {
+    let res = null;
+    let current = u;
+    for (let hop = 0; hop <= WEB_MAX_HOPS; hop++) {
+      try {
+        res = await fetch(current.toString(), {
+          method: 'GET',
+          redirect: 'manual',
+          signal: ctl.signal,
+          headers: {
+            'User-Agent': WEB_UA,
+            'Accept': 'text/html,application/xhtml+xml,text/plain;q=0.9,application/json;q=0.8,*/*;q=0.5',
+            'Accept-Language': 'ar,en;q=0.8'
+          }
+        });
+      } catch (e) {
+        if (e && e.name === 'AbortError') throw webErr('الصفحة خدت وقت أطول من ١٠ ثواني ومردتش.', 'timeout');
+        throw webErr('مقدرتش أوصل للينك ده (' + String((e && e.message) || e).slice(0, 120) + ').', 'unreachable');
+      }
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get('location') || '';
+        if (!loc) break;
+        let next;
+        try { next = new URL(loc, current); } catch (e) { throw webErr('الصفحة حوّلت للينك مش صالح.', 'bad_redirect'); }
+        current = webUrl(next.toString());     // بيرفض التحويل لعنوان داخلي أو scheme غريب
+        continue;
+      }
+      break;
+    }
+
+    const finalUrl = current.toString();
+    if (res.status === 401 || res.status === 403) throw webErr('الصفحة دي محمية أو رافضة الوصول من غير تسجيل دخول (HTTP ' + res.status + '). مش هقدر أقراها.', 'protected');
+    if (res.status === 429) throw webErr('الموقع رافض الطلبات دلوقتي (HTTP 429). جرّب بعد شوية.', 'rate_limited');
+    if (res.status >= 400) throw webErr('الصفحة رجّعت خطأ HTTP ' + res.status + '.', 'http_' + res.status);
+    if (!res.ok) throw webErr('الصفحة رجّعت رد غير متوقع (HTTP ' + res.status + ').', 'http_' + res.status);
+
+    const ctype = String(res.headers.get('content-type') || '').toLowerCase();
+    const isHtml = ctype.indexOf('html') !== -1 || ctype.indexOf('xhtml') !== -1 || !ctype;
+    const isText = isHtml || ctype.indexOf('text/plain') !== -1 || ctype.indexOf('json') !== -1 || ctype.indexOf('xml') !== -1;
+
+    const raw = await readCapped(res);
+    if (!isText) {
+      const kind = ctype.split(';')[0] || 'ملف';
+      throw webErr('اللينك ده ملف (' + kind + ') مش صفحة، ومش بقدر أقراه كنص.', 'not_html');
+    }
+
+    const parsed = isHtml ? htmlToText(raw.text) : { title: '', text: String(raw.text || '') };
+    let text = parsed.text || '';
+
+    const lowTxt = text.toLowerCase();
+    const jsMarkers = ['enable javascript', 'javascript is not available', 'javascript is disabled', 'requires javascript', 'please enable js', 'turn on javascript', 'checking your browser', 'cf-browser-verification', 'just a moment'];
+    const looksJs = jsMarkers.some((k) => lowTxt.indexOf(k) !== -1);
+    if (isHtml && (looksJs || (text.length < 200 && raw.text.length > 8000))) {
+      throw webErr('الصفحة دي محتاجة جافاسكريبت أو حماية متصفح عشان تظهر، فمفيش نص أقدر أقراه منها. جرّب تبعتلي اللينك المباشر للمقال أو انسخ النص.', 'needs_js');
+    }
+    if (!text) throw webErr('مفيش نص مفهوم في الصفحة دي (يمكن تكون صفحة فاضية أو محتواها صور/فيديو).', 'no_text');
+
+    let truncated = false;
+    if (text.length > WEB_MAX_CHARS) { text = text.slice(0, WEB_MAX_CHARS); truncated = true; }
+    if (raw.cut) truncated = true;
+
+    return { ok: true, url: String(rawUrl).trim(), finalUrl, title: parsed.title || '', text, chars: text.length, truncated };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* أداة البوت: نفس القراءة بس بشكل مختصر للموديل */
+async function toolWebRead(url) {
+  const r = await webRead(url);
+  return {
+    ok: true,
+    url: r.finalUrl,
+    title: r.title,
+    truncated: r.truncated,
+    note: r.truncated ? 'النص مقطوع عند ٢٠ ألف حرف.' : '',
+    text: r.text
+  };
+}
+
+/* لينكات يوتيوب: بتتبعت للموديل كـfile_data (Gemini بيقرا الفيديو العام مباشرة) */
+const YT_RE = /https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com\/(?:watch\?(?:[^\s#<]*&)?v=[A-Za-z0-9_-]{6,}|shorts\/[A-Za-z0-9_-]{6,}|live\/[A-Za-z0-9_-]{6,}|embed\/[A-Za-z0-9_-]{6,})|youtu\.be\/[A-Za-z0-9_-]{6,})[^\s<>"')]*/gi;
+
+function youtubeUrls(text) {
+  const out = [];
+  const hits = String(text || '').match(YT_RE) || [];
+  for (const h of hits) {
+    const clean = h.replace(/[),.;!?]+$/, '');
+    if (!out.includes(clean)) out.push(clean);
+    if (out.length >= 2) break;
+  }
+  return out;
+}
+
+function isYoutubeUrl(s) { const t = String(s || '').trim(); YT_RE.lastIndex = 0; const m = t.match(YT_RE); return !!(m && m.length); }
+
 /* ---------- أدوات حقيقية: Trello + Pixabay (function calling) ---------- */
 const TOOL_ROUNDS_MAX = 3;                     // أقصى 3 دورات أدوات في الرسالة الواحدة
-const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت) وPixabay (بحث صور). لو الرسالة محتاجة حاجة منهم استدعي الأداة المناسبة، ومتقولش إنك عملت حاجة قبل ما الأداة ترجع. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.';
+const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيتقرا تلقائي كفيديو، فمتستدعيش web_read عليه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.';
 
 const TOOL_DECLS = [
   { name: 'trello_boards', description: 'بوردات Trello المفتوحة في حساب مروان.', parameters: { type: 'OBJECT', properties: {} } },
@@ -1258,6 +1569,7 @@ const TOOL_DECLS = [
   { name: 'trello_add_card', description: 'إضافة كارت جديد في قايمة داخل بورد.', parameters: { type: 'OBJECT', properties: { board: { type: 'STRING' }, list: { type: 'STRING' }, name: { type: 'STRING', description: 'اسم الكارت' }, description: { type: 'STRING', description: 'وصف اختياري' } }, required: ['board', 'list', 'name'] } },
   { name: 'trello_move_card', description: 'نقل كارت لقايمة تانية في نفس البورد.', parameters: { type: 'OBJECT', properties: { board: { type: 'STRING' }, card: { type: 'STRING', description: 'اسم الكارت أو الـid' }, to_list: { type: 'STRING', description: 'اسم القايمة اللي هيتنقل لها' } }, required: ['board', 'card', 'to_list'] } },
   { name: 'pixabay_search', description: 'بحث صور على Pixabay ويرجّع اسم المصوّر ولينك الصورة.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING', description: 'كلمة البحث' }, count: { type: 'NUMBER', description: 'عدد النتايج من 1 لـ10، الافتراضي 5' } }, required: ['query'] } },
+  { name: 'web_read', description: 'فتح لينك صفحة (http/https) وقراءة نصها كنص عادي. استخدمها لما مروان يبعت لينك مقال أو صفحة. مش بتشتغل مع لينكات يوتيوب/إنستجرام/تيك توك (يوتيوب بيتبعت للموديل تلقائي)، ولا مع الصفحات اللي محتاجة تسجيل دخول.', parameters: { type: 'OBJECT', properties: { url: { type: 'STRING', description: 'اللينك الكامل بالـhttps' } }, required: ['url'] } },
   { name: 'notion_search', description: 'بحث في صفحات وداتابيز Notion اللي الإنتيجريشن متشارك عليها.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING', description: 'كلمة البحث، فاضي يعني آخر الصفحات المعدّلة' } } } },
   { name: 'notion_page', description: 'قراءة محتوى صفحة Notion كنص (بالبحث بالاسم أو بالـid).', parameters: { type: 'OBJECT', properties: { page: { type: 'STRING', description: 'اسم الصفحة أو الـid' } }, required: ['page'] } },
   { name: 'notion_db_items', description: 'عرض عناصر داتابيز Notion (بالبحث بالاسم أو بالـid).', parameters: { type: 'OBJECT', properties: { database: { type: 'STRING', description: 'اسم الداتابيز أو الـid' } }, required: ['database'] } },
@@ -1413,6 +1725,7 @@ async function runTool(env, name, args, chatId) {
     if (name === 'trello_add_card') return { ok: true, result: await toolTrelloAddCard(env, a) };
     if (name === 'trello_move_card') return { ok: true, result: await toolTrelloMoveCard(env, a) };
     if (name === 'pixabay_search') return { ok: true, result: await toolPixabay(env, a.query, a.count) };
+    if (name === 'web_read') return await toolWebRead(a.url);
     if (name === 'pixabay_sfx') return { ok: true, result: toolPixabaySfx(a.query) };
     if (name === 'buffer_channels') return { ok: true, result: await toolBufferChannels(env, a.account) };
     if (name === 'buffer_scheduled') return { ok: true, result: await toolBufferScheduled(env, a.account) };
@@ -2166,6 +2479,20 @@ async function appRoute(request, env, url) {
   const slash = rest.indexOf('/');
   const name = slash === -1 ? rest : rest.slice(0, slash);
   const tail = slash === -1 ? '' : rest.slice(slash + 1);
+
+  /* قراءة لينك من التطبيق: نفس أداة web_read بتاعة البوت (بحدود وحماية SSRF) */
+  if (name === 'webread') {
+    if (request.method !== 'POST') return appJson({ error: 'method_not_allowed' }, 405, origin);
+    let b = {};
+    try { b = await request.json(); } catch (e) { b = {}; }
+    try {
+      const r = await webRead(b.url);
+      return appJson({ ok: true, url: r.url, finalUrl: r.finalUrl, title: r.title, text: r.text, chars: r.chars, truncated: r.truncated }, 200, origin);
+    } catch (e) {
+      return appJson({ ok: false, error: String((e && e.message) || e), code: (e && e.code) || 'web_error' }, 200, origin);
+    }
+  }
+
   const svc = APP_SERVICES[name];
   if (!svc) return appJson({ error: 'unknown_service', service: name }, 404, origin);
   if (!svc.prefixes.some((p) => tail.startsWith(p))) return appJson({ error: 'path_not_allowed', path: tail }, 403, origin);

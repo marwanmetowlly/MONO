@@ -93,7 +93,7 @@ function chatHTML(a) {
   <div class="call-body" id="chatBody"></div>
   <div class="call-type">
     <div class="row" style="gap:8px;flex-wrap:nowrap">
-      <input id="chatInput" placeholder="اكتب للوكيل…" autocomplete="off" enterkeyhint="send">
+      <input id="chatInput" placeholder="اكتب أو الزق لينك…" autocomplete="off" enterkeyhint="send">
       <button class="primary" data-cact="chatsend">إرسال</button>
     </div>
   </div>`;
@@ -145,6 +145,39 @@ function chatContext(agentId) {
     '\n\nأنا دلوقتي: ' + (last ? last.text : '');
 }
 
+/* ---------- لينكات في الشات: التطبيق بيقرا الصفحة أو يبعت فيديو يوتيوب للموديل ---------- */
+const LINK_RE = /https?:\/\/[^\s<>"']+/gi;
+function linksIn(text) {
+  const out = [];
+  const hits = String(text || '').match(LINK_RE) || [];
+  for (const h of hits) {
+    const u = h.replace(/[),.;!?]+$/, '');
+    if (!out.includes(u)) out.push(u);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+function isYtLink(u) { return /(?:youtube\.com\/(?:watch|shorts|live|embed)|youtu\.be\/)/i.test(String(u || '')); }
+
+async function linkContext(text) {
+  const extra = [];
+  const media = [];
+  for (const u of linksIn(text)) {
+    if (isYtLink(u)) { media.push({ fileData: { fileUri: u } }); continue; }
+    try {
+      const d = await srvWebRead(u);
+      if (d && d.ok) {
+        extra.push('نص الصفحة ' + (d.title ? '«' + d.title + '» ' : '') + '(' + u + '):\n' + d.text + (d.truncated ? '\n[النص مقطوع عند 20 ألف حرف]' : ''));
+      } else {
+        extra.push('فشلت قراءة اللينك ' + u + ': ' + ((d && d.error) || 'خطأ غير معروف'));
+      }
+    } catch (e) {
+      extra.push('فشلت قراءة اللينك ' + u + ': ' + ((e && e.message) || 'خطأ'));
+    }
+  }
+  return { extra: extra.length ? '\n\n---\n' + extra.join('\n\n') : '', media };
+}
+
 async function chatSend(text) {
   if (!CH) return;
   text = String(text || '').trim();
@@ -160,7 +193,8 @@ async function chatSend(text) {
   const body = document.getElementById('chatBody');
   if (body) { body.appendChild(typing); body.scrollTop = body.scrollHeight; }
   try {
-    const raw = (await callLLM(chatSystem(a), chatContext(CH.agentId)) || '').trim();
+    const lc = await linkContext(text);
+    const raw = (await callLLM(chatSystem(a), chatContext(CH.agentId) + lc.extra, lc.media) || '').trim();
     if (!raw) throw new Error('رد فاضي');
     chatPush(CH.agentId, { who: 'ag', text: raw });
   } catch (e) {

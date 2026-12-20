@@ -16,6 +16,7 @@ const SRV_NOTION = SRV_BASE + '/app/notion';
 const SRV_TRELLO = SRV_BASE + '/app/trello';
 const SRV_PIXABAY = SRV_BASE + '/app/pixabay';
 const SRV_LLM = SRV_BASE + '/app/llm';
+const SRV_WEBREAD = SRV_BASE + '/app/webread';
 
 const SRV_ERR = {
   noauth: 'لازم تربط حساب جوجل الأول (الإعدادات ← جوجل) عشان MONO يقدر يستخدم سيرفر MONO.',
@@ -69,6 +70,19 @@ async function srvFetch(url, opts) {
     if (peek && peek.error === 'wrong_account') throw new Error(SRV_ERR.wrongacct);
   }
   return res;
+}
+
+/* قراءة لينك: السيرفر بيفتح الصفحة (بحدود حجم ووقت وحماية) ويرجّع النص */
+async function srvWebRead(url) {
+  const r = await srvFetch(SRV_WEBREAD, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: String(url || '') })
+  });
+  let d = null;
+  try { d = await r.json(); } catch (e) { d = null; }
+  if (!d) throw new Error(SRV_ERR.server);
+  return d;
 }
 
 /* اختبار سريع إن السيرفر شايف الحساب صح */
