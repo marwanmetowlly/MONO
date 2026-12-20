@@ -1,7 +1,8 @@
 'use strict';
 /* ---------- ربط جوجل داخل MONO ----------
-   الدخول بيحصل في المتصفح بـ Google Identity Services: توكن من غير client secret.
-   التوكن بيتخزن على الجهاز بس، وبيتجدد بصمت طالما جلسة جوجل في المتصفح لسه شغالة. */
+   الدخول بيحصل في المتصفح عند جوجل بـ flow الكود + PKCE مع access_type=offline،
+   فبناخد refresh token ونجدد بيه من غير ما المستخدم يعمل دخول كل شوية.
+   مفيش client secret في التطبيق: تبديل الكود وتجديد التوكن بيتموا على سيرفر MONO (الـWorker). */
 
 const G_CLIENT = '958226681526-eocn075dcsou9fprcclma388r5d0fn5k.apps.googleusercontent.com';
 const G_SCOPES = [
@@ -10,6 +11,9 @@ const G_SCOPES = [
   'https://www.googleapis.com/auth/spreadsheets'
 ].join(' ');
 const G_STORE = 'mono_google_v1';
+const G_PKCE = 'mono_google_pkce';
+const G_SRV = 'https://mono-telegram.mono-telegram-bot.workers.dev';
+const G_REDIRECT = (location.origin + location.pathname).replace(/index\.html$/, '');
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
 const G_ERR = {
   offline: 'تعذر الاتصال بجوجل. اتأكد من النت وجرب تاني.',
@@ -17,12 +21,13 @@ const G_ERR = {
   scope: 'صلاحيات جوجل ناقصة. اقطع الربط واربط تاني ووافق على كل الصلاحيات.',
   denied: 'جوجل ما أكملش الطلب. لو ظهرت شاشة "التطبيق مش موثّق" اضغط Advanced ثم "الانتقال إلى MONO (غير آمن)".',
   lib: 'تعذر تحميل مكتبة تسجيل الدخول من جوجل. اتأكد من النت وجرب تاني.',
-  blocked: 'المتصفح منع نافذة تسجيل الدخول. اسمح بالنوافذ المنبثقة وجرب تاني.'
+  blocked: 'المتصفح منع نافذة تسجيل الدخول. اسمح بالنوافذ المنبثقة وجرب تاني.',
+  server: 'سيرفر MONO مش راضي يكمّل الربط. جرب تاني بعد شوية.'
 };
 
-let gTok = null, gClient = null, gisLoad = null, gWaiting = null;
+let gTok = null, gClient = null, gisLoad = null, gWaiting = null, gBooted = false;
 
-function gLoadState() { try { const s = JSON.parse(localStorage.getItem(G_STORE) || 'null'); if (s && s.access_token) return s; } catch (e) {} return null; }
+function gLoadState() { try { const s = JSON.parse(localStorage.getItem(G_STORE) || 'null'); if (s && (s.access_token || s.refresh_token)) return s; } catch (e) {} return null; }
 function gSaveState(t) { gTok = t; try { localStorage.setItem(G_STORE, JSON.stringify(t)); } catch (e) {} }
 function gForget() { gTok = null; gWaiting = null; try { localStorage.removeItem(G_STORE); } catch (e) {} }
 function gEmail() { return (gTok && gTok.email) || ''; }
@@ -76,25 +81,105 @@ async function gRequest(interactive) {
   return r.access_token;
 }
 
-/* توكن صالح للاستخدام — بيجدد بصمت الأول قبل ما يقول للمستخدم يربط تاني */
+/* ---------- PKCE و flow الكود ---------- */
+function gB64(buf) {
+  const b = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function gRand(n) {
+  const a = new Uint8Array(n);
+  crypto.getRandomValues(a);
+  return gB64(a.buffer);
+}
+
+/* لينك الموافقة: بنحفظ الـverifier والـstate ونروح لجوجل (صفحة كاملة مش نافذة، عشان الموبايل) */
+async function gAuthUrl() {
+  const verifier = gRand(48);
+  const state = gRand(16);
+  const chal = gB64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  try { sessionStorage.setItem(G_PKCE, JSON.stringify({ verifier, state })); } catch (e) {}
+  const p = new URLSearchParams({
+    client_id: G_CLIENT,
+    redirect_uri: G_REDIRECT,
+    response_type: 'code',
+    scope: G_SCOPES,
+    access_type: 'offline',
+    include_granted_scopes: 'true',
+    code_challenge: chal,
+    code_challenge_method: 'S256',
+    state
+  });
+  const st = gTok || gLoadState();
+  if (!(st && st.refresh_token)) p.set('prompt', 'consent');  /* مرة واحدة بس عشان ناخد refresh token */
+  return 'https://accounts.google.com/o/oauth2/v2/auth?' + p.toString();
+}
+
+/* نداء لسيرفر MONO (الـWorker) اللي بيعمل التبديل والتجديد بالـsecret */
+async function gServer(path, payload) {
+  let res;
+  try {
+    res = await fetch(G_SRV + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  } catch (e) { throw new Error(G_ERR.offline); }
+  const d = await res.json().catch(() => null);
+  if (!res.ok || !d) {
+    const err = new Error((d && (d.error_description || d.error)) || G_ERR.server);
+    err.status = res.status;
+    err.code = (d && d.error) || '';
+    throw err;
+  }
+  return d;
+}
+
+/* تجديد بالـrefresh token — بيرجع access token جديد، أو null لو التجديد مش متاح دلوقتي */
+async function gRefreshRemote(refresh) {
+  if (!refresh) return null;
+  let d;
+  try { d = await gServer('/google/refresh', { refresh_token: refresh }); }
+  catch (e) {
+    if (e.code === 'invalid_grant') { gForget(); throw new Error(G_ERR.expired); }
+    return null;
+  }
+  if (!d.access_token) return null;
+  gSaveState(Object.assign({}, gTok || {}, {
+    access_token: d.access_token,
+    exp: Date.now() + ((d.expires_in || 3600) * 1000),
+    scope: d.scope || (gTok && gTok.scope) || G_SCOPES,
+    refresh_token: d.refresh_token || refresh
+  }));
+  return d.access_token;
+}
+
+/* توكن صالح للاستخدام — بالترتيب: التوكن الحالي، ثم refresh token، ثم محاولة صامتة، وبعد كده بس يطلب ربط */
 async function gToken() {
   if (!gTok) gTok = gLoadState();
   if (gAlive()) return gTok.access_token;
-  if (!gTok) throw new Error(G_ERR.expired);
-  const t = await gRequest(false);
-  if (!t) { gForget(); if (S && S.tab) render(); throw new Error(G_ERR.expired); }
-  return t;
+  if (gTok && gTok.refresh_token) {
+    const t = await gRefreshRemote(gTok.refresh_token);
+    if (t) return t;
+  }
+  const s = await gRequest(false).catch(() => null);
+  if (s) return s;
+  /* مش بنمسح التوكن هنا: المحاولة الصامتة ممكن تفشل مؤقتًا (كوكيز الطرف التالت مثلًا) */
+  throw new Error(G_ERR.expired);
 }
 
 /* نداء لأي API من جوجل بأخطاء عربية مفهومة */
-async function gApi(path, opts) {
+async function gApi(path, opts, retried) {
   const tok = await gToken();
   const o = Object.assign({}, opts || {});
   o.headers = Object.assign({ Authorization: 'Bearer ' + tok }, o.headers || {});
   let res;
   try { res = await fetch(/^https?:/.test(path) ? path : 'https://www.googleapis.com' + path, o); }
   catch (e) { throw new Error(G_ERR.offline); }
-  if (res.status === 401) { gForget(); render(); throw new Error(G_ERR.expired); }
+  if (res.status === 401) {
+    if (!retried && gTok && gTok.refresh_token) {
+      const t = await gRefreshRemote(gTok.refresh_token).catch(() => null);
+      if (t) return gApi(path, opts, true);
+    }
+    gForget(); render(); throw new Error(G_ERR.expired);
+  }
   if (res.ok) return res;
   let msg = '';
   try { const j = await res.json(); msg = (j && j.error && (j.error.message || j.error)) || ''; } catch (e) {}
@@ -120,16 +205,66 @@ async function gWho() {
   return { email: u.emailAddress || '', name: u.displayName || '' };
 }
 
+/* ---------- الرجوع من جوجل بعد الموافقة ---------- */
+function gCleanUrl() { try { history.replaceState(null, '', G_REDIRECT); } catch (e) {} }
+
+async function gBoot() {
+  if (gBooted) return;
+  gBooted = true;
+  const q = new URLSearchParams(location.search);
+  const code = q.get('code') || '';
+  const state = q.get('state') || '';
+  const err = q.get('error') || '';
+  if (!code && !err) return;
+  if (err) { gCleanUrl(); toast('جوجل ما أكملش الربط (' + err + '). جرب تاني.'); return; }
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(G_PKCE) || 'null'); } catch (e) {}
+  if (!saved || !saved.verifier || saved.state !== state) { gCleanUrl(); toast(G_ERR.denied); return; }
+  try {
+    toast('بكمّل الربط مع جوجل…');
+    const d = await gServer('/google/exchange', { code, code_verifier: saved.verifier, redirect_uri: G_REDIRECT });
+    if (!d.access_token) throw new Error(G_ERR.server);
+    const old = gTok || gLoadState() || {};
+    gSaveState(Object.assign({}, old, {
+      access_token: d.access_token,
+      exp: Date.now() + ((d.expires_in || 3600) * 1000),
+      scope: d.scope || G_SCOPES,
+      refresh_token: d.refresh_token || old.refresh_token || ''
+    }));
+    try { sessionStorage.removeItem(G_PKCE); } catch (e) {}
+    gCleanUrl();
+    try { const info = await gWho(); gSaveState(Object.assign({}, gTok || {}, info)); } catch (e) {}
+    logEvt('ربط جوجل', gEmail() || '', true);
+    try { render(); } catch (e) {}
+    toast('اتربط حساب جوجل ✓');
+  } catch (e) {
+    gCleanUrl();
+    try { logEvt('ربط جوجل', e.message, false); } catch (e2) {}
+    toast(e.message);
+    try { render(); } catch (e2) {}
+  }
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { gBoot(); });
+else setTimeout(gBoot, 0);
+
+async function gJson(path, opts) {
+  const r = await gApi(path, opts);
+  try { return await r.json(); } catch (e) { return null; }
+}
+
+async function gWho() {
+  const r = await gJson('/drive/v3/about?fields=user(displayName,emailAddress)');
+  const u = (r && r.user) || {};
+  return { email: u.emailAddress || '', name: u.displayName || '' };
+}
+
 async function gConnect() {
   try {
     toast('بفتح تسجيل دخول جوجل…');
-    await gRequest(true);
-    const info = await gWho();
-    gSaveState(Object.assign({}, gTok, info));
-    logEvt('ربط جوجل', info.email || '', true);
-    render(); toast('اتربط حساب جوجل ✓');
+    location.assign(await gAuthUrl());
   } catch (e) {
-    logEvt('ربط جوجل', e.message, false);
+    try { logEvt('ربط جوجل', e.message, false); } catch (e2) {}
     toast(e.message);
   }
 }
@@ -141,11 +276,13 @@ async function gOpenDrive() {
 
 function gDisconnect() {
   if (!confirm('قطع الربط بجوجل؟ MONO مش هيقدر يقرا درايف لحد ما تربط تاني.')) return;
-  try { if (window.google && google.accounts && google.accounts.oauth2 && gTok) google.accounts.oauth2.revoke(gTok.access_token, () => {}); } catch (e) {}
+  try { if (window.google && google.accounts && google.accounts.oauth2 && gTok && gTok.access_token) google.accounts.oauth2.revoke(gTok.access_token, () => {}); } catch (e) {}
   const was = gEmail();
   gForget();
-  logEvt('قطع ربط جوجل', was, true);
-  render(); toast('اتقطع الربط بجوجل');
+  try { sessionStorage.removeItem(G_PKCE); } catch (e) {}
+  try { logEvt('قطع ربط جوجل', was, true); } catch (e) {}
+  try { render(); } catch (e) {}
+  toast('اتقطع الربط بجوجل');
 }
 
 /* كارت جوجل في الإعدادات */
