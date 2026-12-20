@@ -2559,7 +2559,7 @@ function isYoutubeUrl(s) { const t = String(s || '').trim(); YT_RE.lastIndex = 0
 
 /* ---------- أدوات حقيقية: Trello + Pixabay (function calling) ---------- */
 const TOOL_ROUNDS_MAX = 4;                     // أقصى 4 دورات أدوات في الرسالة الواحدة (جيميل محتاجة بحث ← قراءة ← مسودة)
-const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيوصلك مرفق كفيديو، فمتستدعيش web_read عليه أبدًا واستخدم محتواه (الصوت والصورة) في الرد. لو مش شايف محتوى الفيديو لأي سبب، قول صريح: «مقدرتش أشوف الفيديو، وده اللي فهمته من العنوان والوصف بس» — ومتقولش أبدًا إنك شاهدت فيديو مش شايفه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.\n\nعندك كمان جيميل: gmail_inbox (الجديد/غير المقروء)، gmail_search، gmail_read (إيميل كامل + مرفقاته)، gmail_attachment، وgmail_draft. قاعدة صارمة: إنت مابتبعتش إيميل أبدًا ومتقولش إنك بعتت — كل اللي تعمله مسودة، وقبل ما تعملها اعرض النص على مروان واستنى موافقته. ودرايف: drive_find (بحث/قايمة) وdrive_read (قراءة) وdrive_send (تنزيل وتبعته في تيليجرام) وdrive_upload (رفع ملف جديد). قواعد صارمة على درايف: ممنوع تمسح أي ملف، وممنوع تعدّل أو تكتب فوق ملف موجود — الرفع ملف جديد بس، ولو في ملف بنفس الاسم قول لمروان يختار اسم تاني. ممنوع تغيّر صلاحيات أو تشارك أي ملف، ومتقولش إنك عملت أي حاجة من دي. لو أي أداة جيميل/درايف رجّعت خطأ صلاحية أو تفعيل، قول لمروان إنه محتاج يفتح /auth (أو لينك التفعيل اللي رجع) وكمل عادي.';
+const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيوصلك مرفق كفيديو، فمتستدعيش web_read عليه أبدًا واستخدم محتواه (الصوت والصورة) في الرد. لو مش شايف محتوى الفيديو لأي سبب، قول صريح: «مقدرتش أشوف الفيديو، وده اللي فهمته من العنوان والوصف بس» — ومتقولش أبدًا إنك شاهدت فيديو مش شايفه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.\n\nعندك كمان جيميل: gmail_inbox (الجديد/غير المقروء)، gmail_search، gmail_read (إيميل كامل + مرفقاته)، gmail_attachment، وgmail_draft. قاعدة صارمة: إنت مابتبعتش إيميل أبدًا ومتقولش إنك بعتت — كل اللي تعمله مسودة، وقبل ما تعملها اعرض النص على مروان واستنى موافقته. ولو مروان طلب ملف (PDF أو وورد أو إكسل أو بوربوينت)، استخدم make_file وحدد format. الملف بيتعمل عربي سليم (RTL) وبيتبعت في تيليجرام على طول. لـxlsx ابعت CSV، ولـpptx افصل الشرائح بسطر ---. ودرايف: drive_find (بحث/قايمة) وdrive_read (قراءة) وdrive_send (تنزيل وتبعته في تيليجرام) وdrive_upload (رفع ملف جديد). قواعد صارمة على درايف: ممنوع تمسح أي ملف، وممنوع تعدّل أو تكتب فوق ملف موجود — الرفع ملف جديد بس، ولو في ملف بنفس الاسم قول لمروان يختار اسم تاني. ممنوع تغيّر صلاحيات أو تشارك أي ملف، ومتقولش إنك عملت أي حاجة من دي. لو أي أداة جيميل/درايف رجّعت خطأ صلاحية أو تفعيل، قول لمروان إنه محتاج يفتح /auth (أو لينك التفعيل اللي رجع) وكمل عادي.';
 
 const TOOL_DECLS = [
   { name: 'trello_boards', description: 'بوردات Trello المفتوحة في حساب مروان.', parameters: { type: 'OBJECT', properties: {} } },
@@ -2588,6 +2588,7 @@ const TOOL_DECLS = [
   { name: 'drive_read', description: 'قراءة ملف من درايف كنص: مستند جوجل أو شيت أو سلايدات أو ملف نصي.', parameters: { type: 'OBJECT', properties: { file: { type: 'STRING', description: 'اسم الملف أو الـid' } }, required: ['file'] } },
   { name: 'drive_send', description: 'تنزيل ملف من درايف وتبعته لمروان في تيليجرام كملف (مستند جوجل وسلايدات بيتحولوا PDF، والشيت CSV).', parameters: { type: 'OBJECT', properties: { file: { type: 'STRING', description: 'اسم الملف أو الـid' } }, required: ['file'] } },
   { name: 'drive_upload', description: 'رفع ملف نصي جديد على درايف. ملف جديد بس — لو في ملف بنفس الاسم بيرفض، ومفيش تعديل أو كتابة فوق ملف موجود.', parameters: { type: 'OBJECT', properties: { name: { type: 'STRING', description: 'اسم الملف الجديد (مثلاً خطة-ديسمبر.md)' }, content: { type: 'STRING', description: 'النص الكامل اللي هيتحفظ' } }, required: ['name', 'content'] } },
+  { name: 'make_file', description: 'يعمل ملف جاهز من نص ويبعته لمروان في تيليجرام: pdf أو docx (وورد) أو xlsx (إكسل) أو pptx (بوربوينت). استخدمها لما يطلب ملف أو ملخص للتحميل.', parameters: { type: 'OBJECT', properties: { format: { type: 'STRING', description: 'pdf أو docx أو xlsx أو pptx' }, title: { type: 'STRING', description: 'اسم الملف من غير الامتداد' }, content: { type: 'STRING', description: 'لـpdf/docx: النص بفقرات. لـxlsx: CSV (الصف الأول عناوين الأعمدة، والفاصل فاصلة). لـpptx: الشرائح مفصولة بسطر فيه --- وأول سطر في كل شريحة عنوانها والباقي نقط' } }, required: ['format', 'content'] } },
   { name: 'gmail_inbox', description: 'ملخص الإيميلات في جيميل (المرسل، الموضوع، التاريخ، أول سطر). الافتراضي غير المقروء في الإنبوكس.', parameters: { type: 'OBJECT', properties: { count: { type: 'NUMBER', description: 'عدد الإيميلات، الافتراضي 10 والأقصى 12' }, unread_only: { type: 'BOOLEAN', description: 'true = غير المقروء بس (الافتراضي)، false = آخر إيميلات الإنبوكس' } } } },
   { name: 'gmail_search', description: 'بحث في جيميل بصيغة بحث جوجل زي from:client@x.com أو subject:فاتورة أو after:2026/12/01 أو has:attachment.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING', description: 'نص البحث بصيغة جيميل' }, count: { type: 'NUMBER', description: 'عدد النتايج، الافتراضي 10 والأقصى 12' } }, required: ['query'] } },
   { name: 'gmail_read', description: 'قراءة إيميل واحد كامل (نص الرسالة + قايمة المرفقات) بالـid أو بالبحث عنه.', parameters: { type: 'OBJECT', properties: { message: { type: 'STRING', description: 'id الإيميل، أو نص تدور بيه عليه (زي اسم المرسل أو الموضوع)' } }, required: ['message'] } },
@@ -2735,6 +2736,7 @@ async function runTool(env, name, args, chatId) {
     if (name === 'pixabay_search') return { ok: true, result: await toolPixabay(env, a.query, a.count) };
     if (name === 'web_read') return await toolWebRead(a.url);
     if (name === 'pixabay_sfx') return { ok: true, result: toolPixabaySfx(a.query) };
+    if (name === 'make_file') return { ok: true, result: await toolMakeFile(env, a) };
     if (name === 'drive_find') return { ok: true, result: await toolDriveFind(env, a) };
     if (name === 'drive_read') return { ok: true, result: await toolDriveRead(env, a) };
     if (name === 'drive_send') return { ok: true, result: await toolDriveSend(env, a) };
@@ -3641,6 +3643,424 @@ async function toolDriveUpload(env, a) {
     name: (d && d.name) || name,
     link: (d && d.webViewLink) || '',
     note: 'ملف جديد اتحفظ على درايف.'
+  };
+}
+
+/* ---------- ملفات جاهزة: PDF · Word · Excel · PowerPoint ----------
+   الطريقة: بنعمل مستند جوجل أصلي على درايف (drive.file)، بنظبط العربي RTL، وبعدين بنصدّره
+   بالصيغة المطلوبة (drive.readonly) ونبعته في تيليجرام. مفيش مسح — المستند الأصلي بيفضل
+   موجود عشان مروان يقدر يعدّل عليه. */
+const DOCS_API = 'https://docs.googleapis.com/v1/documents';
+const SHEETS_API = 'https://sheets.googleapis.com/v4/spreadsheets';
+const SLIDES_API = 'https://slides.googleapis.com/v1/presentations';
+const PDF_FOLDER_NAME = 'MONO PDFs';
+const FILE_MAX_CHARS = 40000;
+
+const OFFICE = {
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+};
+
+function hasArabic(s) { return /[\u0600-\u06FF]/.test(String(s || '')); }
+
+function pdfSafeName(s) {
+  const t = String(s || '').replace(/[\\/:*?"<>|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return (t || 'ملف').slice(0, 80);
+}
+
+function cairoStamp() {
+  const p = tzParts(new Date(), CAL_TZ);
+  const two = (n) => String(n).padStart(2, '0');
+  return p.year + '-' + two(p.month) + '-' + two(p.day) + ' ' + two(p.hour) + ':' + two(p.minute);
+}
+
+/* مستند/شيت/عرض جديد على درايف من نص.
+   بنحاول نحطه في ملفات التطبيق المخفية، ولو درايف رفض (ملفات جوجل مش بتتعمل هناك)
+   بنعمله في فولدر «MONO PDFs». */
+async function driveCreateNative(env, name, nativeMime, mediaText, mediaMime) {
+  const boundary = 'monob' + Date.now();
+  const build = (meta) => '--' + boundary + '\r\n' +
+    'Content-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta) + '\r\n' +
+    '--' + boundary + '\r\n' +
+    'Content-Type: ' + mediaMime + '; charset=UTF-8\r\n\r\n' + mediaText + '\r\n' +
+    '--' + boundary + '--';
+  const url = DRIVE_UPLOAD_API + '/files?uploadType=multipart&fields=id,name,webViewLink';
+  const post = async (meta) => {
+    const r = await googleApiFetch(env, url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
+      body: build(meta)
+    });
+    return await r.json().catch(() => null);
+  };
+
+  let lastErr = null;
+  try {
+    const d = await post({ name, mimeType: nativeMime, parents: ['appDataFolder'] });
+    if (d && d.id) return { id: d.id, name: d.name || name, link: d.webViewLink || '', where: 'appdata' };
+  } catch (e) { lastErr = e; }
+  try {
+    const folderId = await driveEnsureFolder(env, PDF_FOLDER_NAME);
+    const meta = { name, mimeType: nativeMime };
+    if (folderId) meta.parents = [folderId];
+    const d = await post(meta);
+    if (d && d.id) return { id: d.id, name: d.name || name, link: d.webViewLink || '', where: 'folder' };
+  } catch (e) { lastErr = e; }
+  throw lastErr || new Error('مقدرتش أعمل الملف على درايف');
+}
+
+async function driveEnsureFolder(env, name) {
+  const params = new URLSearchParams({
+    q: "name='" + driveEscape(name) + "' and mimeType='application/vnd.google-apps.folder' and trashed=false",
+    pageSize: '1',
+    fields: 'files(id,name)'
+  });
+  const r = await googleApiFetch(env, DRIVE_API + '/files?' + params.toString());
+  const d = await r.json().catch(() => null);
+  const found = ((d && d.files) || [])[0];
+  if (found && found.id) return found.id;
+  const cr = await googleApiFetch(env, DRIVE_API + '/files?fields=id', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder' })
+  });
+  const c = await cr.json().catch(() => null);
+  return (c && c.id) || '';
+}
+
+/* ---------- التايبوجرافي: خط عربي + خط لاتيني متوافقين، واتجاه RTL ---------- */
+const FONT_AR = 'Cairo';        // خط عربي واضح وحديث (Google Fonts)
+const FONT_LATIN = 'Roboto';    // الخط اللاتيني اللي بيكمّله
+const BODY_PT = 12;
+const TITLE_PT = 18;
+
+function isArabicCp(cp) {
+  return (cp >= 0x0600 && cp <= 0x06FF) || (cp >= 0x0750 && cp <= 0x077F) ||
+         (cp >= 0x08A0 && cp <= 0x08FF) || (cp >= 0xFB50 && cp <= 0xFDFF) ||
+         (cp >= 0xFE70 && cp <= 0xFEFF);
+}
+
+function isLatinCp(cp) {
+  return (cp >= 0x41 && cp <= 0x5A) || (cp >= 0x61 && cp <= 0x7A) || (cp >= 0xC0 && cp <= 0x24F);
+}
+
+/* نطاقات النص حسب الكتابة: عربي ولا لاتيني. المسافات والعلامات والأرقام بتتبع اللي قبلها
+   عشان منقطعش الكلمة. base = أول index للنص ده في المستند. */
+function scriptRanges(text, base) {
+  const out = [];
+  let cur = null;
+  for (let i = 0; i < text.length; i++) {
+    const cp = text.codePointAt(i);
+    const kind = isArabicCp(cp) ? 1 : (isLatinCp(cp) ? 2 : 0);
+    if (kind === 0) {
+      if (cur) cur.endIndex = base + i + 1;
+      continue;
+    }
+    if (cur && cur.kind === kind) cur.endIndex = base + i + 1;
+    else {
+      if (cur) out.push(cur);
+      cur = { kind, startIndex: base + i, endIndex: base + i + 1 };
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/* مستند جوجل: اتجاه RTL + خط عربي للنص كله + خط لاتيني للنطاقات اللاتينية + عنوان بولد */
+async function docsFormat(env, docId) {
+  const g = await googleApiFetch(env, DOCS_API + '/' + encodeURIComponent(docId));
+  const doc = await g.json().catch(() => null);
+  const content = (doc && doc.body && doc.body.content) || [];
+  if (!content.length) return { ok: false, error: 'المستند فاضي' };
+  const endIndex = Number(content[content.length - 1].endIndex || 2);
+  if (endIndex <= 2) return { ok: false, error: 'المستند فاضي' };
+
+  const arRuns = [];
+  const latRuns = [];
+  let titleEnd = 0;
+  for (const el of content) {
+    for (const e of (el.paragraph && el.paragraph.elements) || []) {
+      const tr = e.textRun;
+      if (!tr || !tr.content) continue;
+      const base = Number(e.startIndex || 0);
+      if (!titleEnd) {
+        const nl = tr.content.indexOf('\n');
+        titleEnd = nl >= 0 ? base + nl : base + tr.content.length;
+      }
+      for (const r of scriptRanges(tr.content, base)) (r.kind === 1 ? arRuns : latRuns).push(r);
+    }
+  }
+
+  const requests = [{
+    updateParagraphStyle: {
+      range: { startIndex: 1, endIndex: endIndex - 1 },
+      paragraphStyle: { direction: 'RIGHT_TO_LEFT', alignment: 'START' },
+      fields: 'direction,alignment'
+    }
+  }, {
+    updateTextStyle: {
+      range: { startIndex: 1, endIndex: endIndex - 1 },
+      textStyle: { weightedFontFamily: { fontFamily: FONT_AR, weight: 400 }, fontSize: { magnitude: BODY_PT, unit: 'PT' } },
+      fields: 'weightedFontFamily,fontSize'
+    }
+  }];
+  for (const r of latRuns.slice(0, 200)) {
+    requests.push({
+      updateTextStyle: {
+        range: { startIndex: r.startIndex, endIndex: r.endIndex },
+        textStyle: { weightedFontFamily: { fontFamily: FONT_LATIN, weight: 400 } },
+        fields: 'weightedFontFamily'
+      }
+    });
+  }
+  if (titleEnd > 1) {
+    requests.push({
+      updateTextStyle: {
+        range: { startIndex: 1, endIndex: titleEnd },
+        textStyle: { weightedFontFamily: { fontFamily: FONT_AR, weight: 700 }, fontSize: { magnitude: TITLE_PT, unit: 'PT' }, bold: true },
+        fields: 'weightedFontFamily,fontSize,bold'
+      }
+    });
+  }
+  const r = await googleApiFetch(env, DOCS_API + '/' + encodeURIComponent(docId) + ':batchUpdate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ requests })
+  });
+  const d = await r.json().catch(() => null);
+  return { ok: !!d, latinRuns: latRuns.length, arabicRuns: arRuns.length };
+}
+
+/* الشيت: خط لكل خلية حسب لغتها + صف عناوين بولد بخلفية + اتجاه يمين-لشمال */
+function csvGrid(text) {
+  return String(text || '').split('\n').map((line) => line.replace(/\r$/, '').split(/[,\t;]/).map((c) => c.replace(/^"|"$/g, '').trim()));
+}
+
+async function sheetsFormat(env, spreadsheetId, text) {
+  /* معرّف الشيت الداخلي (gid) مش دايمًا 0 — لازم نقراه الأول */
+  const meta = await googleApiFetch(env, SHEETS_API + '/' + encodeURIComponent(spreadsheetId) + '?fields=sheets(properties(sheetId))');
+  const md = await meta.json().catch(() => null);
+  const gid = Number(((md && md.sheets && md.sheets[0] && md.sheets[0].properties) || {}).sheetId || 0);
+
+  const grid = csvGrid(text);
+  const rows = Math.min(grid.length, 200);
+  const cols = Math.min(Math.max.apply(null, grid.slice(0, rows).map((r) => r.length).concat([1])), 20);
+  const rtl = hasArabic(text);
+  const requests = [{
+    repeatCell: {
+      range: { sheetId: gid, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: cols },
+      cell: { userEnteredFormat: {
+        textFormat: { bold: true, fontFamily: FONT_AR, fontSize: 11 },
+        backgroundColor: { red: 0.93, green: 0.94, blue: 0.96 }
+      } },
+      fields: 'userEnteredFormat.textFormat,userEnteredFormat.backgroundColor'
+    }
+  }, {
+    updateSheetProperties: { properties: { sheetId: gid, gridProperties: { frozenRowCount: 1 } }, fields: 'gridProperties.frozenRowCount' }
+  }];
+  if (rtl) requests.push({ updateSheetProperties: { properties: { sheetId: gid, rightToLeft: true }, fields: 'rightToLeft' } });
+
+  /* خط لكل خلية: عربي = Cairo، لاتيني = Roboto (بنلم الخلايا المتتالية بنفس الخط في طلب واحد) */
+  const addRun = (ri, from, to, font) => requests.push({
+    repeatCell: {
+      range: { sheetId: gid, startRowIndex: ri, endRowIndex: ri + 1, startColumnIndex: from, endColumnIndex: to },
+      cell: { userEnteredFormat: { textFormat: { fontFamily: font } } },
+      fields: 'userEnteredFormat.textFormat.fontFamily'
+    }
+  });
+  for (let ri = 1; ri < rows && requests.length < 180; ri++) {
+    let run = null;
+    for (let ci = 0; ci <= cols && requests.length < 180; ci++) {
+      const val = ci < cols ? (grid[ri][ci] || '') : '';
+      const font = !val ? '' : (hasArabic(val) ? FONT_AR : FONT_LATIN);
+      if (run && run.font === font) { run.end = ci + 1; continue; }
+      if (run && run.font) addRun(ri, run.start, run.end, run.font);
+      run = { font, start: ci, end: ci + 1 };
+    }
+    if (run && run.font) addRun(ri, run.start, run.end, run.font);
+  }
+  /* عرض الأعمدة على قد المحتوى (Cairo عريض، فبندي هامش) */
+  for (let ci = 0; ci < cols; ci++) {
+    let maxLen = 0;
+    for (let ri = 0; ri < rows; ri++) maxLen = Math.max(maxLen, String((grid[ri] && grid[ri][ci]) || '').length);
+    const px = Math.max(70, Math.min(280, Math.round(maxLen * 9 + 26)));
+    requests.push({
+      updateDimensionProperties: {
+        range: { sheetId: gid, dimension: 'COLUMNS', startIndex: ci, endIndex: ci + 1 },
+        properties: { pixelSize: px },
+        fields: 'pixelSize'
+      }
+    });
+  }
+
+  const r = await googleApiFetch(env, SHEETS_API + '/' + encodeURIComponent(spreadsheetId) + ':batchUpdate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ requests })
+  });
+  const d = await r.json().catch(() => null);
+  return { ok: !!d, rows, cols, rtl, requests: requests.length };
+}
+
+/* الشرائح: أول شريحة عنوان، وكل بلوك بعده شريحة بعنوان ونقط */
+function parseSlideBlocks(text) {
+  return String(text || '')
+    .split(/^\s*-{3,}\s*$/m)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => {
+      const lines = p.split('\n').map((l) => l.trim()).filter(Boolean);
+      return { title: lines[0] || '', body: lines.slice(1).map((l) => l.replace(/^[-•*]\s*/, '')) };
+    });
+}
+
+async function slidesBuild(env, title, blocks) {
+  const cr = await googleApiFetch(env, SLIDES_API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title })
+  });
+  const pres = await cr.json().catch(() => null);
+  const pid = (pres && pres.presentationId) || '';
+  if (!pid) throw new Error('مقدرتش أعمل عرض على درايف');
+
+  const first = (pres.slides && pres.slides[0]) || {};
+  const els = first.pageElements || [];
+  const phId = (type) => {
+    const el = els.find((e) => e.shape && e.shape.placeholder && e.shape.placeholder.type === type);
+    return (el && el.objectId) || '';
+  };
+  const titleObj = phId('TITLE') || phId('CENTERED_TITLE');
+  const subObj = phId('SUBTITLE');
+
+  const rtl = hasArabic(title + ' ' + blocks.map((b) => b.title + ' ' + b.body.join(' ')).join(' '));
+  const reqs = [];
+  const texts = [];                                   // {id, text, pt} لكل نص في العرض
+  const head = blocks[0] || { title, body: [] };
+  if (titleObj) { reqs.push({ insertText: { objectId: titleObj, text: head.title || title } }); texts.push({ id: titleObj, text: head.title || title, pt: 32 }); }
+  if (subObj && head.body.length) { const st = head.body.join('\n'); reqs.push({ insertText: { objectId: subObj, text: st } }); texts.push({ id: subObj, text: st, pt: 18 }); }
+
+  blocks.slice(1).forEach((b, i) => {
+    const tId = 'monoTitle' + i;
+    const bId = 'monoBody' + i;
+    reqs.push({
+      createSlide: {
+        insertionIndex: i + 1,
+        slideLayoutReference: { predefinedLayout: 'TITLE_AND_BODY' },
+        placeholderIdMappings: [
+          { layoutPlaceholder: { type: 'TITLE', index: 0 }, objectId: tId },
+          { layoutPlaceholder: { type: 'BODY', index: 0 }, objectId: bId }
+        ]
+      }
+    });
+    reqs.push({ insertText: { objectId: tId, text: b.title || '' } });
+    texts.push({ id: tId, text: b.title || '', pt: 28 });
+    if (b.body.length) {
+      reqs.push({ insertText: { objectId: bId, text: b.body.join('\n') } });
+      reqs.push({ createParagraphBullets: { objectId: bId, textRange: { type: 'ALL' }, bulletPreset: 'BULLET_DISC_CIRCLE_SQUARE' } });
+      texts.push({ id: bId, text: b.body.join('\n'), pt: 18 });
+    }
+  });
+
+  /* الخط والاتجاه لكل نص: خط عربي للنص كله، وخط لاتيني للنطاقات اللاتينية */
+  for (const t of texts) {
+    reqs.push({
+      updateTextStyle: {
+        objectId: t.id,
+        textRange: { type: 'ALL' },
+        style: { weightedFontFamily: { fontFamily: FONT_AR, weight: 400 }, fontSize: { magnitude: t.pt, unit: 'PT' } },
+        fields: 'weightedFontFamily,fontSize'
+      }
+    });
+    for (const r of scriptRanges(t.text, 0).filter((x) => x.kind === 2).slice(0, 60)) {
+      reqs.push({
+        updateTextStyle: {
+          objectId: t.id,
+          textRange: { type: 'FIXED_RANGE', startIndex: r.startIndex, endIndex: r.endIndex },
+          style: { weightedFontFamily: { fontFamily: FONT_LATIN, weight: 400 } },
+          fields: 'weightedFontFamily'
+        }
+      });
+    }
+    if (rtl) {
+      reqs.push({
+        updateParagraphStyle: {
+          objectId: t.id,
+          textRange: { type: 'ALL' },
+          style: { direction: 'RIGHT_TO_LEFT', alignment: 'START' },
+          fields: 'direction,alignment'
+        }
+      });
+    }
+  }
+
+  const r = await googleApiFetch(env, SLIDES_API + '/' + encodeURIComponent(pid) + ':batchUpdate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ requests: reqs })
+  });
+  const d = await r.json().catch(() => null);
+  if (!d || !d.presentationId) throw new Error('مقدرتش أظبط شرائح العرض');
+  return { id: pid, slides: (d.slides || []).length, rtl };
+}
+
+/* الأداة الواحدة: pdf / docx / xlsx / pptx */
+async function toolMakeFile(env, a) {
+  const format = String(a.format || 'pdf').toLowerCase().replace(/^\./, '');
+  const text = String(a.content == null ? '' : a.content).trim();
+  const chatId = String(env.ALLOWED_CHAT_ID || '').trim();
+  if (!chatId) throw new Error('مفيش شات متظبط على السيرفر');
+  if (!OFFICE[format]) throw new Error('الصيغة «' + format + '» مش مدعومة. المتاح: pdf · docx · xlsx · pptx');
+  if (!text) throw new Error('محتاج المحتوى اللي هيتحول ملف');
+  if (text.length > FILE_MAX_CHARS) throw new Error('النص طويل (' + text.length + ' حرف) — أقدر أعمل ملف لحد ' + FILE_MAX_CHARS + ' حرف في المرة.');
+
+  const title = pdfSafeName(String(a.title || '').trim() || ('ملف ' + cairoStamp()));
+  let source = null;
+  let notes = [];
+
+  if (format === 'pdf' || format === 'docx') {
+    source = await driveCreateNative(env, title, 'application/vnd.google-apps.document', text, 'text/plain');
+    try {
+      const f = await docsFormat(env, source.id);
+      if (!f.ok) notes.push('تنسيق النص ما اكتملش');
+      else notes.push('خط ' + FONT_AR + ' للعربي و' + FONT_LATIN + ' للإنجليزي');
+    } catch (e) { notes.push('تنسيق النص ما اكتملش'); }
+  } else if (format === 'xlsx') {
+    const rows = text.split('\n').filter((l) => l.trim()).length;
+    const cols = (text.split('\n')[0] || '').split(/[,\t;]/).length;
+    source = await driveCreateNative(env, title, 'application/vnd.google-apps.spreadsheet', text, 'text/csv');
+    try { await sheetsFormat(env, source.id, text); } catch (e) { notes.push('تنسيق الجدول اتخطى: ' + String((e && e.message) || e).slice(0, 140)); }
+    notes.push(rows + ' صف × ' + cols + ' عمود');
+  } else {
+    const blocks = parseSlideBlocks(text);
+    if (!blocks.length) throw new Error('محتاج محتوى الشرائح');
+    const s = await slidesBuild(env, title, blocks);
+    source = { id: s.id, name: title, link: 'https://docs.google.com/presentation/d/' + s.id + '/edit', where: 'slides' };
+    notes.push(s.slides + ' شريحة');
+  }
+
+  const bytes = await driveExportBytes(env, source.id, OFFICE[format]);
+  if (!bytes || !bytes.length) throw new Error('التصدير رجع فاضي');
+  if (bytes.length > DRIVE_SEND_MAX) throw new Error('الملف طلع ' + Math.round(bytes.length / 1048576) + ' ميجا وأكبر من حد تيليجرام.');
+
+  const filename = title + '.' + format;
+  const ok = await tgUpload(env, 'sendDocument', 'document', filename, OFFICE[format], bytes, {
+    chat_id: chatId,
+    caption: '📄 ' + title + '.' + format
+  });
+  if (!ok) throw new Error('تيليجرام رفض الملف');
+
+  return {
+    ok: true,
+    sent: filename,
+    format,
+    bytes: bytes.length,
+    sourceId: source.id,
+    sourceName: source.name,
+    notes: notes.filter(Boolean),
+    note: 'الملف اتبعت في تيليجرام، والمستند الأصلي محفوظ على درايف لو حب يعدّل عليه.'
   };
 }
 
