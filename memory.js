@@ -13,6 +13,8 @@
 const MEM_STORE = 'mono_mem_v1';
 const MEM_DEV_STORE = 'mono_device_v1';
 const MEM_KEYS_FLAG = 'mono_mem_keys';
+const MEM_OFF_FLAG = 'mono_mem_off';      /* المستخدم قفل المزامنة بنفسه — مانشغّلهاش تلقائي */
+const MEM_AUTO_EVERY = 3 * 60 * 1000;     /* مزامنة دورية كل ٣ دقايق والتطبيق مفتوح */
 const MEM_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 const MEM_FILE = 'mono-memory.json';
 const MEM_KEYS_FILE = 'mono-keys.json';
@@ -33,6 +35,9 @@ let memWaiting = null;
 let memBusy = false;
 let memTimer = null;
 let memApplying = false;
+let memAutoTimer = null;
+let memFails = 0;
+let memNextTry = 0;
 
 /* ---------- الحالة والتخزين ---------- */
 function memLoad() {
@@ -47,6 +52,8 @@ function memSaveState(patch) {
   return s;
 }
 function memOn() { return !!memLoad().on; }
+function memDisabledByUser() { try { return localStorage.getItem(MEM_OFF_FLAG) === '1'; } catch (e) { return false; } }
+function memSetDisabled(v) { try { v ? localStorage.setItem(MEM_OFF_FLAG, '1') : localStorage.removeItem(MEM_OFF_FLAG); } catch (e) {} }
 function memKeysOn() { try { return localStorage.getItem(MEM_KEYS_FLAG) === '1'; } catch (e) { return false; } }
 function memSetKeysFlag(v) { try { v ? localStorage.setItem(MEM_KEYS_FLAG, '1') : localStorage.removeItem(MEM_KEYS_FLAG); } catch (e) {} }
 
@@ -105,7 +112,20 @@ function memClientInit() {
   return memClient;
 }
 
+/* التوكن بقى هو نفسه توكن ربط جوجل المتجدد (google.js) — مفيش توكن منفصل بساعة واحدة */
 async function memToken(interactive) {
+  if (typeof gToken === 'function') {
+    try {
+      return await gToken();
+    } catch (e) {
+      if (interactive && typeof gConnect === 'function') {
+        await gConnect();          /* بيروح لشاشة موافقة جوجل ويرجع — المزامنة بتكمل بعد الرجوع */
+        return null;
+      }
+      throw new Error(MEM_ERR.needAuth);
+    }
+  }
+  /* احتياطي: لو google.js مش محمّل لأي سبب — نفس السلوك القديم */
   if (memTok && memTok.exp - 120000 > Date.now()) return memTok.access_token;
   await memLoadGis();
   const c = memClientInit();
@@ -119,9 +139,7 @@ async function memToken(interactive) {
   if (!r || r.error || !r.access_token) {
     memTok = null;
     if (!interactive) return null;
-    const t = String((r && r.error) || '');
-    if (/popup|interaction|blocked|idpiframe|timeout/i.test(t)) throw new Error(MEM_ERR.denied);
-    throw new Error(MEM_ERR.denied + ' (' + t + ')');
+    throw new Error(MEM_ERR.denied);
   }
   memTok = { access_token: r.access_token, exp: Date.now() + ((r.expires_in || 3600) * 1000), scope: r.scope || MEM_SCOPE };
   return memTok.access_token;
@@ -296,9 +314,18 @@ async function memSync(opts) {
       keysId = await memWrite(MEM_KEYS_FILE, memKeysPayload(), keysId);
     }
     memSaveState({ files: { memory: memId || null, keys: keysId || null } });
+    if (memFails > 0) { try { logEvt('مزامنة سحابية', 'رجعت تشتغل بعد ' + memFails + ' محاولة فاشلة', true); } catch (e) {} }
+    memFails = 0; memNextTry = 0;
     memRecord(true, { from: merged && remote && remote.device ? String(remote.device.label || '') : memDevice().label, merged: merged });
   } catch (e) {
-    memRecord(false, { err: String((e && e.message) || e) });
+    const msg = String((e && e.message) || e);
+    if (o.quiet) {
+      /* فشل المزامنة التلقائية مش لازم يزعج: بنسجّله مرة واحدة ونعيد المحاولة بهدوء */
+      memFails++;
+      memNextTry = Date.now() + Math.min(60000 * Math.pow(2, memFails - 1), 600000);
+      if (memFails === 1) { try { logEvt('مزامنة سحابية', 'فشلت — هحاول تاني بهدوء: ' + msg, false); } catch (e2) {} }
+    }
+    memRecord(false, { err: msg });
   } finally {
     memBusy = false;
   }
@@ -308,30 +335,66 @@ async function memSync(opts) {
 function memTouched() {
   if (!memOn() || memApplying) return;
   clearTimeout(memTimer);
-  memTimer = setTimeout(() => { memSync({}); }, MEM_DEBOUNCE);
+  memTimer = setTimeout(() => { memSync({ quiet: true }); }, MEM_DEBOUNCE);
 }
 
 /* ---------- التشغيل / الإيقاف ---------- */
 async function memEnable() {
+  memSetDisabled(false);
   try {
-    await memToken(true);
+    await memToken(false);
   } catch (e) {
-    memRecord(false, { err: String((e && e.message) || e) });
+    /* محتاج موافقة جوجل على صلاحية المزامنة — بنفتح شاشة الموافقة والمزامنة هتكمل بعد الرجوع */
+    memSaveState({ on: true });
+    memRecord(false, { err: 'محتاج موافقة جوجل على صلاحية المزامنة' });
+    memRenderStatus();
+    if (typeof gConnect === 'function') { try { await gConnect(); } catch (e2) {} }
     return;
   }
   memSaveState({ on: true });
   memRecord(true, { from: memDevice().label });
   memRenderStatus();
   if (typeof render === 'function' && S.tab === 'settings') render();
-  await memSync({});
+  memAutoStart();
+  await memSync({ quiet: true });
 }
 
 function memDisable() {
   memSaveState({ on: false });
+  memSetDisabled(true);
   clearTimeout(memTimer);
   memTok = null;
+  memFails = 0; memNextTry = 0;
+  if (memAutoTimer) { clearInterval(memAutoTimer); memAutoTimer = null; }
   if (typeof render === 'function' && S.tab === 'settings') render();
   toast('وقفت المزامنة — البيانات محفوظة على الجهاز');
+}
+
+/* ---------- المزامنة التلقائية ---------- */
+function memAutoStart() {
+  if (memAutoTimer) return;
+  memAutoTimer = setInterval(() => {
+    if (document.hidden) return;
+    if (!memOn() || memDisabledByUser()) return;
+    if (memFails && Date.now() < memNextTry) return;
+    memSync({ quiet: true });
+  }, MEM_AUTO_EVERY);
+}
+
+/* أول ما التطبيق يفتح: لو فيه ربط جوجل بنشغّل المزامنة ونزامن على طول من غير أي زرار */
+async function memAutoBoot() {
+  if (memDisabledByUser()) return;
+  if (!memOn()) {
+    let ready = false;
+    try { ready = typeof gLoadState === 'function' && !!gLoadState(); } catch (e) { ready = false; }
+    if (!ready) return;
+    memSaveState({ on: true });
+    memRenderStatus();
+    if (typeof render === 'function' && S.tab === 'settings') render();
+    toast('المزامنة السحابية اتشغلت تلقائيًا — تقدر تقفلها من الإعدادات');
+  }
+  memAutoStart();
+  memSync({ quiet: true });
 }
 
 /* ---------- الكارت ---------- */
@@ -377,7 +440,7 @@ document.addEventListener('click', e => {
   const act = el.dataset.mact;
   if (act === 'memOn') memEnable();
   else if (act === 'memOff') memDisable();
-  else if (act === 'memNow') memSync({});
+  else if (act === 'memNow') memSync({ quiet: true });
 });
 document.addEventListener('change', e => {
   const el = e.target.closest('[data-mact="memKeys"]');
@@ -388,6 +451,26 @@ document.addEventListener('change', e => {
 });
 
 /* أول ما التطبيق يفتح: بنقرا الريموت ونقارن — لو مقفولة مابنعملش حاجة */
+/* ---------- التشغيل التلقائي ---------- */
+/* أول ما التطبيق يفتح */
 window.addEventListener('load', () => {
-  setTimeout(() => { if (memOn()) memSync({}); }, 1200);
+  setTimeout(() => { memAutoBoot(); }, 1200);
 });
+
+/* الرجوع للتاب: مزامنة فورية لو فاتت أكتر من دقيقة */
+let memLastVisible = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (!memOn() || memDisabledByUser()) return;
+  if (Date.now() - memLastVisible < 60000) return;
+  memLastVisible = Date.now();
+  memSync({ quiet: true });
+});
+
+/* قبل ما الصفحة تتقفل: محاولة أخيرة بأقل ضجة (best effort) */
+window.addEventListener('pagehide', () => {
+  if (!memOn() || memDisabledByUser()) return;
+  try { memSync({ quiet: true }); } catch (e) {}
+});
+
+/* مزامنة فورية لو المستخدم ضغط زرار المزامنة اليدوي (بيبقى زي ما هو) */
