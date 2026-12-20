@@ -21,6 +21,7 @@
 const HISTORY_LIMIT = 10;                  // آخر 10 رسائل بتروح للموديل
 const TG_MAX = 4000;                       // أقل من حد تيليجرام (4096) عشان الأمان
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const VIDEO_MODEL = 'gemini-3.5-flash-lite';               // موديل احتياطي بيتأكد إنه بيقرا فيديو/صوت
 const KV_KEY = (chatId) => 'chat:' + chatId;
 const MEM_KEY = (chatId) => 'mem:' + chatId;
 const AGENT_KEY = (chatId) => 'agent:' + chatId;
@@ -970,7 +971,8 @@ async function geminiReply(env, history, mem, appMem, agent, chatId, mediaParts)
   } else {
     system += '\n\nملاحظة: مش شايف بيانات التطبيق دلوقتي. لو الرسالة محتاجة معلومة من التطبيق، ضيف في آخر ردك سطر قصير: (مش شايف بيانات التطبيق دلوقتي).';
   }
-  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
+  let usedModel = model;
+  const geminiUrl = (m) => 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent';
   let contents = toContents(history);
   if (Array.isArray(mediaParts) && mediaParts.length) {
     const li = contents.length - 1;
@@ -989,15 +991,23 @@ async function geminiReply(env, history, mem, appMem, agent, chatId, mediaParts)
     };
     if (useTools) payload.tools = [{ functionDeclarations: TOOL_DECLS }];
 
-    const res = await fetch(url, {
+    const post = (m) => fetch(geminiUrl(m), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
       body: JSON.stringify(payload)
     });
-
-    const raw = await res.text();
+    let res = await post(usedModel);
+    let raw = await res.text();
     let data = null;
     try { data = JSON.parse(raw); } catch (e) { data = null; }
+
+    /* لو الموديل المتظبط مش بيدعم الميديا، بنجرب مرة واحدة موديل بيدعمها */
+    if (!res.ok && res.status === 400 && mediaParts.length && usedModel !== VIDEO_MODEL) {
+      usedModel = VIDEO_MODEL;
+      res = await post(usedModel);
+      raw = await res.text();
+      try { data = JSON.parse(raw); } catch (e) { data = null; }
+    }
 
     if (!res.ok) {
       const detail = (data && data.error && data.error.message) || raw.slice(0, 160);
