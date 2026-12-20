@@ -1608,7 +1608,7 @@ function youtubeUrls(text) {
   const out = [];
   const hits = String(text || '').match(YT_RE) || [];
   for (const h of hits) {
-    const clean = h.replace(/[),.;!?]+$/, '');
+    const clean = h.replace(/[),.;!?،؛؟»«]+$/g, '');
     if (!out.includes(clean)) out.push(clean);
     if (out.length >= 2) break;
   }

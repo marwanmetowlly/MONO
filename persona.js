@@ -151,7 +151,7 @@ function linksIn(text) {
   const out = [];
   const hits = String(text || '').match(LINK_RE) || [];
   for (const h of hits) {
-    const u = h.replace(/[),.;!?]+$/, '');
+    const u = h.replace(/[),.;!?،؛؟»«"'<>]+$/g, '');
     if (!out.includes(u)) out.push(u);
     if (out.length >= 3) break;
   }
