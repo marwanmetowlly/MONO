@@ -3670,6 +3670,21 @@ function pdfSafeName(s) {
   return (t || 'ملف').slice(0, 80);
 }
 
+/* تاريخ بالعربي للستايل */
+function arabicDate() {
+  const p = tzParts(new Date(), CAL_TZ);
+  const mo = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+  const dy = ['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+  const wd = new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay();
+  return dy[wd] + ' ' + p.day + ' ' + mo[p.month - 1] + ' ' + p.year;
+}
+
+function isoDate() {
+  const p = tzParts(new Date(), CAL_TZ);
+  const two = (n) => String(n).padStart(2, '0');
+  return p.year + '-' + two(p.month) + '-' + two(p.day);
+}
+
 function cairoStamp() {
   const p = tzParts(new Date(), CAL_TZ);
   const two = (n) => String(n).padStart(2, '0');
@@ -3769,6 +3784,47 @@ function scriptRanges(text, base) {
 }
 
 /* مستند جوجل: اتجاه RTL + خط عربي للنص كله + خط لاتيني للنطاقات اللاتينية + عنوان بولد */
+/* نص المستند المنظم: عنوان + سطر إعداد + سطر أرقام + أقسام بنقط */
+function buildDocText(title, blocks) {
+  const out = [title, 'إعداد MONO · ' + arabicDate()];
+  const kpi = blocks.find((b) => b.kind === 'kpi');
+  if (kpi) out.push(kpi.items.map((i) => i.value + ' ' + i.label).join(' · '));
+  for (const b of blocks) {
+    if (b.kind === 'kpi') continue;
+    if (b.kind === 'list') {
+      out.push('');
+      out.push(b.title || 'ملاحظات');
+      for (const it of b.items) out.push('• ' + it);
+    } else {
+      out.push('');
+      for (const l of (b.lines || [])) out.push(l);
+    }
+  }
+  return out.join('\n');
+}
+
+/* جدول الشيت: القسم | البند | القيمة */
+function buildSheetGrid(title, blocks) {
+  const rows = [[title, '', ''], ['القسم', 'البند', 'القيمة']];
+  for (const b of blocks) {
+    if (b.kind === 'kpi') {
+      for (const it of b.items) rows.push(['ملخص سريع', it.label, it.value]);
+    } else if (b.kind === 'list') {
+      for (const it of b.items) rows.push([b.title || 'ملاحظات', it, '']);
+    } else {
+      for (const l of (b.lines || [])) rows.push(['ملاحظات', l, '']);
+    }
+  }
+  return rows;
+}
+
+function toCsv(rows) {
+  return rows.map((r) => r.map((c) => {
+    const v = String(c == null ? '' : c);
+    return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  }).join(',')).join('\n');
+}
+
 async function docsFormat(env, docId) {
   const g = await googleApiFetch(env, DOCS_API + '/' + encodeURIComponent(docId));
   const doc = await g.json().catch(() => null);
@@ -3819,11 +3875,107 @@ async function docsFormat(env, docId) {
     requests.push({
       updateTextStyle: {
         range: { startIndex: 1, endIndex: titleEnd },
-        textStyle: { weightedFontFamily: { fontFamily: FONT_AR, weight: 700 }, fontSize: { magnitude: TITLE_PT, unit: 'PT' }, bold: true },
-        fields: 'weightedFontFamily,fontSize,bold'
+        textStyle: { weightedFontFamily: { fontFamily: FONT_AR, weight: 700 }, fontSize: { magnitude: 26, unit: 'PT' }, bold: true, foregroundColor: { color: { rgbColor: rgbOf(ST.ink) } } },
+        fields: 'weightedFontFamily,fontSize,bold,foregroundColor'
       }
     });
   }
+
+  /* عناوين الأقسام بلون MONO وخلفية فاتحة، والعناصر بخط أصغر */
+  const paras = [];
+  for (const el of content) {
+    if (!el.paragraph) continue;
+    const t = ((el.paragraph.elements || []).map((e) => (e.textRun ? e.textRun.content : '')).join('')).replace(/\n$/, '');
+    paras.push({ start: Number(el.startIndex || 1), end: Number(el.endIndex || 1), text: t });
+  }
+  for (let i = 1; i < paras.length; i++) {
+    const pr = paras[i];
+    if (pr.end - pr.start <= 1) {
+      requests.push({
+        updateTextStyle: {
+          range: { startIndex: pr.start, endIndex: pr.end },
+          textStyle: { weightedFontFamily: { fontFamily: FONT_AR, weight: 400 }, fontSize: { magnitude: 5, unit: 'PT' } },
+          fields: 'weightedFontFamily,fontSize'
+        }
+      });
+      requests.push({
+        updateParagraphStyle: {
+          range: { startIndex: pr.start, endIndex: pr.end },
+          paragraphStyle: { spaceAbove: { magnitude: 0, unit: 'PT' }, spaceBelow: { magnitude: 0, unit: 'PT' } },
+          fields: 'spaceAbove,spaceBelow'
+        }
+      });
+      continue;
+    }
+    if (pr.end - pr.start < 2) continue;
+    const isBullet = /^[-•*·]\s/.test(pr.text);
+    /* سطر الأرقام: شريط فاتح بأرقام زرقاء */
+    if (/^[\d٠-٩]{1,6}\s/.test(pr.text) && pr.text.indexOf(' · ') >= 0) {
+      requests.push({
+        updateTextStyle: {
+          range: { startIndex: pr.start, endIndex: pr.end - 1 },
+          textStyle: { weightedFontFamily: { fontFamily: FONT_AR, weight: 700 }, fontSize: { magnitude: 11, unit: 'PT' }, bold: true, foregroundColor: { color: { rgbColor: rgbOf(ST.ink) } } },
+          fields: 'weightedFontFamily,fontSize,bold,foregroundColor'
+        }
+      });
+      requests.push({
+        updateParagraphStyle: {
+          range: { startIndex: pr.start, endIndex: pr.end },
+          paragraphStyle: { shading: { backgroundColor: { color: { rgbColor: rgbOf(ST.blueSoft) } } }, spaceAbove: { magnitude: 6, unit: 'PT' }, spaceBelow: { magnitude: 0, unit: 'PT' } },
+          fields: 'shading,spaceAbove,spaceBelow'
+        }
+      });
+      const re = /[\d٠-٩]{1,6}/g;
+      let m;
+      while ((m = re.exec(pr.text))) {
+        requests.push({
+          updateTextStyle: {
+            range: { startIndex: pr.start + m.index, endIndex: pr.start + m.index + m[0].length },
+            textStyle: { weightedFontFamily: { fontFamily: FONT_AR, weight: 700 }, fontSize: { magnitude: 16, unit: 'PT' }, bold: true, foregroundColor: { color: { rgbColor: rgbOf(ST.blue) } } },
+            fields: 'weightedFontFamily,fontSize,bold,foregroundColor'
+          }
+        });
+      }
+      continue;
+    }
+    const nextBullet = i + 1 < paras.length && /^[-•*·]\s/.test(paras[i + 1].text);
+    if (!isBullet && nextBullet && pr.text.length < 80) {
+      requests.push({
+        updateTextStyle: {
+          range: { startIndex: pr.start, endIndex: pr.end - 1 },
+          textStyle: { weightedFontFamily: { fontFamily: FONT_AR, weight: 700 }, fontSize: { magnitude: 15, unit: 'PT' }, bold: true, foregroundColor: { color: { rgbColor: rgbOf(ST.blue) } } },
+          fields: 'weightedFontFamily,fontSize,bold,foregroundColor'
+        }
+      });
+      requests.push({
+        updateParagraphStyle: {
+          range: { startIndex: pr.start, endIndex: pr.end },
+          paragraphStyle: { shading: { backgroundColor: { color: { rgbColor: rgbOf(ST.blueSoft) } } }, spaceAbove: { magnitude: 0, unit: 'PT' }, spaceBelow: { magnitude: 6, unit: 'PT' } },
+          fields: 'shading,spaceAbove,spaceBelow'
+        }
+      });
+    } else if (i === 1 && !isBullet && pr.text.length < 90) {
+      requests.push({
+        updateTextStyle: {
+          range: { startIndex: pr.start, endIndex: pr.end - 1 },
+          textStyle: { weightedFontFamily: { fontFamily: FONT_AR, weight: 400 }, fontSize: { magnitude: 11, unit: 'PT' }, foregroundColor: { color: { rgbColor: rgbOf(ST.muted) } } },
+          fields: 'weightedFontFamily,fontSize,foregroundColor'
+        }
+      });
+    }
+  }
+  /* النقط: مسافة بادئة معلّقة عشان السطر التاني يفضل متزوق تحت النص */
+  for (const pr of paras) {
+    if (!/^[-•*·]\s/.test(pr.text) || pr.end - pr.start < 4) continue;
+    requests.push({
+      updateParagraphStyle: {
+        range: { startIndex: pr.start, endIndex: pr.end },
+        paragraphStyle: { indentStart: { magnitude: 16, unit: 'PT' }, indentFirstLine: { magnitude: -16, unit: 'PT' }, spaceAbove: { magnitude: 2, unit: 'PT' }, spaceBelow: { magnitude: 2, unit: 'PT' } },
+        fields: 'indentStart,indentFirstLine,spaceAbove,spaceBelow'
+      }
+    });
+  }
+
   const r = await googleApiFetch(env, DOCS_API + '/' + encodeURIComponent(docId) + ':batchUpdate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -3838,62 +3990,109 @@ function csvGrid(text) {
   return String(text || '').split('\n').map((line) => line.replace(/\r$/, '').split(/[,\t;]/).map((c) => c.replace(/^"|"$/g, '').trim()));
 }
 
-async function sheetsFormat(env, spreadsheetId, text) {
+async function sheetsFormat(env, spreadsheetId, title, blocks) {
   /* معرّف الشيت الداخلي (gid) مش دايمًا 0 — لازم نقراه الأول */
   const meta = await googleApiFetch(env, SHEETS_API + '/' + encodeURIComponent(spreadsheetId) + '?fields=sheets(properties(sheetId))');
   const md = await meta.json().catch(() => null);
   const gid = Number(((md && md.sheets && md.sheets[0] && md.sheets[0].properties) || {}).sheetId || 0);
 
-  const grid = csvGrid(text);
-  const rows = Math.min(grid.length, 200);
-  const cols = Math.min(Math.max.apply(null, grid.slice(0, rows).map((r) => r.length).concat([1])), 20);
-  const rtl = hasArabic(text);
+  const grid = buildSheetGrid(title, blocks);
+  const rows = grid.length;
+  const cols = 3;
   const requests = [{
+    updateSheetProperties: { properties: { sheetId: gid, rightToLeft: true, gridProperties: { frozenRowCount: 2 } }, fields: 'rightToLeft,gridProperties.frozenRowCount' }
+  }, {
+    /* عنوان التقرير فوق الجدول */
+    mergeCells: { range: { sheetId: gid, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: cols }, mergeType: 'MERGE_ALL' }
+  }, {
     repeatCell: {
       range: { sheetId: gid, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: cols },
       cell: { userEnteredFormat: {
-        textFormat: { bold: true, fontFamily: FONT_AR, fontSize: 11 },
-        backgroundColor: { red: 0.93, green: 0.94, blue: 0.96 }
+        backgroundColor: rgbOf('#FFFFFF'),
+        verticalAlignment: 'MIDDLE',
+        textFormat: { bold: true, fontFamily: FONT_AR, fontSize: 15, foregroundColor: rgbOf(ST.ink) }
       } },
-      fields: 'userEnteredFormat.textFormat,userEnteredFormat.backgroundColor'
+      fields: 'userEnteredFormat.backgroundColor,userEnteredFormat.verticalAlignment,userEnteredFormat.textFormat'
     }
   }, {
-    updateSheetProperties: { properties: { sheetId: gid, gridProperties: { frozenRowCount: 1 } }, fields: 'gridProperties.frozenRowCount' }
-  }];
-  if (rtl) requests.push({ updateSheetProperties: { properties: { sheetId: gid, rightToLeft: true }, fields: 'rightToLeft' } });
-
-  /* خط لكل خلية: عربي = Cairo، لاتيني = Roboto (بنلم الخلايا المتتالية بنفس الخط في طلب واحد) */
-  const addRun = (ri, from, to, font) => requests.push({
+    updateDimensionProperties: { range: { sheetId: gid, dimension: 'ROWS', startIndex: 0, endIndex: 1 }, properties: { pixelSize: 42 }, fields: 'pixelSize' }
+  }, {
+    /* صف العناوين */
     repeatCell: {
-      range: { sheetId: gid, startRowIndex: ri, endRowIndex: ri + 1, startColumnIndex: from, endColumnIndex: to },
-      cell: { userEnteredFormat: { textFormat: { fontFamily: font } } },
-      fields: 'userEnteredFormat.textFormat.fontFamily'
+      range: { sheetId: gid, startRowIndex: 1, endRowIndex: 2, startColumnIndex: 0, endColumnIndex: cols },
+      cell: { userEnteredFormat: {
+        backgroundColor: rgbOf(ST.blue),
+        verticalAlignment: 'MIDDLE',
+        horizontalAlignment: 'RIGHT',
+        textFormat: { bold: true, fontFamily: FONT_AR, fontSize: 11, foregroundColor: rgbOf('#FFFFFF') }
+      } },
+      fields: 'userEnteredFormat.backgroundColor,userEnteredFormat.verticalAlignment,userEnteredFormat.horizontalAlignment,userEnteredFormat.textFormat'
     }
+  }, {
+    updateDimensionProperties: { range: { sheetId: gid, dimension: 'ROWS', startIndex: 1, endIndex: 2 }, properties: { pixelSize: 30 }, fields: 'pixelSize' }
+  }, {
+    /* كل الجدول: خط Cairo، محاذاة يمين، ووسط رأسي */
+    repeatCell: {
+      range: { sheetId: gid, startRowIndex: 2, endRowIndex: rows, startColumnIndex: 0, endColumnIndex: cols },
+      cell: { userEnteredFormat: {
+        verticalAlignment: 'MIDDLE',
+        horizontalAlignment: 'RIGHT',
+        textFormat: { fontFamily: FONT_AR, fontSize: 11, foregroundColor: rgbOf(ST.ink) },
+        borders: { bottom: { style: 'SOLID', color: rgbOf('#E6EDF7') } }
+      } },
+      fields: 'userEnteredFormat.verticalAlignment,userEnteredFormat.horizontalAlignment,userEnteredFormat.textFormat,userEnteredFormat.borders'
+    }
+  }, {
+    /* عمود القيمة: أرقام زرقاء بولد في النص */
+    repeatCell: {
+      range: { sheetId: gid, startRowIndex: 2, endRowIndex: rows, startColumnIndex: 2, endColumnIndex: 3 },
+      cell: { userEnteredFormat: {
+        horizontalAlignment: 'CENTER',
+        textFormat: { bold: true, fontFamily: FONT_AR, fontSize: 12, foregroundColor: rgbOf(ST.blue) }
+      } },
+      fields: 'userEnteredFormat.horizontalAlignment,userEnteredFormat.textFormat'
+    }
+  }, {
+    /* عمود البند: يلتف لو طويل */
+    repeatCell: {
+      range: { sheetId: gid, startRowIndex: 2, endRowIndex: rows, startColumnIndex: 0, endColumnIndex: 2 },
+      cell: { userEnteredFormat: { wrapStrategy: 'WRAP' } },
+      fields: 'userEnteredFormat.wrapStrategy'
+    }
+  }, {
+    /* عمود القسم بلون باهت */
+    repeatCell: {
+      range: { sheetId: gid, startRowIndex: 2, endRowIndex: rows, startColumnIndex: 0, endColumnIndex: 1 },
+      cell: { userEnteredFormat: { textFormat: { bold: true, fontFamily: FONT_AR, fontSize: 11, foregroundColor: rgbOf(ST.muted) } } },
+      fields: 'userEnteredFormat.textFormat'
+    }
+  }];
+
+  /* تظليل الصفوف بالتبادل */
+  for (let ri = 2; ri < rows; ri++) {
+    if ((ri - 2) % 2 === 1) {
+      requests.push({
+        repeatCell: {
+          range: { sheetId: gid, startRowIndex: ri, endRowIndex: ri + 1, startColumnIndex: 0, endColumnIndex: cols },
+          cell: { userEnteredFormat: { backgroundColor: rgbOf('#F7FAFF') } },
+          fields: 'userEnteredFormat.backgroundColor'
+        }
+      });
+    }
+  }
+
+  requests.push({
+    updateDimensionProperties: { range: { sheetId: gid, dimension: 'ROWS', startIndex: 2, endIndex: rows }, properties: { pixelSize: 27 }, fields: 'pixelSize' }
   });
-  for (let ri = 1; ri < rows && requests.length < 180; ri++) {
-    let run = null;
-    for (let ci = 0; ci <= cols && requests.length < 180; ci++) {
-      const val = ci < cols ? (grid[ri][ci] || '') : '';
-      const font = !val ? '' : (hasArabic(val) ? FONT_AR : FONT_LATIN);
-      if (run && run.font === font) { run.end = ci + 1; continue; }
-      if (run && run.font) addRun(ri, run.start, run.end, run.font);
-      run = { font, start: ci, end: ci + 1 };
+
+  const widths = [200, 380, 90];
+  widths.forEach((px, ci) => requests.push({
+    updateDimensionProperties: {
+      range: { sheetId: gid, dimension: 'COLUMNS', startIndex: ci, endIndex: ci + 1 },
+      properties: { pixelSize: px },
+      fields: 'pixelSize'
     }
-    if (run && run.font) addRun(ri, run.start, run.end, run.font);
-  }
-  /* عرض الأعمدة على قد المحتوى (Cairo عريض، فبندي هامش) */
-  for (let ci = 0; ci < cols; ci++) {
-    let maxLen = 0;
-    for (let ri = 0; ri < rows; ri++) maxLen = Math.max(maxLen, String((grid[ri] && grid[ri][ci]) || '').length);
-    const px = Math.max(70, Math.min(280, Math.round(maxLen * 9 + 26)));
-    requests.push({
-      updateDimensionProperties: {
-        range: { sheetId: gid, dimension: 'COLUMNS', startIndex: ci, endIndex: ci + 1 },
-        properties: { pixelSize: px },
-        fields: 'pixelSize'
-      }
-    });
-  }
+  }));
 
   const r = await googleApiFetch(env, SHEETS_API + '/' + encodeURIComponent(spreadsheetId) + ':batchUpdate', {
     method: 'POST',
@@ -3901,7 +4100,7 @@ async function sheetsFormat(env, spreadsheetId, text) {
     body: JSON.stringify({ requests })
   });
   const d = await r.json().catch(() => null);
-  return { ok: !!d, rows, cols, rtl, requests: requests.length };
+  return { ok: !!d, rows, cols, requests: requests.length };
 }
 
 /* الشرائح: أول شريحة عنوان، وكل بلوك بعده شريحة بعنوان ونقط */
@@ -4020,19 +4219,24 @@ async function toolMakeFile(env, a) {
   let source = null;
   let notes = [];
 
-  if (format === 'pdf' || format === 'docx') {
-    source = await driveCreateNative(env, title, 'application/vnd.google-apps.document', text, 'text/plain');
+  if (format === 'pdf' || format === 'pptx') {
+    const pg = await slidesStyledPage(env, title, text);
+    source = { id: pg.id, name: title, link: 'https://docs.google.com/presentation/d/' + pg.id + '/edit', where: 'slides' };
+    notes.push('ستايل MONO: كروت وأيقونات وألوان');
+  } else if (format === 'docx') {
+    const blocks = parseStyledBlocks(text);
+    source = await driveCreateNative(env, title, 'application/vnd.google-apps.document', buildDocText(title, blocks), 'text/plain');
     try {
       const f = await docsFormat(env, source.id);
       if (!f.ok) notes.push('تنسيق النص ما اكتملش');
-      else notes.push('خط ' + FONT_AR + ' للعربي و' + FONT_LATIN + ' للإنجليزي');
+      else notes.push('ستايل MONO: خط ' + FONT_AR + ' للعربي و' + FONT_LATIN + ' للإنجليزي');
     } catch (e) { notes.push('تنسيق النص ما اكتملش'); }
   } else if (format === 'xlsx') {
-    const rows = text.split('\n').filter((l) => l.trim()).length;
-    const cols = (text.split('\n')[0] || '').split(/[,\t;]/).length;
-    source = await driveCreateNative(env, title, 'application/vnd.google-apps.spreadsheet', text, 'text/csv');
-    try { await sheetsFormat(env, source.id, text); } catch (e) { notes.push('تنسيق الجدول اتخطى: ' + String((e && e.message) || e).slice(0, 140)); }
-    notes.push(rows + ' صف × ' + cols + ' عمود');
+    const blocks = parseStyledBlocks(text);
+    const grid = buildSheetGrid(title, blocks);
+    source = await driveCreateNative(env, title, 'application/vnd.google-apps.spreadsheet', toCsv(grid), 'text/csv');
+    try { await sheetsFormat(env, source.id, title, blocks); } catch (e) { notes.push('تنسيق الجدول اتخطى: ' + String((e && e.message) || e).slice(0, 140)); }
+    notes.push(grid.length + ' صف × 3 أعمدة: القسم · البند · القيمة');
   } else {
     const blocks = parseSlideBlocks(text);
     if (!blocks.length) throw new Error('محتاج محتوى الشرائح');
@@ -4062,6 +4266,214 @@ async function toolMakeFile(env, a) {
     notes: notes.filter(Boolean),
     note: 'الملف اتبعت في تيليجرام، والمستند الأصلي محفوظ على درايف لو حب يعدّل عليه.'
   };
+}
+
+/* ---------- ستايل MONO (نسخة ٢): كروت وأيقونات وألوان ---------- */
+const ST = {
+  blue: '#2F6BFF', blueSoft: '#EAF1FF', ink: '#0F1B2D', muted: '#67758C', muted2: '#7C8AA0',
+  page: '#F4F7FC', card: '#FFFFFF', border: '#EDF1F8', altBg: '#EAF1FF', altBorder: '#D8E5FF',
+  teal: '#12A46B', tealBg: '#E9F7F1', orange: '#E07A15', orangeBg: '#FDF0E4', rule: '#EFF3FA', foot: '#8A97AC'
+};
+
+function rgbOf(hex) {
+  const h = String(hex || '#000000').replace('#', '');
+  return {
+    red: parseInt(h.slice(0, 2), 16) / 255,
+    green: parseInt(h.slice(2, 4), 16) / 255,
+    blue: parseInt(h.slice(4, 6), 16) / 255
+  };
+}
+
+function solid(hex) { return { solidFill: { color: { rgbColor: rgbOf(hex) } } }; }
+
+/* مقاس الشريحة: 16:9 الافتراضي في جوجل سلايدز = 10×5.625 بوصة = 960×540 بكسل */
+const PAGE_W = 960;
+const PAGE_H = 540;
+const EMU_PER_PX = 9525;      // 9144000 / 960
+
+function emu(px) { return Math.round(px * EMU_PER_PX); }
+
+/* تقسيم المحتوى لبلوكات: عنوان قسم + عناصر، أو أرقام KPI */
+function parseStyledBlocks(text) {
+  const blocks = [];
+  const chunks = String(text || '').split(/\n\s*\n/);
+  for (const raw of chunks) {
+    const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) continue;
+    const bullets = lines.filter((l) => /^[-•*·]\s+/.test(l));
+    const plain = lines.filter((l) => !/^[-•*·]\s+/.test(l));
+    const kpi = lines.every((l) => /^\s*[\d٠-٩]{1,6}\s+\S/.test(l));
+    if (kpi) {
+      blocks.push({ kind: 'kpi', items: lines.map((l) => {
+        const m = l.match(/^\s*([\d٠-٩]{1,6})\s+(.+)$/);
+        return { value: m ? m[1] : l, label: m ? m[2] : '' };
+      }) });
+      continue;
+    }
+    if (bullets.length) {
+      blocks.push({ kind: 'list', title: plain[0] || '', items: bullets.map((b) => b.replace(/^[-•*·]\s+/, '')) });
+      const extra = plain.slice(1);
+      if (extra.length) blocks.push({ kind: 'para', lines: extra });
+    } else if (plain.length === 1) {
+      blocks.push({ kind: 'para', lines: plain });
+    } else {
+      blocks.push({ kind: 'list', title: plain[0], items: plain.slice(1) });
+    }
+  }
+  return blocks;
+}
+
+function slideObjId(prefix, i) { return 'mono' + prefix + i; }
+
+/* أدوات بناء عناصر الشرائح */
+function addShape(reqs, o) {
+  const shape = {
+    objectId: o.id,
+    shapeType: o.type || 'ROUND_RECTANGLE',
+    elementProperties: {
+      pageObjectId: o.page,
+      size: { width: { magnitude: emu(o.w), unit: 'EMU' }, height: { magnitude: emu(o.h), unit: 'EMU' } },
+      transform: { scaleX: 1, scaleY: 1, translateX: emu(o.x), translateY: emu(o.y), unit: 'EMU' }
+    }
+  };
+  reqs.push({ createShape: { objectId: o.id, shapeType: shape.shapeType, elementProperties: shape.elementProperties } });
+  const props = {};
+  if (o.fill) props.shapeBackgroundFill = solid(o.fill);
+  else props.shapeBackgroundFill = { propertyState: 'NOT_RENDERED' };
+  if (o.line) {
+    props.outline = { outlineFill: solid(o.line), weight: { magnitude: o.lineW || 1, unit: 'PT' } };
+  } else {
+    props.outline = { propertyState: 'NOT_RENDERED' };
+  }
+  if (o.shadow) {
+    props.shadow = {
+      alignment: 'BOTTOM_CENTER',
+      blurRadius: { magnitude: 16, unit: 'PT' },
+      alpha: 0.12,
+      color: { rgbColor: rgbOf('#142850') },
+      transform: { scaleX: 1, scaleY: 1, translateX: 0, translateY: 38100, unit: 'EMU' }
+    };
+  }
+  if (Object.keys(props).length) reqs.push({ updateShapeProperties: { objectId: o.id, shapeProperties: props, fields: Object.keys(props).join(',') } });
+}
+
+function addText(reqs, o) {
+  const id = o.id;
+  reqs.push({ createShape: {
+    objectId: id,
+    shapeType: 'TEXT_BOX',
+    elementProperties: {
+      pageObjectId: o.page,
+      size: { width: { magnitude: emu(o.w), unit: 'EMU' }, height: { magnitude: emu(o.h), unit: 'EMU' } },
+      transform: { scaleX: 1, scaleY: 1, translateX: emu(o.x), translateY: emu(o.y), unit: 'EMU' }
+    }
+  } });
+  reqs.push({ updateShapeProperties: { objectId: id, shapeProperties: { shapeBackgroundFill: { propertyState: 'NOT_RENDERED' }, outline: { propertyState: 'NOT_RENDERED' } }, fields: 'shapeBackgroundFill,outline' } });
+  reqs.push({ insertText: { objectId: id, text: String(o.text || ' '), insertionIndex: 0 } });
+  const style = {
+    weightedFontFamily: { fontFamily: FONT_AR, weight: o.bold ? 700 : 400 },
+    fontSize: { magnitude: o.size || 14, unit: 'PT' },
+    foregroundColor: { opaqueColor: { rgbColor: rgbOf(o.color || ST.ink) } },
+    bold: !!o.bold
+  };
+  reqs.push({ updateTextStyle: { objectId: id, textRange: { type: 'ALL' }, style, fields: 'weightedFontFamily,fontSize,foregroundColor,bold' } });
+  reqs.push({ updateParagraphStyle: { objectId: id, textRange: { type: 'ALL' }, style: { alignment: o.align || 'START', direction: o.rtl === false ? 'LEFT_TO_RIGHT' : 'RIGHT_TO_LEFT' }, fields: 'alignment,direction' } });
+  for (const r of scriptRanges(String(o.text || ''), 0).filter((x) => x.kind === 2).slice(0, 30)) {
+    reqs.push({ updateTextStyle: {
+      objectId: id,
+      textRange: { type: 'FIXED_RANGE', startIndex: r.startIndex, endIndex: r.endIndex },
+      style: { weightedFontFamily: { fontFamily: FONT_LATIN, weight: o.bold ? 700 : 400 } },
+      fields: 'weightedFontFamily'
+    } });
+  }
+}
+
+/* صفحة كاملة بالستايل على شريحة واحدة (16:9) */
+async function slidesStyledPage(env, title, text) {
+  const cr = await googleApiFetch(env, SLIDES_API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title })
+  });
+  const pres = await cr.json().catch(() => null);
+  const pid = (pres && pres.presentationId) || '';
+  if (!pid) throw new Error('مقدرتش أعمل العرض');
+  const page = ((pres.slides && pres.slides[0] && pres.slides[0].objectId) || 'p1');
+
+  const reqs = [];
+  let n = 0;
+  const id = (p) => slideObjId(p, n++);
+  const M = 36;
+  const W = PAGE_W - M * 2;
+
+  /* الخلفية */
+  addShape(reqs, { id: id('bg'), page, x: 0, y: 0, w: PAGE_W, h: PAGE_H, fill: ST.page, type: 'RECTANGLE' });
+
+  /* الهيدر: لوجو يمين + شيب تاريخ شمال */
+  addShape(reqs, { id: id('logo'), page, x: PAGE_W - M - 72, y: 26, w: 72, h: 33, fill: ST.blue, shadow: true });
+  addText(reqs, { id: id('logot'), page, x: PAGE_W - M - 72, y: 35, w: 72, h: 18, text: 'MONO', size: 9, bold: true, color: '#FFFFFF', align: 'CENTER' });
+  addText(reqs, { id: id('who'), page, x: PAGE_W - M - 72 - 120, y: 29, w: 112, h: 30, text: 'MONO · تقرير أسبوعي', size: 7, bold: true, color: ST.ink });
+  addShape(reqs, { id: id('datec'), page, x: M, y: 27, w: 145, h: 27, fill: '#FFFFFF', line: '#E2E9F4', shadow: true });
+  addText(reqs, { id: id('datet'), page, x: M, y: 33, w: 145, h: 18, text: arabicDate(), size: 7.5, color: '#41506A', align: 'CENTER' });
+
+  /* العنوان */
+  addText(reqs, { id: id('h1'), page, x: M, y: 72, w: W, h: 40, text: title, size: 22, bold: true, color: ST.ink });
+  addText(reqs, { id: id('sub'), page, x: M, y: 114, w: W, h: 18, text: 'إعداد MONO · تقرير أسبوعي', size: 8, color: ST.muted });
+
+  const blocks = parseStyledBlocks(text);
+  let y = 144;
+
+  /* صف الأرقام */
+  const kpi = blocks.find((b) => b.kind === 'kpi');
+  if (kpi) {
+    const items = kpi.items.slice(0, 3);
+    const gap = 12;
+    const cw = (W - gap * (items.length - 1)) / items.length;
+    const tint = [[ST.blueSoft, ST.blue], [ST.tealBg, ST.teal], [ST.orangeBg, ST.orange]];
+    items.forEach((it, i) => {
+      const x = PAGE_W - M - cw - i * (cw + gap);
+      addShape(reqs, { id: id('kc'), page, x, y, w: cw, h: 96, fill: '#FFFFFF', line: ST.border, shadow: true });
+      addShape(reqs, { id: id('ki'), page, x: x + cw - 16 - 30, y: y + 14, w: 30, h: 30, fill: tint[i % 3][0] });
+      addText(reqs, { id: id('kn'), page, x: x + 15, y: y + 33, w: cw - 30, h: 32, text: it.value, size: 20, bold: true, color: ST.ink, align: 'START' });
+      addText(reqs, { id: id('kl'), page, x: x + 15, y: y + 65, w: cw - 30, h: 18, text: it.label, size: 7.5, color: ST.muted, align: 'START' });
+    });
+    y += 96 + 14;
+  }
+
+  /* الكروت */
+  const rest = blocks.filter((b) => b.kind !== 'kpi').slice(0, 2);
+  const gapX = 12;
+  const cw = rest.length > 1 ? (W - gapX) / 2 : W;
+  const cardH = PAGE_H - y - 46;
+  rest.forEach((b, bi) => {
+    const items = (b.kind === 'list' ? b.items : (b.lines || [])).slice(0, 5);
+    const alt = bi === 1 && rest.length > 1;
+    const x = rest.length > 1 ? (PAGE_W - M - cw - bi * (cw + gapX)) : M;
+    addShape(reqs, { id: id('cd'), page, x, y, w: cw, h: cardH, fill: alt ? ST.altBg : '#FFFFFF', line: alt ? ST.altBorder : ST.border, shadow: !alt });
+    addShape(reqs, { id: id('bar'), page, x: x + cw - 21 - 4, y: y + 18, w: 4, h: 20, fill: alt ? ST.ink : ST.blue });
+    addText(reqs, { id: id('ch'), page, x: x + 18, y: y + 16, w: cw - 21 - 4 - 18 - 10, h: 24, text: b.title || 'ملاحظات', size: 11, bold: true, color: ST.ink });
+    const rowH = Math.min(34, Math.floor((cardH - 52) / Math.max(1, items.length)));
+    items.forEach((it, i) => {
+      const ry = y + 48 + i * rowH;
+      addShape(reqs, { id: id('ic'), page, x: x + cw - 21 - 20, y: ry + 3, w: 20, h: 20, fill: alt ? ST.ink : ST.blueSoft, type: 'ELLIPSE' });
+      addText(reqs, { id: id('ich'), page, x: x + cw - 21 - 20, y: ry + 6, w: 20, h: 14, text: alt ? '→' : '✓', size: 6, bold: true, color: alt ? '#FFFFFF' : ST.blue, align: 'CENTER' });
+      addText(reqs, { id: id('it'), page, x: x + 18, y: ry + 2, w: cw - 21 - 20 - 18 - 20, h: rowH - 2, text: it, size: 8.5, color: ST.ink });
+    });
+  });
+
+  /* الفوتر */
+  addShape(reqs, { id: id('fdot'), page, x: PAGE_W - M - 6, y: PAGE_H - 30, w: 6, h: 6, fill: '#C6D3E6', type: 'ELLIPSE' });
+  addText(reqs, { id: id('ft'), page, x: PAGE_W - M - 6 - 70, y: PAGE_H - 34, w: 66, h: 16, text: 'MONO', size: 6.5, bold: true, color: ST.foot });
+  addText(reqs, { id: id('fd'), page, x: M, y: PAGE_H - 34, w: 160, h: 16, text: isoDate(), size: 6.5, bold: true, color: ST.foot });
+
+  const r = await googleApiFetch(env, SLIDES_API + '/' + encodeURIComponent(pid) + ':batchUpdate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ requests: reqs })
+  });
+  const d = await r.json().catch(() => null);
+  if (!d || !d.presentationId) throw new Error('مقدرتش أظبط الصفحة');
+  return { id: pid, shapes: reqs.length };
 }
 
 /* ---------- Zernio (نشر وجدولة) ---------- */
