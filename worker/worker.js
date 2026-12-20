@@ -1663,12 +1663,15 @@ async function googleStatus(env) {
   let g = null;
   try { g = await env.MONO_KV.get(OAUTH_KEY, 'json'); } catch (e) { g = null; }
   const scope = String((g && g.scope) || '');
+  /* التوكن القديم (قبل v79) مكنش بيتخزن معاه scope، فبنفترض إنه كان على
+     drive.appdata + calendar.events بس (دي اللي كان بيطلبها) — لحد ما يعيد /auth. */
+  const legacy = !scope && !!(g && g.refresh_token);
   return {
     linked: !!(g && g.refresh_token),
     scopes: scope.split(/\s+/).filter(Boolean),
     gmail: hasScope(scope, SCOPE_GMAIL_READ) && hasScope(scope, SCOPE_GMAIL_DRAFT),
-    appdata: hasScope(scope, SCOPE_APPDATA),
-    calendar: hasScope(scope, SCOPE_CALENDAR)
+    appdata: legacy || hasScope(scope, SCOPE_APPDATA),
+    calendar: legacy || hasScope(scope, SCOPE_CALENDAR)
   };
 }
 
