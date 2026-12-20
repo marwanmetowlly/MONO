@@ -500,8 +500,8 @@ const CHESS = (function () {
       <div class="sn-hud">
         <div class="sn-hud-i" style="flex:1.4"><span class="muted">الحالة</span><b id="chStatus" style="font-size:15px">دورك</b></div>
         <div class="sn-hud-i"><span class="muted">الحركات</span><b id="chMoves">0</b></div>
-        <div class="sn-hud-i"><span class="muted">صيدك</span><b id="chMine">0</b></div>
-        <div class="sn-hud-i"><span class="muted">صيده</span><b id="chTheirs">0</b></div>
+        <div class="sn-hud-i"><span class="muted" style="font-size:11px">قطع كسبتها</span><b id="chMine">0</b></div>
+        <div class="sn-hud-i"><span class="muted" style="font-size:11px">قطع خسرتها</span><b id="chTheirs">0</b></div>
       </div>
       <div class="ch-wrap">
         <div class="ch-board" id="chBoard"></div>
