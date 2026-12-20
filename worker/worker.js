@@ -35,15 +35,16 @@ const MEM_SUMMARY_CHARS = 1200;
 
 /* ---------- درايف (ذاكرة التطبيق المشتركة) ---------- */
 /* الصلاحيات اللي البوت بيطلبها مرة واحدة من /auth:
-   - drive: قراءة ملفات مروان في درايف وكتابة نص في ملف (drive.appdata داخلة جواها)
+   - drive.appdata: ملفات البوت المخفية في درايف (mono-memory.json / mono-telegram.json) — دي اللي شغالة من الأول
    - gmail.readonly: قراءة الإيميلات والمرفقات
    - gmail.compose: إنشاء مسودات بس — الكود ده مابيبعتش إيميل خالص
-   - calendar.events: المواعيد */
-const SCOPE_DRIVE = 'https://www.googleapis.com/auth/drive';
+   - calendar.events: المواعيد
+   ملحوظة: مفيش صلاحية drive كاملة — البوت مش شايف ملفات مروان العادية، بس ملفاته هو. */
+const SCOPE_APPDATA = 'https://www.googleapis.com/auth/drive.appdata';
 const SCOPE_GMAIL_READ = 'https://www.googleapis.com/auth/gmail.readonly';
 const SCOPE_GMAIL_DRAFT = 'https://www.googleapis.com/auth/gmail.compose';
 const SCOPE_CALENDAR = 'https://www.googleapis.com/auth/calendar.events';
-const GOOGLE_SCOPES = [SCOPE_DRIVE, SCOPE_GMAIL_READ, SCOPE_GMAIL_DRAFT, SCOPE_CALENDAR];
+const GOOGLE_SCOPES = [SCOPE_APPDATA, SCOPE_GMAIL_READ, SCOPE_GMAIL_DRAFT, SCOPE_CALENDAR];
 const DRIVE_SCOPE = GOOGLE_SCOPES.join(' ');
 const OAUTH_KEY = 'oauth:google';            // {refresh_token, access_token, expires_at}
 const OAUTH_STATE_KEY = 'oauth:state';       // حالة مؤقتة للتحقق من الـcallback
@@ -463,11 +464,11 @@ async function onCommand(env, chatId, cmd, rest) {
       await tg(env, 'sendMessage', {
         chat_id: chatId,
         disable_web_page_preview: true,
-        text: '🔗 ربط جوجل (درايف + جيميل + كالندر):\n' + WORKER_URL + '/auth\n\n' +
+        text: '🔗 ربط جوجل (جيميل + كالندر):\n' + WORKER_URL + '/auth\n\n' +
           'هتفتح شاشة جوجل وتختار حساب digital.mktg.journey. لو ظهرت شاشة "Google hasn\'t verified this app" دوس Advanced ← Go to MONO (unsafe) ← Continue.\n' +
           'بعد الموافقة هتوصلك رسالة هنا إن الربط تمام.\n\n' +
           'الحالة دلوقتي: ' + (gs.linked
-            ? 'جيميل ' + (gs.gmail ? '✅' : '❌') + ' · درايف ' + (gs.drive ? '✅' : '❌') + ' · كالندر ' + (gs.calendar ? '✅' : '❌')
+            ? 'جيميل ' + (gs.gmail ? '✅' : '❌') + ' · كالندر ' + (gs.calendar ? '✅' : '❌')
             : 'مفيش ربط جوجل محفوظ')
       });
     } else if (cmd === '/apps') {
@@ -529,7 +530,7 @@ async function onCommand(env, chatId, cmd, rest) {
           '🧩 /apps التطبيقات المربوطة · 📊 /balance الرصيد والاستهلاك\n' +
           '🔎 /find بحث في المحادثات والمهام والسجل · 💾 /save احفظ فكرة\n' +
           '⏰ /remind تذكير · 🗓 /summary ملخص الأسبوع\n' +
-          '📱 /app رابط التطبيق · 🔗 /auth ربط صلاحيات جوجل (جيميل + درايف)\n' +
+          '📱 /app رابط التطبيق · 🔗 /auth ربط صلاحيات جوجل (جيميل)\n' +
           '🧠 /memory اللي فاكره عنك · /forget امسحه\n' +
           '🔁 /reset امسح آخر 10 رسايل · 🔊 /voice on|off · 🙂 /stickers on|off\n\n' +
           'والأزرار تحت خانة الكتابة بتعمل نفس الحاجات.'
@@ -804,7 +805,6 @@ const APP_LIST = [
   { key: 'ticktick', label: 'TickTick', emoji: '✅', what: 'مشاريع TickTick، مهامها، وإضافة مهمة بموعد.' },
   { key: 'calendar', label: 'Google Calendar', emoji: '📅', what: 'مواعيد النهاردة والجاي، وإضافة موعد.' },
   { key: 'gmail', label: 'Gmail', emoji: '✉️', what: 'ملخص الجديد، بحث، قراءة إيميل ومرفقاته، ورد كمسودة (مش إرسال).' },
-  { key: 'drive', label: 'Google Drive', emoji: '📂', what: 'بحث في ملفاتك وقراءتها، وحفظ نص في ملف.' },
   { key: 'pixabay', label: 'Pixabay', emoji: '🔍', what: 'بحث صور وفيديو مجاني مع اسم المصوّر.' },
   { key: 'buffer', label: 'Buffer', emoji: '🔁', what: 'قنوات Buffer والبوستات المجدولة (قراءة بس).' },
   { key: 'eleven', label: 'ElevenLabs', emoji: '🎙', what: 'التعليق الصوتي، والرصيد المتبقي من الاشتراك.' },
@@ -827,8 +827,7 @@ async function appStatus(env) {
     github: !!envStr(env, 'GITHUB_TOKEN'),
     ticktick: false,
     calendar: false,
-    gmail: false,
-    drive: false
+    gmail: false
   };
   try {
     const t = await env.MONO_KV.get(TT_OAUTH_KEY, 'json');
@@ -838,7 +837,6 @@ async function appStatus(env) {
     const gs = await googleStatus(env);
     st.calendar = gs.linked && gs.calendar;
     st.gmail = gs.linked && gs.gmail;
-    st.drive = gs.linked && gs.drive;
   } catch (e) { /* KV مش متاح */ }
   return st;
 }
@@ -873,7 +871,6 @@ async function appDetail(env, key) {
     const why = a.key === 'ticktick' ? 'مفيش توكن TickTick محفوظ (محتاج ربط OAuth من /ticktick/start)'
       : a.key === 'calendar' ? 'مفيش ربط جوجل محفوظ (محتاج /auth)'
       : a.key === 'gmail' ? 'محتاج توافق جوجل على صلاحية جيميل (اكتب /auth ووافق)'
-      : a.key === 'drive' ? 'محتاج توافق جوجل على صلاحية درايف (اكتب /auth ووافق)'
       : 'مفيش مفتاح متظبط على السيرفر';
     return a.emoji + ' ' + a.label + '\nمش متظبط دلوقتي: ' + why + '.';
   }
@@ -903,16 +900,6 @@ async function appDetail(env, key) {
     } else if (a.key === 'gmail') {
       const u = await gmailList(env, 'is:unread in:inbox', 1);
       lines.push('غير المقروء في الإنبوكس: ~' + num(u.estimatedTotal));
-    } else if (a.key === 'drive') {
-      const r = await googleApiFetch(env, DRIVE_API + '/about?fields=' + encodeURIComponent('user(emailAddress),storageQuota(usage,limit)'));
-      const d = await r.json().catch(() => null);
-      const q = (d && d.storageQuota) || {};
-      if (d && d.user && d.user.emailAddress) lines.push('الحساب: ' + d.user.emailAddress);
-      if (q.limit) {
-        const gb = (n) => Math.round(Number(n || 0) / 1073741824 * 10) / 10;
-        const used = Number(q.usage || 0);
-        lines.push('المساحة: ' + (used < 1073741824 ? Math.round(used / 1048576) + ' ميجا' : gb(used) + ' جيجا') + ' من ' + gb(q.limit) + ' جيجا');
-      }
     }
   } catch (e) {
     lines.push('مقدرتش أسأل التطبيق دلوقتي: ' + String((e && e.message) || e).slice(0, 120));
@@ -1680,7 +1667,7 @@ async function googleStatus(env) {
     linked: !!(g && g.refresh_token),
     scopes: scope.split(/\s+/).filter(Boolean),
     gmail: hasScope(scope, SCOPE_GMAIL_READ) && hasScope(scope, SCOPE_GMAIL_DRAFT),
-    drive: hasScope(scope, SCOPE_DRIVE),
+    appdata: hasScope(scope, SCOPE_APPDATA),
     calendar: hasScope(scope, SCOPE_CALENDAR)
   };
 }
@@ -2301,10 +2288,10 @@ async function webhookStatus(url, env) {
   }
   try {
     const info = await tg(env, 'getWebhookInfo', {});
-    let gs = { linked: false, scopes: [], gmail: false, drive: false, calendar: false };
+    let gs = { linked: false, scopes: [], gmail: false, appdata: false, calendar: false };
     try { gs = await googleStatus(env); } catch (e) { /* KV مش متاح */ }
     return text(JSON.stringify(Object.assign({}, info, {
-      google: { linked: gs.linked, scopes: gs.scopes, gmail: gs.gmail, drive: gs.drive, calendar: gs.calendar }
+      google: { linked: gs.linked, scopes: gs.scopes, gmail: gs.gmail, appdata: gs.appdata, calendar: gs.calendar }
     }), null, 2));
   } catch (e) {
     return text('خطأ: ' + ((e && e.message) || ''), 500);
@@ -2556,7 +2543,7 @@ function isYoutubeUrl(s) { const t = String(s || '').trim(); YT_RE.lastIndex = 0
 
 /* ---------- أدوات حقيقية: Trello + Pixabay (function calling) ---------- */
 const TOOL_ROUNDS_MAX = 4;                     // أقصى 4 دورات أدوات في الرسالة الواحدة (جيميل محتاجة بحث ← قراءة ← مسودة)
-const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيوصلك مرفق كفيديو، فمتستدعيش web_read عليه أبدًا واستخدم محتواه (الصوت والصورة) في الرد. لو مش شايف محتوى الفيديو لأي سبب، قول صريح: «مقدرتش أشوف الفيديو، وده اللي فهمته من العنوان والوصف بس» — ومتقولش أبدًا إنك شاهدت فيديو مش شايفه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.\n\nعندك كمان جيميل: gmail_inbox (الجديد/غير المقروء)، gmail_search، gmail_read (إيميل كامل + مرفقاته)، gmail_attachment، وgmail_draft. قاعدة صارمة: إنت مابتبعتش إيميل أبدًا ومتقولش إنك بعتت — كل اللي تعمله مسودة، وقبل ما تعملها اعرض النص على مروان واستنى موافقته. ودرايف: drive_find وdrive_read وdrive_save (لو الملف موجود مش بتكتب فوقه غير لما مروان يقول، وساعتها update=true). لو أي أداة جيميل/درايف رجّعت خطأ صلاحية أو تفعيل، قول لمروان إنه محتاج يفتح /auth (أو لينك التفعيل اللي رجع) وكمل عادي.';
+const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيوصلك مرفق كفيديو، فمتستدعيش web_read عليه أبدًا واستخدم محتواه (الصوت والصورة) في الرد. لو مش شايف محتوى الفيديو لأي سبب، قول صريح: «مقدرتش أشوف الفيديو، وده اللي فهمته من العنوان والوصف بس» — ومتقولش أبدًا إنك شاهدت فيديو مش شايفه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.\n\nعندك كمان جيميل: gmail_inbox (الجديد/غير المقروء)، gmail_search، gmail_read (إيميل كامل + مرفقاته)، gmail_attachment، وgmail_draft. قاعدة صارمة: إنت مابتبعتش إيميل أبدًا ومتقولش إنك بعتت — كل اللي تعمله مسودة، وقبل ما تعملها اعرض النص على مروان واستنى موافقته. لو أي أداة جيميل رجّعت خطأ صلاحية أو تفعيل، قول لمروان إنه محتاج يفتح /auth (أو لينك التفعيل اللي رجع) وكمل عادي.';
 
 const TOOL_DECLS = [
   { name: 'trello_boards', description: 'بوردات Trello المفتوحة في حساب مروان.', parameters: { type: 'OBJECT', properties: {} } },
@@ -2586,9 +2573,6 @@ const TOOL_DECLS = [
   { name: 'gmail_read', description: 'قراءة إيميل واحد كامل (نص الرسالة + قايمة المرفقات) بالـid أو بالبحث عنه.', parameters: { type: 'OBJECT', properties: { message: { type: 'STRING', description: 'id الإيميل، أو نص تدور بيه عليه (زي اسم المرسل أو الموضوع)' } }, required: ['message'] } },
   { name: 'gmail_attachment', description: 'قراءة مرفق نصي من إيميل (txt/csv/md/json/html). المرفقات التانية زي PDF مش بتنفع هنا.', parameters: { type: 'OBJECT', properties: { message: { type: 'STRING', description: 'id الإيميل من gmail_read' }, filename: { type: 'STRING', description: 'اسم المرفق' } }, required: ['message'] } },
   { name: 'gmail_draft', description: 'إنشاء مسودة في جيميل (مش إرسال). استخدمها لما مروان يوافق على نص الرد.', parameters: { type: 'OBJECT', properties: { to: { type: 'STRING', description: 'إيميل اللي هيتبعت له' }, subject: { type: 'STRING', description: 'الموضوع' }, body: { type: 'STRING', description: 'نص الرسالة' }, reply_to: { type: 'STRING', description: 'اختياري: id الإيميل اللي بنرد عليه عشان المسودة تتسلسل في نفس المحادثة' } }, required: ['to', 'body'] } },
-  { name: 'drive_find', description: 'بحث في ملفات درايف بالاسم (أحدث الأول).', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING', description: 'اسم الملف أو جزء منه' }, count: { type: 'NUMBER', description: 'عدد النتايج، الافتراضي 10' } }, required: ['query'] } },
-  { name: 'drive_read', description: 'قراءة ملف من درايف كنص: مستند جوجل أو شيت أو سلايدات أو ملف نصي.', parameters: { type: 'OBJECT', properties: { file: { type: 'STRING', description: 'اسم الملف أو الـid' } }, required: ['file'] } },
-  { name: 'drive_save', description: 'حفظ نص في ملف على درايف (ملف نصي جديد، أو تحديث ملف نصي موجود لو update=true).', parameters: { type: 'OBJECT', properties: { name: { type: 'STRING', description: 'اسم الملف (مثلاً خطة-ديسمبر.md)' }, content: { type: 'STRING', description: 'النص الكامل اللي هيتحفظ' }, folder: { type: 'STRING', description: 'اختياري: اسم فولدر (بيتعمل لو مش موجود)' }, update: { type: 'BOOLEAN', description: 'true = اكتب فوق ملف موجود بنفس الاسم' } }, required: ['name', 'content'] } },
   { name: 'pixabay_sfx', description: 'مؤثرات صوتية وموسيقى: بيرجّع لينك بحث جاهز على موقع Pixabay (sound-effects و music) مش نتايج صوت فعلية، لأن Pixabay مابيديش صوت عن طريق الـAPI.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING', description: 'كلمة البحث زي whoosh أو riser أو background music' } }, required: ['query'] } }
 ];
 
@@ -2736,9 +2720,6 @@ async function runTool(env, name, args, chatId) {
     if (name === 'gmail_read') return { ok: true, result: await toolGmailRead(env, a) };
     if (name === 'gmail_attachment') return { ok: true, result: await toolGmailAttachment(env, a) };
     if (name === 'gmail_draft') return { ok: true, result: await toolGmailDraft(env, a) };
-    if (name === 'drive_find') return { ok: true, result: await toolDriveFind(env, a) };
-    if (name === 'drive_read') return { ok: true, result: await toolDriveRead(env, a) };
-    if (name === 'drive_save') return { ok: true, result: await toolDriveSave(env, a) };
     if (name === 'buffer_channels') return { ok: true, result: await toolBufferChannels(env, a.account) };
     if (name === 'buffer_scheduled') return { ok: true, result: await toolBufferScheduled(env, a.account) };
     if (name === 'buffer_preview_post') return { ok: true, result: await toolBufferPreview(env, String(chatId || ''), a) };
@@ -3111,15 +3092,10 @@ async function toolCalAdd(env, a) {
   return { ok: true, id: (d && d.id) || '', title, start: startIso, end: endIso, duration_min: dur, link: (d && d.htmlLink) || '' };
 }
 
-/* ---------- جيميل + درايف (قراءة، ومسودات بس) ----------
-   جيميل: قراءة الرسائل والمرفقات النصية + إنشاء مسودة. مفيش إرسال خالص في الكود ده.
-   درايف: بحث وقراءة ملفات مروان، وحفظ نص في ملف (جديد أو تحديث ملف نصي موجود). */
+/* ---------- جيميل (قراءة، ومسودات بس) ----------
+   قراءة الرسائل والمرفقات النصية + إنشاء مسودة. مفيش إرسال خالص في الكود ده. */
 const GMAIL_API = 'https://gmail.googleapis.com/gmail/v1/users/me';
-const DRIVE_API = 'https://www.googleapis.com/drive/v3';
-const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
 const MAIL_BODY_CHARS = 6000;              // أقصى طول نص إيميل بنبعته للموديل
-const DRIVE_TEXT_CHARS = 8000;             // أقصى طول نص ملف من درايف
-const DRIVE_MAX_BYTES = 400000;            // أكبر ملف نصي نقراه كله
 const MAIL_LIST_MAX = 12;                  // أقصى عدد إيميلات في القايمة (كل واحد نداء زيادة)
 
 function utf8ToB64(text) {
@@ -3423,196 +3399,6 @@ async function toolGmailDraft(env, a) {
     subject,
     note: 'اتحفظت مسودة في جيميل — مفيش إرسال. مروان يراجعها ويبعتها بنفسه.'
   };
-}
-
-/* --- درايف --- */
-function driveTypeLabel(mt) {
-  const m = String(mt || '');
-  if (m === 'application/vnd.google-apps.document') return 'Google Doc';
-  if (m === 'application/vnd.google-apps.spreadsheet') return 'Google Sheet';
-  if (m === 'application/vnd.google-apps.presentation') return 'Google Slides';
-  if (m === 'application/vnd.google-apps.folder') return 'فولدر';
-  if (m === 'application/pdf') return 'PDF';
-  if (/^image\//.test(m)) return 'صورة';
-  if (/^video\//.test(m)) return 'فيديو';
-  if (/^text\//.test(m)) return 'نص';
-  return m || 'ملف';
-}
-
-function driveEscape(s) { return String(s || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
-
-function driveFileRow(f) {
-  return {
-    id: f.id,
-    name: f.name || '',
-    type: driveTypeLabel(f.mimeType),
-    mimeType: f.mimeType || '',
-    modified: String(f.modifiedTime || '').slice(0, 10),
-    size: Number(f.size || 0) || 0,
-    link: f.webViewLink || ''
-  };
-}
-
-async function driveSearch(env, query, count) {
-  const n = Math.min(20, Math.max(1, Math.round(Number(count) || 10)));
-  const params = new URLSearchParams({
-    q: "name contains '" + driveEscape(query) + "' and trashed=false",
-    pageSize: String(n),
-    orderBy: 'modifiedTime desc',
-    fields: 'files(id,name,mimeType,modifiedTime,size,webViewLink)'
-  });
-  const r = await googleApiFetch(env, DRIVE_API + '/files?' + params.toString());
-  const d = await r.json().catch(() => null);
-  return ((d && d.files) || []).map(driveFileRow);
-}
-
-async function toolDriveFind(env, a) {
-  const q = String(a.query || '').trim();
-  if (!q) throw new Error('محتاج اسم الملف أو جزء منه');
-  const files = await driveSearch(env, q, a.count);
-  return { query: q, count: files.length, files, note: files.length ? '' : 'مفيش ملف بالاسم ده.' };
-}
-
-async function driveResolveFile(env, ref) {
-  const s = String(ref || '').trim();
-  if (/^[A-Za-z0-9_-]{20,}$/.test(s)) {
-    try {
-      const r = await googleApiFetch(env, DRIVE_API + '/files/' + encodeURIComponent(s) + '?fields=id,name,mimeType,modifiedTime,size,webViewLink');
-      const d = await r.json().catch(() => null);
-      if (d && d.id) return d;
-    } catch (e) { /* يمكن ده اسم شبه الـid، نكمل بحث */ }
-  }
-  const files = await driveSearch(env, s, 20);
-  if (!files.length) return null;
-  const exact = files.find((f) => String(f.name).toLowerCase() === s.toLowerCase());
-  if (exact) return exact;
-  if (files.length === 1) return files[0];
-  throw new Error('في أكتر من ملف بالاسم ده: ' + files.map((f) => f.name).join(' / ') + ' — حدد اسم أدق');
-}
-
-async function toolDriveRead(env, a) {
-  const ref = String(a.file || '').trim();
-  if (!ref) throw new Error('محتاج اسم الملف أو الـid');
-  const meta = await driveResolveFile(env, ref);
-  if (!meta) throw new Error('مش لاقي ملف بالاسم: ' + ref);
-  const mt = String(meta.mimeType || '');
-  let text = '';
-  let how = '';
-  if (mt === 'application/vnd.google-apps.document') {
-    const r = await googleApiFetch(env, DRIVE_API + '/files/' + encodeURIComponent(meta.id) + '/export?mimeType=' + encodeURIComponent('text/plain'));
-    text = await r.text(); how = 'مستند جوجل → نص';
-  } else if (mt === 'application/vnd.google-apps.spreadsheet') {
-    const r = await googleApiFetch(env, DRIVE_API + '/files/' + encodeURIComponent(meta.id) + '/export?mimeType=' + encodeURIComponent('text/csv'));
-    text = await r.text(); how = 'شيت → CSV';
-  } else if (mt === 'application/vnd.google-apps.presentation') {
-    const r = await googleApiFetch(env, DRIVE_API + '/files/' + encodeURIComponent(meta.id) + '/export?mimeType=' + encodeURIComponent('text/plain'));
-    text = await r.text(); how = 'سلايدات → نص';
-  } else if (mt === 'application/vnd.google-apps.folder') {
-    throw new Error('ده فولدر مش ملف — استخدم drive_find');
-  } else if (/^text\/|json|xml|csv/i.test(mt) || /\.(txt|md|csv|json|html|log|srt|vtt)$/i.test(meta.name || '')) {
-    if (Number(meta.size || 0) > DRIVE_MAX_BYTES) throw new Error('الملف كبير (' + Math.round(Number(meta.size) / 1024) + ' كيلو) ومش هينفع أقراه كله هنا');
-    const r = await googleApiFetch(env, DRIVE_API + '/files/' + encodeURIComponent(meta.id) + '?alt=media');
-    text = await r.text();
-    if (/html/i.test(mt) || /\.html?$/i.test(meta.name || '')) text = mailHtmlToText(text);
-    how = 'ملف نصي';
-  } else if (mt === 'application/pdf') {
-    throw new Error('الملف PDF ومش بعرف أقرا PDF من درايف. نزّله وابعتهولي كملف في تيليجرام وأنا أقراه.');
-  } else {
-    throw new Error('نوع الملف (' + driveTypeLabel(mt) + ') مش نص فمش هقدر أقراه.');
-  }
-  return {
-    id: meta.id,
-    name: meta.name || '',
-    type: driveTypeLabel(mt),
-    how,
-    chars: text.length,
-    text: text.slice(0, DRIVE_TEXT_CHARS),
-    truncated: text.length > DRIVE_TEXT_CHARS
-  };
-}
-
-async function driveEnsureFolder(env, name) {
-  const params = new URLSearchParams({
-    q: "name='" + driveEscape(name) + "' and mimeType='application/vnd.google-apps.folder' and trashed=false",
-    pageSize: '1',
-    fields: 'files(id,name)'
-  });
-  const r = await googleApiFetch(env, DRIVE_API + '/files?' + params.toString());
-  const d = await r.json().catch(() => null);
-  const found = ((d && d.files) || [])[0];
-  if (found && found.id) return found.id;
-  const cr = await googleApiFetch(env, DRIVE_API + '/files?fields=id', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder' })
-  });
-  const c = await cr.json().catch(() => null);
-  return (c && c.id) || '';
-}
-
-async function driveFindByName(env, name, folder) {
-  let q = "name='" + driveEscape(name) + "' and trashed=false";
-  if (folder) {
-    const parentId = await driveEnsureFolder(env, folder);
-    if (parentId) q += " and '" + parentId + "' in parents";
-  }
-  const params = new URLSearchParams({ q, pageSize: '5', fields: 'files(id,name,mimeType,modifiedTime,size,webViewLink)' });
-  const r = await googleApiFetch(env, DRIVE_API + '/files?' + params.toString());
-  const d = await r.json().catch(() => null);
-  const files = ((d && d.files) || []).filter((f) => f.mimeType !== 'application/vnd.google-apps.folder');
-  return files[0] || null;
-}
-
-async function toolDriveSave(env, a) {
-  const name = String(a.name || '').trim();
-  const content = String(a.content == null ? '' : a.content);
-  if (!name) throw new Error('محتاج اسم الملف');
-  if (!content.trim()) throw new Error('محتاج المحتوى اللي هيتحفظ');
-  const folder = String(a.folder || '').trim();
-  const update = a.update === true;
-  const existing = await driveFindByName(env, name, folder);
-  if (existing && !update) {
-    return {
-      ok: false,
-      exists: true,
-      id: existing.id,
-      name: existing.name,
-      link: existing.webViewLink || '',
-      note: 'في ملف بنفس الاسم (' + existing.name + ') آخر تعديل ' + String(existing.modifiedTime || '').slice(0, 10) +
-        '. مش هكتب فوقه من غير موافقة. لو مروان قال حدّثه، نادي drive_save تاني بـupdate=true.'
-    };
-  }
-  if (existing) {
-    const mt = String(existing.mimeType || '');
-    if (!(/^text\/|json|xml|csv/i.test(mt) || /\.(txt|md|csv|json)$/i.test(existing.name || ''))) {
-      throw new Error('الملف الموجود نوعه ' + driveTypeLabel(mt) + ' ومش هينفع أكتب فيه نص مباشرة.');
-    }
-    const ur = await googleApiFetch(env, DRIVE_UPLOAD_API + '/files/' + encodeURIComponent(existing.id) + '?uploadType=media&fields=id,name,webViewLink', {
-      method: 'PATCH',
-      headers: { 'Content-Type': mt || 'text/plain; charset=UTF-8' },
-      body: content
-    });
-    const ud = await ur.json().catch(() => null);
-    return { ok: true, updated: true, id: existing.id, name: existing.name || name, link: (ud && ud.webViewLink) || existing.webViewLink || '', note: 'اتحدّث الملف.' };
-  }
-  const meta = { name, mimeType: /\.md$/i.test(name) ? 'text/markdown' : 'text/plain' };
-  if (folder) {
-    const parentId = await driveEnsureFolder(env, folder);
-    if (parentId) meta.parents = [parentId];
-  }
-  const boundary = 'monob' + Date.now();
-  const body = '--' + boundary + '\r\n' +
-    'Content-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta) + '\r\n' +
-    '--' + boundary + '\r\n' +
-    'Content-Type: ' + meta.mimeType + '; charset=UTF-8\r\n\r\n' + content + '\r\n' +
-    '--' + boundary + '--';
-  const r = await googleApiFetch(env, DRIVE_UPLOAD_API + '/files?uploadType=multipart&fields=id,name,webViewLink', {
-    method: 'POST',
-    headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
-    body
-  });
-  const d = await r.json().catch(() => null);
-  return { ok: true, created: true, id: (d && d.id) || '', name: (d && d.name) || name, link: (d && d.webViewLink) || '', note: 'اتحفظ ملف جديد على درايف.' };
 }
 
 /* ---------- Zernio (نشر وجدولة) ---------- */
