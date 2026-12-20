@@ -23,14 +23,14 @@ const SN = (function () {
   }
   function writeBest(v) { try { localStorage.setItem(BEST_KEY, String(v)); } catch (e) {} }
 
-  function pageHTML() {
+  function cardHTML() {
     best = readBest();
     return `
-    <div class="row between" style="margin-bottom:10px">
-      <h2 style="margin:0">🎮 الألعاب</h2>
-      <span class="badge s-done">جديد</span>
-    </div>
-    <div class="card sn-card">
+    <div class="card sn-card" data-game="snake">
+      <div class="row between" style="margin-bottom:8px">
+        <h3 style="margin:0">الثعبان</h3>
+        <span class="badge s-done">جديد</span>
+      </div>
       <div class="sn-hud">
         <div class="sn-hud-i"><span class="muted">النقاط</span><b id="snScore">0</b></div>
         <div class="sn-hud-i"><span class="muted">أعلى نتيجة</span><b id="snBest">${best}</b></div>
@@ -53,10 +53,6 @@ const SN = (function () {
         <button class="sn-k sn-right" data-sn="right" aria-label="يمين">▶</button>
       </div>
       <p class="muted sn-hint">الأسهم أو WASD · مسافة للإيقاف/الاستكمال · على الموبايل اسحب على اللوحة</p>
-    </div>
-    <div class="card">
-      <h3>قريب</h3>
-      <p class="muted">شطرنج · سوكوبان · ماريو — كل واحدة هتاخد صفحتها هنا.</p>
     </div>`;
   }
 
@@ -292,6 +288,7 @@ const SN = (function () {
 
   function onKey(e) {
     if (!document.getElementById('snCanvas')) return;
+    if (window.__activeGame && window.__activeGame !== 'snake') return;
     const k = e.key && e.key.length === 1 ? e.key.toLowerCase() : e.key;
     const m = KEYS[k];
     if (!m) return;
@@ -323,13 +320,14 @@ const SN = (function () {
   function bindPad() {
     document.querySelectorAll('[data-sn]').forEach(b => {
       b.onclick = () => {
+        if (window.setActiveGame) window.setActiveGame('snake');
         const m = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } }[b.dataset.sn];
         if (mode === 'idle' || mode === 'over') start();
         if (m) turn(m);
       };
     });
     const btn = q('snBtn');
-    if (btn) btn.onclick = () => { if (mode === 'pause') togglePause(); else start(); };
+    if (btn) btn.onclick = () => { if (window.setActiveGame) window.setActiveGame('snake'); if (mode === 'pause') togglePause(); else start(); };
   }
 
   /* ---------- دورة الحياة ---------- */
@@ -370,7 +368,7 @@ const SN = (function () {
   }
 
   return {
-    pageHTML,
+    cardHTML,
     afterRender,
     start: () => { if (mode === 'idle' || mode === 'over') start(); },
     turn,
@@ -379,3 +377,34 @@ const SN = (function () {
 })();
 
 window.MonoSnake = SN;
+
+/* ---------- صفحة الألعاب: بتجمع كروت الألعاب ---------- */
+window.MonoGames = {
+  pageHTML() {
+    const sk = window.MonoSokoban ? window.MonoSokoban.cardHTML() : '';
+    return `
+    <div class="row between" style="margin-bottom:10px">
+      <h2 style="margin:0">🎮 الألعاب</h2>
+      <span class="badge s-done">جديد</span>
+    </div>
+    ${SN.cardHTML()}
+    ${sk}
+    <div class="card">
+      <h3>قريب</h3>
+      <p class="muted">شطرنج · ماريو — كل واحدة هتاخد كارت لوحده هنا.</p>
+    </div>`;
+  },
+  afterRender(tab) {
+    if (window.__activeGame === undefined) window.__activeGame = 'snake';
+    SN.afterRender(tab);
+    if (window.MonoSokoban) window.MonoSokoban.afterRender(tab);
+  }
+};
+
+/* اللعبة النشطة: الكيبورد بيروح للعبة اللي لمستها آخر مرة */
+window.setActiveGame = function (id) {
+  window.__activeGame = id;
+  document.querySelectorAll('[data-game]').forEach(el => {
+    el.classList.toggle('is-active', el.dataset.game === id);
+  });
+};

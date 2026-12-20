@@ -772,7 +772,7 @@ function render() {
   const v = { home: vHome, agents: vAgents, tasks: vTasks, log: vLog, games: vGames, settings: vSettings }[S.tab] || vHome;
   $('#view').innerHTML = v();
   EYE_RIG.kick();   // العيون بتبدأ تتحرك في أي شاشة فيها أفاتار
-  if (window.MonoSnake) window.MonoSnake.afterRender(S.tab);
+  if (window.MonoGames) window.MonoGames.afterRender(S.tab);
 }
 
 function badge(s) { return `<span class="badge ${CLS[s]}">${LABEL[s]}</span>`; }
@@ -823,7 +823,7 @@ function vAgents() {
 }
 
 function vGames() {
-  if (window.MonoSnake) return window.MonoSnake.pageHTML();
+  if (window.MonoGames) return window.MonoGames.pageHTML();
   return '<div class="card"><h3>الألعاب</h3><p class="muted">مش متاحة دلوقتي — حدّث الصفحة.</p></div>';
 }
 

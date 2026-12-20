@@ -396,3 +396,13 @@ button{touch-action:manipulation}
 .sn-down{grid-column:2;grid-row:2}
 .sn-right{grid-column:3;grid-row:2}
 .sn-hint{text-align:center;margin:10px 0 0;font-size:12px}
+
+/* ---------- سوكوبان ---------- */
+.sk-stage{position:relative;display:flex;justify-content:center;border-radius:16px;overflow:hidden;background:transparent}
+#skCanvas{display:block;border-radius:14px;touch-action:none;max-width:100%;box-shadow:0 6px 24px rgba(11,16,32,.25)}
+.sk-actions{margin-top:10px;justify-content:center}
+.sk-chips{justify-content:center;margin-top:10px}
+.sk-chip{min-width:36px;justify-content:center}
+.sk-chip.on{background:var(--grad);color:#fff;border-color:transparent}
+.sk-chip.done{color:var(--ok);border-color:var(--ok)}
+.card.is-active{border-color:var(--blue)}
