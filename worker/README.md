@@ -100,3 +100,17 @@ curl -X PUT "https://api.cloudflare.com/client/v4/accounts/$ACC/workers/scripts/
   -F 'metadata=@metadata.json;type=application/json' \
   -F 'worker.js=@worker/worker.js;filename=worker.js;type=application/javascript+module'
 ```
+
+## جيميل ودرايف (v79)
+- **الصلاحيات:** `/auth` بقى بيطلب `drive` + `gmail.readonly` + `gmail.compose` + `calendar.events`
+  (drive.appdata بقت جوه `drive`). الموافقة الجديدة بتحل محل القديمة، والـ`scope` الممنوح فعلاً بيتخزن
+  مع التوكن في `oauth:google`، و`/status?key=...` بيرجّع `google.scopes` مع الحالة.
+- **جيميل:** `gmail_inbox` (غير المقروء أو آخر الإنبوكس) · `gmail_search` (صيغة بحث جيميل) ·
+  `gmail_read` (نص الرسالة + قايمة المرفقات) · `gmail_attachment` (المرفقات النصية بس) · `gmail_draft` (مسودة).
+  **مفيش إرسال في الكود خالص** — الكتابة الوحيدة في جيميل هي إنشاء مسودة.
+- **درايف:** `drive_find` (بحث بالاسم) · `drive_read` (مستند جوجل/شيت/سلايدات/ملف نصي) ·
+  `drive_save` (ملف نصي جديد، أو تحديث ملف موجود بـ`update=true` بعد ما مروان يوافق).
+- **حدود معروفة:** PDF مش بيتقرا (لا من درايف ولا من مرفقات جيميل) — يتبعت كملف في تيليجرام ويتقري عادي؛
+  تعديل مستند جوجل نفسه مش مدعوم (قراءة بس)؛ قايمة الإيميلات بحد أقصى 12 عشان عدد الـsubrequests في الطلب الواحد.
+- **`/auth`:** أمر في البوت بيبعت لينك الموافقة + حالة الصلاحيات (جيميل/درايف/كالندر ✅❌).
+  شاشة جوجل بتظهر «Google hasn't verified this app» → Advanced → Go to MONO (unsafe) → Continue.
