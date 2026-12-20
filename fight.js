@@ -1176,6 +1176,7 @@ const FIGHT = (function () {
     const act = (fn) => () => { if (window.setActiveGame) window.setActiveGame('fight'); fn(); };
     jb('ftLeft', act(() => { if (mode === 'play') keys.left = true; }), () => { keys.left = false; });
     jb('ftRight', act(() => { if (mode === 'play') keys.right = true; }), () => { keys.right = false; });
+    jb('ftJump', act(() => startJump(P)), null);
     jb('ftBlock', act(() => { if (mode === 'play') keys.block = true; }), () => { keys.block = false; });
     jb('ftLight', act(() => startAttack(P, 'light')), null);
     jb('ftHeavy', act(() => startAttack(P, 'heavy')), null);
@@ -1239,6 +1240,7 @@ const FIGHT = (function () {
         <div class="ft-pad">
           <div class="ft-row">
             <button class="ft-btn" id="ftLeft" aria-label="شمال">◀</button>
+            <button class="ft-btn ft-jump" id="ftJump" aria-label="نطة">نطة</button>
             <button class="ft-btn" id="ftRight" aria-label="يمين">▶</button>
           </div>
           <div class="ft-row ft-row5">
