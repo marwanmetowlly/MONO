@@ -305,13 +305,11 @@ const SHIFT = (function () {
     if (P.pw < 100) return;
     const f = P.form;
     const pw = f ? POWERS[f.id] : null;
-    P.pw = 0;
-    if (!pw) {                       /* الولد من غير شكل: هزة حواليه بس */
-      shake = 6;
-      enemies.forEach(e => { if (Math.abs(e.x - P.x) < 60) hitEnemy(e, 8, { kb: 20, pw: 0 }); });
-      banner = 'خد شكل الأول عشان تستخدم القوة'; bannerT = 1.6;
+    if (!pw) {                       /* الولد من غير شكل: مفيش استهلاك للبار */
+      banner = 'خد شكل الأول عشان تستخدم القوة'; bannerT = 1.4;
       return;
     }
+    P.pw = 0;
     pw.run();
     banner = 'قوة: ' + pw.name; bannerT = 1.6;
   }
@@ -1172,7 +1170,8 @@ const SHIFT = (function () {
     if (mTxt) mTxt.textContent = P.form ? ('شكل: ' + P.form.name) : (P.meter >= 100 ? 'جاهز!' : Math.round(P.meter) + '%');
     const pwEl = q('shPwFill'), pwBtn = q('shPw');
     if (pwEl) pwEl.style.width = Math.max(0, Math.min(100, P.pw)) + '%';
-    if (pwBtn) pwBtn.classList.toggle('ready', P.pw >= 100);
+    if (pwBtn) { pwBtn.classList.toggle('ready', P.pw >= 100 && !!P.form); pwBtn.classList.toggle('off', !P.form); }
+    if (pwEl) pwEl.classList.toggle('off', !P.form);
     const tf = q('shTf');
     if (tf) {
       tf.classList.toggle('ready', !P.form && P.meter >= 100);

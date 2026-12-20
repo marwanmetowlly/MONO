@@ -503,6 +503,8 @@ button{touch-action:manipulation}
 .sh-row2 .sh-pw.ready{background:linear-gradient(180deg,#FDE68A,#F59E0B);color:#3B2508;border-color:transparent;box-shadow:0 0 0 2px rgba(245,158,11,.35)}
 .sh-pwbar{height:6px;border-radius:99px;background:#E6EDF9;overflow:hidden;margin:0 2px 7px}
 .sh-pwbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#FBBF24,#F59E0B);border-radius:99px;transition:width .12s}
+.sh-row2 .sh-pw.off{opacity:.45;color:var(--muted)}
+.sh-pwbar i.off{background:#C7D2E4}
 .sh-btn{width:80px;height:50px;font-size:16px;font-weight:700;padding:0;border-radius:12px;background:var(--bg);border:1px solid var(--line);touch-action:none;-webkit-user-select:none;user-select:none;direction:rtl}
 .sh-btn.on{background:var(--grad);color:#fff;border-color:transparent}
 .sh-tf{background:var(--bg);color:var(--text);border-color:var(--line);opacity:1}
