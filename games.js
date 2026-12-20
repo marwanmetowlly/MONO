@@ -6,14 +6,14 @@
 const SN = (function () {
   const COLS = 20, ROWS = 20;
   const BEST_KEY = 'mono_snake_best_v1';
-  const BASE_STEP = 150, MIN_STEP = 75;
+  const BASE_STEP = 215, MIN_STEP = 95;
 
   let canvas = null, ctx = null, host = null;
   let cell = 0, pad = 0;
   let mode = 'idle';                 /* idle | play | pause | over */
   let snake = [], before = [], dir = { x: 1, y: 0 }, queue = [];
   let food = { x: 0, y: 0 }, score = 0, eaten = 0, best = 0;
-  let stepMs = BASE_STEP, acc = 0, last = 0, raf = 0, dead = 0, pop = 0, t0 = 0;
+  let stepMs = BASE_STEP, targetStep = BASE_STEP, acc = 0, last = 0, raf = 0, dead = 0, pop = 0, t0 = 0;
   let swipe = null;
 
   const q = (id) => document.getElementById(id);
@@ -192,7 +192,7 @@ const SN = (function () {
     before = snake.map(s => ({ x: s.x, y: s.y }));
     dir = { x: 1, y: 0 };
     queue = [];
-    score = 0; eaten = 0; stepMs = BASE_STEP; acc = 0; dead = 0; pop = 0;
+    score = 0; eaten = 0; stepMs = BASE_STEP; targetStep = BASE_STEP; acc = 0; dead = 0; pop = 0;
     spawnFood();
     paint();
   }
@@ -255,7 +255,7 @@ const SN = (function () {
     snake.unshift(head);
     if (head.x === food.x && head.y === food.y) {
       score += 10; eaten++; pop = 1;
-      stepMs = Math.max(MIN_STEP, BASE_STEP - eaten * 4);
+      targetStep = Math.max(MIN_STEP, BASE_STEP - eaten * 3.2);
       spawnFood();
       paint();
     } else {
@@ -270,6 +270,12 @@ const SN = (function () {
       const dt = Math.min(120, now - last);
       last = now;
       acc += dt;
+      /* التسريع تدريجي: بنقرب السرعة من الهدف على مدى ~0.8 ثانية بدل ما تتغير فجأة */
+      if (stepMs !== targetStep) {
+        const k = Math.min(1, dt / 260);
+        stepMs += (targetStep - stepMs) * k;
+        if (Math.abs(stepMs - targetStep) < 0.5) stepMs = targetStep;
+      }
       while (acc >= stepMs) { acc -= stepMs; step(); if (mode !== 'play') break; }
       pop = Math.max(0, pop - dt / 180);
       dead = Math.max(0, dead - dt / 220);

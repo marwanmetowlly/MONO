@@ -295,7 +295,7 @@ const CHESS = (function () {
   }
 
   /* ---------- حالة الواجهة ---------- */
-  let sel = -1, targets = [], thinking = false, over = '', posHist = [], diff = 2, lastMove = null, flash = 0;
+  let sel = -1, targets = [], thinking = false, over = '', posHist = [], diff = 2, lastMove = null, flash = 0, aiPrev = null;
   const q = (id) => document.getElementById(id);
   const DIFFS = [{ k: 1, n: 'سهل' }, { k: 2, n: 'متوسط' }, { k: 3, n: 'صعب' }];
 
@@ -356,6 +356,7 @@ const CHESS = (function () {
     if (over === 'win') return 'كش مات — كسبت';
     if (over === 'lose') return 'كش مات — خسرت';
     if (over === 'draw') return 'تعادل — مفيش حركات';
+    if (aiPrev) return 'الكمبيوتر بيلعب…';
     if (thinking) return 'الكمبيوتر بيفكر…';
     if (turn === 'w') return inCheck('w') ? 'كش! دورك' : 'دورك';
     return 'دور الكمبيوتر';
@@ -376,7 +377,10 @@ const CHESS = (function () {
       if (lastMove && (i === lastMove.from || i === lastMove.to)) cls.push('last');
       if (i === chk) cls.push('chk');
       if (tset.has(i)) cls.push(p ? 'cap' : 'tgt');
-      html += '<div class="' + cls.join(' ') + '" data-i="' + i + '">' + (p ? pieceSVG(p) : '') +
+      if (aiPrev && i === aiPrev.from) cls.push('aifrom');
+      if (aiPrev && i === aiPrev.to) cls.push('aito');
+      const ghost = aiPrev && i === aiPrev.to ? '<span class="ch-ghost">' + pieceSVG(aiPrev.piece) + '</span>' : '';
+      html += '<div class="' + cls.join(' ') + '" data-i="' + i + '">' + (p ? pieceSVG(p) : '') + ghost +
         (tset.has(i) && !p ? '<i class="ch-dot"></i>' : '') + '</div>';
     }
     bd.innerHTML = html;
@@ -421,24 +425,31 @@ const CHESS = (function () {
     return true;
   }
 
+  /* دور الكمبيوتر: تفكير ← معاينة الحركة (هايلايت + قطعة شبح) ← تنفيذ */
   function aiTurn() {
     if (over) return;
     thinking = true;
+    aiPrev = null;
     paint();
     setTimeout(() => {
       if (over) { thinking = false; paint(); return; }
       const m = bestMove('b', diff);
-      thinking = false;
-      if (!m) { checkEnd(); paint(); saveProg(); return; }
-      applyMove(m);
-      checkEnd();
-      saveProg();
+      if (!m) { thinking = false; checkEnd(); paint(); saveProg(); return; }
+      aiPrev = { from: m.from, to: m.to, piece: m.piece, cap: m.cap };
       paint();
-    }, 220);
+      setTimeout(() => {
+        aiPrev = null;
+        thinking = false;
+        applyMove(m);
+        checkEnd();
+        saveProg();
+        paint();
+      }, 620);
+    }, 260);
   }
 
   function onSquare(i) {
-    if (over || thinking || turn !== 'w') return;
+    if (over || thinking || aiPrev || turn !== 'w') return;
     const mv = targets.find(m => m.to === i);
     if (mv) {
       posHist.push(toFEN());
@@ -458,7 +469,7 @@ const CHESS = (function () {
   }
 
   function undo() {
-    if (thinking) return;
+    if (thinking || aiPrev) return;
     over = '';
     if (!posHist.length) { newGame(); return; }
     const fen = posHist.pop();

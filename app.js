@@ -2383,5 +2383,21 @@ if ('speechSynthesis' in window) {
 }
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const hadController = !!navigator.serviceWorker.controller;
+  /* أول مرة بس: لو SW جديد خد التحكم بعد ما الصفحة كانت شغالة بـSW قديم، اعمل reload مرة واحدة */
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return;
+    try {
+      if (sessionStorage.getItem('mono_sw_reloaded')) return;
+      sessionStorage.setItem('mono_sw_reloaded', '1');
+    } catch (e) {}
+    location.reload();
+  });
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    /* كل ما المستخدم يرجع للتطبيق، اسأل عن نسخة جديدة */
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && reg) { try { reg.update(); } catch (e) {} }
+    });
+    try { reg.update(); } catch (e) {}
+  }).catch(() => {});
 }
