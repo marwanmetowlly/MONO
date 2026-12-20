@@ -390,6 +390,7 @@ window.MonoGames = {
     const sk = window.MonoSokoban ? window.MonoSokoban.cardHTML() : '';
     const ch = window.MonoChess ? window.MonoChess.cardHTML() : '';
     const pl = window.MonoPlatformer ? window.MonoPlatformer.cardHTML() : '';
+    const rn = window.MonoRunner ? window.MonoRunner.cardHTML() : '';
     return `
     <div class="row between" style="margin-bottom:10px">
       <h2 style="margin:0">🎮 الألعاب</h2>
@@ -399,6 +400,7 @@ window.MonoGames = {
     ${sk}
     ${ch}
     ${pl}
+    ${rn}
     <div class="card">
       <h3>قريب</h3>
       <p class="muted">المزيد من الألعاب جاي هنا.</p>
@@ -410,6 +412,7 @@ window.MonoGames = {
     if (window.MonoSokoban) window.MonoSokoban.afterRender(tab);
     if (window.MonoChess) window.MonoChess.afterRender(tab);
     if (window.MonoPlatformer) window.MonoPlatformer.afterRender(tab);
+    if (window.MonoRunner) window.MonoRunner.afterRender(tab);
   }
 };
 
