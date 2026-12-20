@@ -1,10 +1,11 @@
-const CACHE = 'mono-v89'; // غيّر الرقم مع كل تحديث للملفات
-const VERSION = '89';     // نفس رقم CACHE — لازم يتطابق مع version.json و __IV في index.html
-const FILES = ['./', './index.html', './style.css', './app.js', './google.js', './srv.js', './trello.js', './eleven.js', './pixabay.js', './github.js', './notion.js', './memory.js', './gemini.js', './vo.js', './call.js', './persona.js', './games.js', './sokoban.js', './chess.js', './platformer.js', './update.js', './version.json', './manifest.json', './icon.svg',
+const CACHE = 'mono-v91'; // غيّر الرقم مع كل تحديث للملفات
+const VERSION = '91';     // نفس رقم CACHE — لازم يتطابق مع version.json و __IV في index.html
+const FILES = ['./', './index.html', './style.css', './app.js', './google.js', './srv.js', './trello.js', './eleven.js', './pixabay.js', './github.js', './notion.js', './memory.js', './gemini.js', './vo.js', './call.js', './persona.js', './games.js', './sokoban.js', './chess.js', './platformer.js', './runner.js', './fight.js', './update.js', './version.json', './manifest.json', './icon.svg',
   './fonts/cairo-arabic.woff2', './fonts/cairo-latin.woff2',
   './fonts/tajawal-arabic-400.woff2', './fonts/tajawal-arabic-700.woff2',
   './fonts/tajawal-latin-400.woff2', './fonts/tajawal-latin-700.woff2',
-  './fonts/inter-latin.woff2'];
+  './fonts/inter-latin.woff2',
+  './chars/nur.jpg', './chars/lama.jpg', './chars/sakhr.jpg', './chars/zell.jpg', './chars/cobra.jpg', './chars/saqr.jpg', './chars/wahsh.jpg', './chars/asad.jpg', './chars/faraon.jpg', './chars/aqrab.jpg'];
 
 self.addEventListener('install', e => {
   /* كل ملف لوحده: لو ملف واحد فشل (شبكة/404) الـSW الجديد لسه يتركب ويتفعّل،
