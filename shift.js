@@ -43,11 +43,19 @@ const SHIFT = (function () {
   let P = null, enemies = [], shots = [], parts = [], floats = [], sparks = [];
   let wave = 0, mode = 'idle', spawnQ = [], spawnT = 0, clearT = 0, banner = '', bannerT = 0;
   let unlocked = 2, sel = 0, score = 0, shake = 0, raf = 0, last = 0, acc = 0, tAcc = 0;
+  let diff = readDiff();
   let stopT = 0, confuseT = 0, flashT = 0, flashC = '#FDE68A';   /* قدرات: إيقاف زمن، تخبيط بعض، وميض */
   const keys = { left: false, right: false };
   const IMG = {};
   const TINT = {};                      /* نسخة بيضا من كل شكل — وميض الإصابة */
   const STEPR = { crawler: 15, flyer: 12, brute: 6.5, sorcerer: 8, scientist: 8, boss: 5 };
+  /* الصعوبة: صعب = نفس أرقام اللعبة الأصلية */
+  const DIFF = [
+    { name: 'سهل',   hp: 140, dmg: 0.65, bomb: 0.7 },
+    { name: 'متوسط', hp: 115, dmg: 0.85, bomb: 0.85 },
+    { name: 'صعب',   hp: 100, dmg: 1.0,  bomb: 1.0 }
+  ];
+  function readDiff() { const v = Number(localStorage.getItem('mono_shift_diff_v1')); return (v === 1 || v === 2) ? v : 0; }
 
   const q = (id) => document.getElementById(id);
 
@@ -91,6 +99,11 @@ const SHIFT = (function () {
       </div>
 
       <div class="sh-forms" id="shForms"></div>
+      <div class="chips" id="shDiffs" style="margin-top:8px;justify-content:center">
+        <button class="chip" data-shd="0">سهل</button>
+        <button class="chip" data-shd="1">متوسط</button>
+        <button class="chip" data-shd="2">صعب</button>
+      </div>
       <div class="sh-pad">
         <div class="sh-dpad">
           <button class="sh-btn sh-jump" id="shJump" aria-label="قفزة"><span class="sh-g">▲</span><span class="sh-lb">قفزة</span></button>
@@ -106,6 +119,12 @@ const SHIFT = (function () {
       </div>
       <p class="muted sn-hint">اختار شكلك من اللي فوق · المتر بيتملي بالضرب · التحوّل 20 ثانية وبترجع ولد · ▲ قفزة بتعدّي الزواحف · كل موجة بتفتح شكلين جداد</p>
     </div>`;
+  }
+
+  function paintDiff() {
+    document.querySelectorAll('[data-shd]').forEach(el => {
+      el.classList.toggle('on', Number(el.dataset.shd) === diff);
+    });
   }
 
   function paintForms() {
@@ -166,7 +185,7 @@ const SHIFT = (function () {
     unlocked = readUnlocked();
     if (sel >= unlocked) sel = 0;
     P = {
-      x: VW / 2, y: GROUND, face: 1, hp: 100, maxHp: 100, meter: 0,
+      x: VW / 2, y: GROUND, face: 1, hp: DIFF[diff].hp, maxHp: DIFF[diff].hp, meter: 0,
       form: null, formT: 0, atkCd: 0, atkT: 0, hurtT: 0, invT: 0, diveT: 0, dashT: 0, dashDir: 1,
       step: 0, amp: 0, moving: false, tfPop: 0, tfFx: 0,
       air: 0, jv: 0, landT: 0,
@@ -391,6 +410,7 @@ const SHIFT = (function () {
     if (P.invT > 0) return;
     if (P.form && P.form.ghost) return;
     if (P.form && P.form.small) n = Math.max(1, Math.round(n * 0.5));
+    n = Math.max(1, Math.round(n * DIFF[diff].dmg));
     P.hp -= n;
     P.invT = 0.6;
     P.hurtT = 0.25;
@@ -432,7 +452,7 @@ const SHIFT = (function () {
   function throwBomb(e) {
     const dx = P.x - e.x;
     const t = 0.9;
-    shots.push({ kind: 'bomb', x: e.x, y: e.y - e.h * 0.8, vx: dx / t, vy: -150, r: 8, dmg: e.d.dmg, life: 4, g: 420 });
+    shots.push({ kind: 'bomb', x: e.x, y: e.y - e.h * 0.8, vx: dx / t, vy: -150, r: 8, dmg: Math.max(2, Math.round(e.d.dmg * 0.6 * DIFF[diff].bomb)), life: 4, g: 420, lx: P.x, t0: t });
   }
   function bossVolley(e) {
     for (let i = 0; i < 3; i++) {
@@ -623,6 +643,7 @@ const SHIFT = (function () {
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       s.life -= dt;
+      if (s.kind === 'bomb' && s.t0 > 0) s.t0 -= dt;
       if (s.g) { s.vy += s.g * dt; if (s.y >= GROUND - 4) { s.life = 0; boom(s); } }
       if (P && s.life > 0) {
         const hitY = Math.abs(s.y - (P.y - P.air - 26)) < 30;
@@ -700,7 +721,7 @@ const SHIFT = (function () {
   }
 
   function boom(s) {
-    const r = 46;
+    const r = 38;
     for (let i = 0; i < 14; i++) parts.push({ x: s.x, y: s.y, vx: (Math.random() - 0.5) * 260, vy: (Math.random() - 0.7) * 240, life: 0.55, c: i % 2 ? '#FCA5A5' : '#FDE68A' });
     if (P && Math.abs(P.x - s.x) < r && Math.abs((P.y - 24) - s.y) < r) {
       if (!(P.form && P.form.ghost)) hurtPlayer(s.dmg, P.x < s.x ? -14 : 14);
@@ -1057,6 +1078,16 @@ const SHIFT = (function () {
     shots.forEach(s => {
       ctx.save();
       if (s.kind === 'bomb') {
+        if (s.t0 != null && s.t0 < 0.8) {          /* تحذير قبل ما تنزل */
+          const k = 1 - Math.max(0, s.t0) / 0.8;
+          ctx.globalAlpha = 0.35 + 0.45 * Math.abs(Math.sin(tAcc * 16));
+          ctx.strokeStyle = '#EF4444'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.ellipse(s.lx, GROUND, 22 + k * 18, 8 + k * 7, 0, 0, 6.3); ctx.stroke();
+          ctx.globalAlpha = 0.85; ctx.fillStyle = '#EF4444';
+          ctx.font = '800 13px Cairo, system-ui, sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText('!', s.lx, GROUND - 20 - k * 6);
+          ctx.globalAlpha = 1;
+        }
         ctx.fillStyle = '#334155';
         ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.3); ctx.fill();
         ctx.strokeStyle = '#F97316'; ctx.lineWidth = 2;
@@ -1211,6 +1242,21 @@ const SHIFT = (function () {
     hold('shPw', () => doPower(), null);
     hold('shHit', () => doHit(), null);
     hold('shTf', () => doTransform(), null);
+    document.querySelectorAll('[data-shd]').forEach(el => {
+      el.onclick = () => {
+        diff = Number(el.dataset.shd);
+        localStorage.setItem('mono_shift_diff_v1', String(diff));
+        paintDiff();
+        if (P) {
+          const ratio = P.hp / P.maxHp;
+          P.maxHp = DIFF[diff].hp;
+          P.hp = Math.max(1, Math.round(P.maxHp * ratio));
+          paintHud();
+        }
+        toast('الصعوبة: ' + DIFF[diff].name);
+      };
+    });
+    paintDiff();
     const ob = q('shOvBtn');
     if (ob) ob.onclick = () => { if (window.setActiveGame) window.setActiveGame('shift'); hideOverlay(); startGame(); };
     paintForms();
