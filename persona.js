@@ -9,17 +9,40 @@ let CH = null;   // المحادثة المفتوحة حاليًا: { agentId, b
 
 function greetOf(a) { return (a && a.greet) ? a.greet : GREET_DEFAULT; }
 
-/* ---------- تخزين المحادثة ---------- */
-function chatOf(agentId) {
-  S.chats = S.chats || {};
-  if (!Array.isArray(S.chats[agentId])) S.chats[agentId] = [];
-  return S.chats[agentId];
+/* ---------- تخزين المحادثة ----------
+   المفتاح بقى pid + agentId، والمحادثة مربوطة بمشروعها: مفيش قراءة ولا كتابة
+   من غير وكيل موجود فعلًا في المشروع ده (agent(id, pid)). */
+function chatKey(agentId, pid) { return String(pid) + ':' + String(agentId); }
+function chatPidOf(agentId, pid) {
+  if (pid) return pid;
+  const a = (S.agents || []).find(x => x.id === agentId);
+  return (a && a.pid) || '';
 }
-function chatPush(agentId, entry) {
-  const list = chatOf(agentId);
+function chatOf(agentId, pid) {
+  S.chats = S.chats || {};
+  const p = chatPidOf(agentId, pid);
+  if (!p || !agent(agentId, p)) return [];
+  const k = chatKey(agentId, p);
+  if (!Array.isArray(S.chats[k])) S.chats[k] = [];
+  return S.chats[k];
+}
+function chatPush(agentId, entry, pid) {
+  const p = chatPidOf(agentId, pid);
+  if (!p || !agent(agentId, p)) return false;
+  const list = chatOf(agentId, p);
   list.push(Object.assign({ t: Date.now() }, entry));
   if (list.length > CHAT_MAX) list.splice(0, list.length - CHAT_MAX);
   save();
+  return true;
+}
+/* مسح محادثة وكيل واحد (بيستخدمه حذف الوكيل وحذف المشروع) */
+function chatDrop(agentId, pid) {
+  const p = chatPidOf(agentId, pid);
+  if (!p || !S.chats) return false;
+  const k = chatKey(agentId, p);
+  if (!(k in S.chats)) return false;
+  delete S.chats[k];
+  return true;
 }
 function fmtDur(ms) {
   const s = Math.max(0, Math.round(ms / 1000));

@@ -405,6 +405,8 @@ async function memRepairOnce(list) {
     Object.keys(oc).forEach(k => { if (!chats[k]) chats[k] = oc[k]; });
   });
   state.chats = chats;
+  /* لو جهاز تاني لسه على المفتاح القديم (agentId بس) نرحّله هنا كمان */
+  if (typeof migrateChats === 'function') { try { migrateChats(state); } catch (e) {} }
   const seen = new Set();
   const log = [];
   [].concat.apply([], loaded.map(x => (x.o.state || {}).log || []))

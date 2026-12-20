@@ -41,6 +41,22 @@ function migrate(s) {
   });
   s.agents = out;
   if (!s.projects.some(p => p.id === s.cur)) s.cur = s.projects[0].id;
+  return migrateChats(s);
+}
+/* ترحيل آمن للمحادثات القديمة (كان مفتاحها agentId بس) لمفتاح pid+agentId.
+   مفتاح فيه ':' = جديد خلاص. وكيل مش موجود = بنسيبه زي ما هو، مفيش مسح لأي محادثة. */
+function migrateChats(s) {
+  const src = (s.chats && typeof s.chats === 'object') ? s.chats : {};
+  const out = {};
+  Object.keys(src).forEach(k => {
+    const list = src[k];
+    if (!Array.isArray(list)) return;
+    if (k.indexOf(':') >= 0) { out[k] = list; return; }
+    const a = (s.agents || []).find(x => x.id === k);
+    if (a && a.pid) out[a.pid + ':' + k] = list;
+    else out[k] = list;
+  });
+  s.chats = out;
   return s;
 }
 function load() {
@@ -48,7 +64,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '74';
+const APP_V = '77';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -2221,6 +2237,8 @@ document.addEventListener('click', async e => {
     }
     case 'delProject':
       if (!confirm('حذف المشروع بكل مهامه وسجله؟ مش هينفع ترجع.')) return;
+      S.chats = S.chats || {};
+      S.agents.filter(a => a.pid === id).forEach(a => { delete S.chats[chatKey(a.id, a.pid)]; });
       S.tasks = S.tasks.filter(t => t.pid !== id); S.log = S.log.filter(l => l.pid !== id); S.agents = S.agents.filter(a => a.pid !== id);
       S.projects = S.projects.filter(p => p.id !== id); S.cur = S.projects[0].id; save(); closeSheet(); render(); break;
     case 'newAgent': agentForm(); break;
@@ -2247,6 +2265,7 @@ document.addEventListener('click', async e => {
     }
     case 'delAgent': {
       const a = agent(id); if (!confirm('حذف الوكيل "' + a.name + '"؟')) return;
+      chatDrop(a.id, a.pid);
       S.agents = S.agents.filter(x => x.id !== id); logEvt('حذف وكيل', a.name); save(); closeSheet(); render(); break;
     }
     case 'newTask': taskForm(); break;
