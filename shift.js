@@ -1,0 +1,912 @@
+'use strict';
+/* MONO — «التحوّل»: موجات أعداء، متر بيتتملي بالضرب، وتحوّل لـ10 أشكال لكل واحد قدرة مختلفة.
+   الولد بيضرب ويمشي، ولما المتر يتملي بيدوس «تحوّل» ويلعب بشكل من الأشكال 8 ثواني. */
+
+const SHIFT = (function () {
+  const VW = 360, VH = 240, GROUND = 202;
+  const FORM_TIME = 8;                       /* ثواني التحوّل */
+  const UNLOCK_KEY = 'mono_shift_unlock_v1';
+  const MAX_FORMS = 10;
+
+  /* الأشكال: كل واحد رقمه وستايله — الضرر والسرعة والمدى والقدرة */
+  const FORMS = [
+    { id: 'rock',     name: 'صخر',   power: 'ضربات تقيلة',      h: 64, spd: 0.80, dmg: 34, range: 50, cd: 0.44, kb: 46 },
+    { id: 'ghost',    name: 'شبح',   power: 'بيعدّي الأعداء',    h: 56, spd: 1.02, dmg: 16, range: 56, cd: 0.30, ghost: true },
+    { id: 'fire',     name: 'نار',   power: 'بيولّع حواليه',     h: 58, spd: 1.00, dmg: 15, range: 48, cd: 0.30, aura: 44, auraDps: 10 },
+    { id: 'ice',      name: 'تلج',   power: 'بيجمّد العدو',      h: 58, spd: 0.96, dmg: 12, range: 50, cd: 0.32, freeze: 2.4 },
+    { id: 'speed',    name: 'سرعة',  power: 'بيجري ويضرب',       h: 56, spd: 1.62, dmg: 18, range: 46, cd: 0.20, dash: true },
+    { id: 'fly',      name: 'طيران', power: 'بيطير فوقهم',       h: 58, spd: 1.10, dmg: 22, range: 60, cd: 0.34, fly: true },
+    { id: 'water',    name: 'مية',   power: 'بيبعّدهم',          h: 58, spd: 1.00, dmg: 12, range: 76, cd: 0.34, kb: 120 },
+    { id: 'electric', name: 'كهربا', power: 'صعقة في دايرة',     h: 58, spd: 1.00, dmg: 16, range: 64, cd: 0.50, radial: true },
+    { id: 'insect',   name: 'حشرة',  power: 'صغير وسريع',        h: 34, spd: 1.52, dmg: 10, range: 42, cd: 0.14, small: true },
+    { id: 'plant',    name: 'نبات',  power: 'بيمسك العدو',       h: 58, spd: 0.96, dmg: 9,  range: 60, cd: 0.40, root: 3.0 }
+  ];
+
+  const ENEMIES = {
+    crawler:   { name: 'زاحف',   file: 'e-crawler',  hp: 22,  spd: 48, dmg: 5,  w: 28, h: 32 },
+    flyer:     { name: 'طاير',   file: 'e-flyer',    hp: 26,  spd: 50, dmg: 7,  w: 32, h: 32, fly: true },
+    brute:     { name: 'تقيل',   file: 'e-brute',    hp: 84,  spd: 24, dmg: 13, w: 42, h: 50 },
+    sorcerer:  { name: 'ساحر',   file: 'e-sorcerer', hp: 36,  spd: 32, dmg: 9,  w: 30, h: 50, ranged: 150 },
+    scientist: { name: 'عالم',   file: 'e-scientist',hp: 42,  spd: 36, dmg: 12, w: 32, h: 50, ranged: 138 },
+    boss:      { name: 'الزعيم', file: 'e-boss',     hp: 340, spd: 22, dmg: 18, w: 64, h: 80 }
+  };
+
+  const WAVES = [
+    { label: 'الموجة 1', list: [['crawler', 5]] },
+    { label: 'الموجة 2', list: [['crawler', 4], ['flyer', 3]] },
+    { label: 'الموجة 3', list: [['crawler', 3], ['flyer', 2], ['brute', 2]] },
+    { label: 'الموجة 4', list: [['crawler', 2], ['brute', 1], ['sorcerer', 1], ['scientist', 1], ['flyer', 2]] },
+    { label: 'الموجة 5 — الزعيم', list: [['boss', 1], ['crawler', 2], ['flyer', 1]], boss: true }
+  ];
+
+  let canvas = null, ctx = null, scale = 1;
+  let P = null, enemies = [], shots = [], parts = [], floats = [];
+  let wave = 0, mode = 'idle', spawnQ = [], spawnT = 0, clearT = 0, banner = '', bannerT = 0;
+  let unlocked = 2, sel = 0, score = 0, shake = 0, raf = 0, last = 0, acc = 0, tAcc = 0;
+  const keys = { left: false, right: false };
+  const IMG = {};
+
+  const q = (id) => document.getElementById(id);
+
+  function readUnlocked() {
+    try { return Math.min(MAX_FORMS, Math.max(2, parseInt(localStorage.getItem(UNLOCK_KEY) || '2', 10) || 2)); }
+    catch (e) { return 2; }
+  }
+  function writeUnlocked(v) { try { localStorage.setItem(UNLOCK_KEY, String(v)); } catch (e) {} }
+
+  /* ---------- الكارت ---------- */
+  function cardHTML() {
+    unlocked = readUnlocked();
+    if (sel >= unlocked) sel = 0;
+    return `
+    <div class="card pl-card" data-game="shift">
+      <div class="row between" style="margin-bottom:8px">
+        <h3 style="margin:0">التحوّل</h3>
+        <span class="badge s-running" id="shWave">الموجة 1</span>
+      </div>
+
+      <div class="sh-bars">
+        <div class="sh-bar">
+          <span class="muted">الصحة <b id="shHpTxt">100</b></span>
+          <div class="sh-track"><i class="sh-fill sh-hp" id="shHp"></i></div>
+        </div>
+        <div class="sh-bar">
+          <span class="muted">التحوّل <b id="shMTxt">0%</b></span>
+          <div class="sh-track"><i class="sh-fill sh-meter" id="shMeter"></i></div>
+        </div>
+      </div>
+
+      <div class="pl-stage">
+        <canvas id="shCanvas" aria-label="لعبة التحوّل"></canvas>
+        <div class="sn-ov" id="shOv">
+          <div class="sn-ov-in">
+            <div class="sn-ov-t" id="shOvT">التحوّل</div>
+            <div class="sn-ov-s" id="shOvS">اضرب الأعداء لحد ما المتر يتملي، وبعدها دوس «تحوّل»</div>
+            <button class="primary" id="shOvBtn">ابدأ</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sh-forms" id="shForms"></div>
+      <div class="sh-pad">
+        <button class="sh-btn" id="shLeft" aria-label="شمال">◀</button>
+        <button class="sh-btn" id="shRight" aria-label="يمين">▶</button>
+        <button class="sh-btn sh-tf" id="shTf" aria-label="تحوّل">تحوّل</button>
+        <button class="sh-btn sh-hit" id="shHit" aria-label="اضرب">اضرب</button>
+      </div>
+      <p class="muted sn-hint">اختار شكلك من اللي فوق · المتر بيتملي بالضرب · التحوّل 8 ثواني وبترجع ولد · كل موجة بتفتح شكلين جداد</p>
+    </div>`;
+  }
+
+  function paintForms() {
+    const box = q('shForms');
+    if (!box) return;
+    box.innerHTML = FORMS.map((f, i) => {
+      const lock = i >= unlocked;
+      return `<button class="sh-chip${i === sel ? ' on' : ''}${lock ? ' lock' : ''}" data-sh="${i}">
+        <img src="chars/shift/${f.id}.png?v=${window.__IV || 1}" alt="">
+        <b>${f.name}</b></button>`;
+    }).join('');
+    box.querySelectorAll('[data-sh]').forEach(el => {
+      el.onclick = () => {
+        const i = Number(el.dataset.sh);
+        if (i >= unlocked) { toast('الشكل ده لسه مقفول — كمّل الموجات'); return; }
+        if (window.setActiveGame) window.setActiveGame('shift');
+        sel = i;
+        paintForms();
+      };
+    });
+  }
+  function toast(msg) {
+    if (typeof window.toast === 'function') { try { window.toast(msg); return; } catch (e) {} }
+    banner = msg; bannerT = 1.8;
+  }
+
+  /* ---------- الصور ---------- */
+  function loadSprites() {
+    const files = ['boy'].concat(FORMS.map(f => f.id), ['e-flyer', 'e-brute', 'e-crawler', 'e-sorcerer', 'e-scientist', 'e-boss']);
+    files.forEach(k => {
+      if (IMG[k]) return;
+      const im = new Image();
+      im.src = 'chars/shift/' + k + '.png?v=' + (window.__IV || 1);
+      IMG[k] = im;
+    });
+  }
+
+  /* ---------- الحجم ---------- */
+  function fit() {
+    if (!canvas) return;
+    const host = canvas.parentElement;
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(220, Math.min(host.clientWidth - 8, 460));
+    const h = Math.round(w * VH / VW);
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx = canvas.getContext('2d');
+    scale = canvas.width / VW;
+    draw();
+  }
+
+  /* ---------- بدء اللعب ---------- */
+  function startGame() {
+    unlocked = readUnlocked();
+    if (sel >= unlocked) sel = 0;
+    P = {
+      x: VW / 2, y: GROUND, face: 1, hp: 100, maxHp: 100, meter: 0,
+      form: null, formT: 0, atkCd: 0, atkT: 0, hurtT: 0, invT: 0, diveT: 0, dashT: 0, dashDir: 1
+    };
+    enemies = []; shots = []; parts = []; floats = [];
+    wave = 0; score = 0; shake = 0; mode = 'play'; clearT = 0; banner = ''; bannerT = 0;
+    startWave(0);
+    paintForms();
+    paintHud();
+    if (!raf) { last = performance.now(); acc = 0; loop(); }
+  }
+
+  function startWave(i) {
+    wave = i;
+    const w = WAVES[i];
+    spawnQ = [];
+    w.list.forEach(([type, n]) => { for (let k = 0; k < n; k++) spawnQ.push(type); });
+    /* الزعيم الأول في الموجة الخامسة */
+    if (w.boss) spawnQ.sort((a, b) => (a === 'boss' ? -1 : b === 'boss' ? 1 : 0));
+    spawnT = 0.5;
+    banner = w.label; bannerT = 2.0;
+    const b = q('shWave'); if (b) b.textContent = w.label;
+  }
+
+  function mkEnemy(type, side) {
+    const d = ENEMIES[type];
+    const e = {
+      type, d, x: side < 0 ? -24 : VW + 24, y: GROUND, face: side < 0 ? 1 : -1,
+      hp: d.hp, maxHp: d.hp, spd: d.spd, w: d.w, h: d.h,
+      touchCd: 0, st: 'walk', stT: 0, freeze: 0, root: 0, burn: 0, flash: 0,
+      bob: Math.random() * 6.28, slamCd: 1.4, volleyCd: 2.6, sumCd: 7, atkCd: 1.2 + Math.random()
+    };
+    if (d.fly) e.y = GROUND - 58;
+    if (type === 'boss') { e.x = side < 0 ? -60 : VW + 60; }
+    return e;
+  }
+
+  /* ---------- الضرب ---------- */
+  function hitEnemy(e, dmg, o) {
+    if (e.hp <= 0) return;
+    o = o || {};
+    e.hp -= dmg;
+    e.flash = 0.12;
+    if (o.kb) e.x += (e.x >= P.x ? 1 : -1) * o.kb;
+    if (o.freeze) e.freeze = o.freeze;
+    if (o.root) e.root = o.root;
+    if (!o.silent) {
+      floats.push({ x: e.x + (Math.random() - 0.5) * 14, y: e.y - e.h - 4 - Math.random() * 6, txt: '-' + Math.round(dmg), life: 0.62, c: '#0F1B2D' });
+      for (let i = 0; i < 5; i++) parts.push({ x: e.x, y: e.y - e.h * 0.5, vx: (Math.random() - 0.5) * 110, vy: -Math.random() * 110, life: 0.4, c: '#FCA5A5' });
+    }
+    if (P && !P.form) P.meter = Math.min(100, P.meter + (o.meter || 6));
+    if (e.hp <= 0) {
+      score += e.type === 'boss' ? 20 : 1;
+      for (let i = 0; i < 12; i++) parts.push({ x: e.x, y: e.y - e.h * 0.5, vx: (Math.random() - 0.5) * 190, vy: (Math.random() - 0.7) * 190, life: 0.6, c: '#93C5FD' });
+      if (e.type === 'boss') { shake = 12; banner = 'خلصت الزعيم!'; bannerT = 2.2; }
+    }
+  }
+
+  function dotEnemy(e, amount) {
+    if (e.hp <= 0) return;
+    e.hp -= amount;
+    e.flash = Math.max(e.flash, 0.06);
+    if (e.hp <= 0) {
+      score += 1;
+      for (let i = 0; i < 10; i++) parts.push({ x: e.x, y: e.y - e.h * 0.5, vx: (Math.random() - 0.5) * 170, vy: (Math.random() - 0.7) * 170, life: 0.6, c: '#FDBA74' });
+    }
+  }
+
+  function doHit() {
+    if (mode !== 'play' || !P || P.atkCd > 0 || P.hurtT > 0) return;
+    const f = P.form;
+    const dmg = f ? f.dmg : 11;
+    P.atkCd = f ? f.cd : 0.28;
+    P.atkT = 0.16;
+
+    if (f && f.radial) {
+      for (let i = 0; i < 3; i++) parts.push({ x: P.x, y: P.y - 24, vx: (Math.random() - 0.5) * 40, vy: -40, life: 0.25, c: '#FDE047' });
+      enemies.forEach(e => {
+        if (Math.abs(e.x - P.x) < f.range + 6 && Math.abs(e.y - P.y) < 76) hitEnemy(e, dmg, { kb: 16, meter: 5 });
+      });
+      return;
+    }
+    if (f && f.dash) { P.dashT = 0.16; P.dashDir = P.face; }
+    if (f && f.fly) { P.diveT = 0.42; }
+
+    const range = f ? f.range : 46;
+    enemies.forEach(e => {
+      const dx = (e.x - P.x) * P.face;
+      if (dx > -12 && dx < range && Math.abs(e.y - P.y) < 78) {
+        hitEnemy(e, dmg, { kb: (f && f.kb) || 12, freeze: f && f.freeze, root: f && f.root });
+      }
+    });
+    for (let i = 0; i < 4; i++) parts.push({ x: P.x + P.face * 16, y: P.y - 26, vx: P.face * (60 + Math.random() * 90), vy: (Math.random() - 0.5) * 90, life: 0.25, c: f ? formColor(f.id) : '#93C5FD' });
+  }
+
+  function formColor(id) {
+    return ({
+      rock: '#C2844E', ghost: '#5EEAD4', fire: '#FB923C', ice: '#93C5FD', speed: '#3B82F6',
+      fly: '#7DD3FC', water: '#38BDF8', electric: '#FDE047', insect: '#84CC16', plant: '#22C55E'
+    })[id] || '#93C5FD';
+  }
+
+  function doTransform() {
+    if (mode !== 'play' || !P) return;
+    if (P.form) return;
+    if (P.meter < 100) { toast('المتر لسه متملاش — اضرب أكتر'); return; }
+    let idx = sel;
+    if (idx >= unlocked) idx = 0;
+    const f = FORMS[idx];
+    P.form = f;
+    P.formT = FORM_TIME;
+    P.meter = 0;
+    P.invT = 0.35;
+    banner = 'تحوّلت: ' + f.name; bannerT = 1.4;
+    for (let i = 0; i < 16; i++) parts.push({ x: P.x, y: P.y - 30, vx: (Math.random() - 0.5) * 200, vy: (Math.random() - 0.5) * 200, life: 0.55, c: formColor(f.id) });
+    paintForms();
+  }
+
+  function endForm() {
+    if (!P || !P.form) return;
+    P.form = null;
+    P.formT = 0;
+    P.invT = 0.8;
+    P.diveT = 0;
+    banner = 'رجعت ولد'; bannerT = 1.0;
+  }
+
+  function hurtPlayer(n, kx) {
+    if (mode !== 'play' || !P) return;
+    if (P.invT > 0) return;
+    if (P.form && P.form.ghost) return;
+    if (P.form && P.form.small) n = Math.max(1, Math.round(n * 0.5));
+    P.hp -= n;
+    P.invT = 0.6;
+    P.hurtT = 0.25;
+    shake = Math.min(11, shake + n * 0.4);
+    if (kx) P.x += kx;
+    floats.push({ x: P.x + (Math.random() - 0.5) * 10, y: P.y - 58 - Math.random() * 6, txt: '-' + Math.round(n), life: 0.7, c: '#EF4444' });
+    if (P.hp <= 0) { P.hp = 0; lose(); }
+  }
+
+  function lose() {
+    mode = 'over';
+    floats = []; parts = [];
+    if (P.form) { P.form = null; P.formT = 0; }
+    showOverlay('خسرت', 'وصلت للموجة ' + (wave + 1) + ' من 5 — جرّب تاني', 'تاني');
+  }
+  function win() {
+    mode = 'win';
+    floats = []; parts = [];
+    showOverlay('كسبت!', 'خلصت الخمس موجات والزعيم — نقاطك ' + score, 'تاني');
+  }
+  function showOverlay(t, s, btn) {
+    const ov = q('shOv'); if (!ov) return;
+    ov.classList.remove('hidden');
+    const ot = q('shOvT'), os = q('shOvS'), ob = q('shOvBtn');
+    if (ot) ot.textContent = t;
+    if (os) os.textContent = s;
+    if (ob) ob.textContent = btn;
+  }
+  function hideOverlay() { const ov = q('shOv'); if (ov) ov.classList.add('hidden'); }
+
+  /* ---------- هجمات الأعداء ---------- */
+  function castOrb(e) {
+    const tx = P.x, ty = P.y - 26;
+    const dx = tx - e.x, dy = ty - (e.y - e.h * 0.6);
+    const L = Math.max(1, Math.hypot(dx, dy));
+    shots.push({ kind: 'orb', x: e.x, y: e.y - e.h * 0.6, vx: dx / L * 128, vy: dy / L * 128, r: 7, dmg: e.d.dmg, life: 3 });
+  }
+  function throwBomb(e) {
+    const dx = P.x - e.x;
+    const t = 0.9;
+    shots.push({ kind: 'bomb', x: e.x, y: e.y - e.h * 0.8, vx: dx / t, vy: -150, r: 8, dmg: e.d.dmg, life: 4, g: 420 });
+  }
+  function bossVolley(e) {
+    for (let i = 0; i < 3; i++) {
+      const tx = P.x, ty = P.y - 24 - i * 8;
+      const dx = tx - e.x, dy = ty - (e.y - e.h * 0.6);
+      const L = Math.max(1, Math.hypot(dx, dy));
+      shots.push({ kind: 'bolt', x: e.x, y: e.y - e.h * 0.6, vx: dx / L * 150, vy: dy / L * 150, r: 8, dmg: 12, life: 3.2 });
+    }
+  }
+  function bossSlam(e) {
+    shake = Math.min(12, shake + 6);
+    for (let i = 0; i < 10; i++) parts.push({ x: e.x, y: GROUND, vx: (Math.random() - 0.5) * 220, vy: -Math.random() * 120, life: 0.5, c: '#FCA5A5' });
+    if (Math.abs(P.x - e.x) < 78 && P.y > GROUND - 40) hurtPlayer(20, P.x < e.x ? -18 : 18);
+  }
+
+  /* ---------- خطوة اللعبة ---------- */
+  function step(dt) {
+    if (mode !== 'play' && mode !== 'clear') return;
+    tAcc += dt;
+
+    if (P) {
+      const f = P.form;
+      const spd = 86 * (f ? f.spd : 1);
+      const pw = f ? f.h * 0.42 : 22;
+      if (keys.left) { P.x -= spd * dt; P.face = -1; }
+      if (keys.right) { P.x += spd * dt; P.face = 1; }
+      if (P.dashT > 0) { P.dashT -= dt; P.x += P.dashDir * 260 * dt; }
+      P.x = Math.max(14, Math.min(VW - 14, P.x));
+
+      /* الارتفاع: طيران فوق، وغير كده على الأرض */
+      const targetY = f && f.fly ? GROUND - 66 : GROUND;
+      if (f && f.fly && P.diveT > 0) {
+        P.diveT -= dt;
+        P.y = GROUND - 66 + (1 - Math.max(0, P.diveT) / 0.42) * 66;
+      } else {
+        P.y += (targetY - P.y) * Math.min(1, dt * 9);
+      }
+
+      if (P.atkCd > 0) P.atkCd -= dt;
+      if (P.atkT > 0) P.atkT -= dt;
+      if (P.hurtT > 0) P.hurtT -= dt;
+      if (P.invT > 0) P.invT -= dt;
+
+      if (f) {
+        P.formT -= dt;
+        if (f.aura) {
+          enemies.forEach(e => {
+            if (Math.abs(e.x - P.x) < f.aura && Math.abs(e.y - P.y) < 70) {
+              dotEnemy(e, f.auraDps * dt);
+              e.burn = Math.max(e.burn || 0, 0.6);
+            }
+          });
+          if (Math.random() < 0.5) parts.push({ x: P.x + (Math.random() - 0.5) * 34, y: P.y - 8 - Math.random() * 34, vx: (Math.random() - 0.5) * 22, vy: -50 - Math.random() * 50, life: 0.5, c: '#FB923C' });
+        }
+        if (P.formT <= 0) endForm();
+      }
+
+      /* الاصطدام */
+      enemies.forEach(e => {
+        if (e.touchCd > 0) e.touchCd -= dt;
+        if (e.hp <= 0 || e.freeze > 0) return;
+        const reach = (e.w + pw) * 0.55;
+        const vgap = Math.abs(e.y - P.y);
+        const canReach = (f && f.ghost) ? false : (f && f.fly) ? (e.d.fly || e.type === 'boss' ? vgap < 60 : false) : vgap < 52;
+        if (canReach && Math.abs(e.x - P.x) < reach && e.touchCd <= 0) {
+          e.touchCd = 0.85;
+          hurtPlayer(e.d.dmg, (P.x < e.x ? -10 : 10));
+        }
+      });
+    }
+
+    /* الأعداء */
+    enemies.forEach(e => {
+      if (e.flash > 0) e.flash -= dt;
+      if (e.burn > 0) e.burn -= dt;
+      if (e.freeze > 0) { e.freeze -= dt; return; }
+      if (!P) return;
+      const dx = P.x - e.x, adx = Math.abs(dx);
+      if (e.root > 0) { e.root -= dt; return; }
+      e.face = dx >= 0 ? 1 : -1;
+
+      if (e.type === 'sorcerer' || e.type === 'scientist') {
+        const want = e.d.ranged;
+        if (adx > want + 18) e.x += Math.sign(dx) * e.spd * dt;
+        else if (adx < want - 34) e.x -= Math.sign(dx) * e.spd * dt;
+        e.atkCd -= dt;
+        if (e.atkCd <= 0 && adx < want + 90) {
+          e.atkCd = e.type === 'sorcerer' ? 2.1 : 2.5;
+          if (e.type === 'sorcerer') castOrb(e); else throwBomb(e);
+        }
+      } else if (e.type === 'flyer') {
+        e.stT -= dt;
+        if (e.st === 'walk') {
+          e.x += Math.sign(dx) * e.spd * dt;
+          e.y += ((GROUND - 58) - e.y) * Math.min(1, dt * 6);
+          if (adx < 76) { e.st = 'dive'; e.stT = 0.75; }
+        } else if (e.st === 'dive') {
+          e.y = Math.min(GROUND - 4, e.y + 300 * dt);
+          e.x += Math.sign(dx) * 40 * dt;
+          if (e.stT <= 0) { e.st = 'up'; e.stT = 1.0; }
+        } else {
+          e.y = Math.max(GROUND - 58, e.y - 170 * dt);
+          if (e.stT <= 0) e.st = 'walk';
+        }
+      } else if (e.type === 'boss') {
+        e.x += Math.sign(dx) * e.spd * dt;
+        e.slamCd -= dt; e.volleyCd -= dt; e.sumCd -= dt;
+        if (adx < 84 && e.slamCd <= 0) { e.slamCd = 2.2; bossSlam(e); }
+        if (e.volleyCd <= 0) { e.volleyCd = 3.2; bossVolley(e); }
+        if (e.sumCd <= 0) { e.sumCd = 9; const ne = mkEnemy('crawler', Math.random() < 0.5 ? -1 : 1); enemies.push(ne); }
+      } else {
+        e.x += Math.sign(dx) * e.spd * dt;
+      }
+      e.x = Math.max(-40, Math.min(VW + 40, e.x));
+      if (e.d.fly) e.y += Math.sin(tAcc * 3 + e.bob) * 6 * dt;
+    });
+
+    /* الرصاص */
+    shots.forEach(s => {
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.life -= dt;
+      if (s.g) { s.vy += s.g * dt; if (s.y >= GROUND - 4) { s.life = 0; boom(s); } }
+      if (P && s.life > 0) {
+        const hitY = Math.abs(s.y - (P.y - 26)) < 30;
+        if (Math.abs(s.x - P.x) < 16 && hitY) {
+          if (!(P.form && P.form.ghost)) { hurtPlayer(s.dmg, 0); s.life = 0; boom(s); }
+        }
+      }
+      if (s.x < -30 || s.x > VW + 30) s.life = 0;
+    });
+    shots = shots.filter(s => s.life > 0);
+    enemies = enemies.filter(e => {
+      if (e.hp > 0) return true;
+      if (e.type === 'boss') { /* الزعيم */
+        for (let i = 0; i < 26; i++) parts.push({ x: e.x, y: e.y - 30, vx: (Math.random() - 0.5) * 260, vy: (Math.random() - 0.6) * 260, life: 0.9, c: '#F87171' });
+        shake = 14;
+      }
+      return false;
+    });
+
+    /* التموين بالموجات */
+    if (mode === 'play') {
+      if (spawnQ.length) {
+        spawnT -= dt;
+        if (spawnT <= 0 && enemies.length < 9) {
+          spawnT = 1.15;
+          const t = spawnQ.shift();
+          enemies.push(mkEnemy(t, Math.random() < 0.5 ? -1 : 1));
+        }
+      } else if (!enemies.length) {
+        mode = 'clear';
+        clearT = 2.0;
+        const before = unlocked;
+        unlocked = Math.min(MAX_FORMS, unlocked + 2);
+        writeUnlocked(unlocked);
+        const news = FORMS.slice(before, unlocked).map(f => f.name).join(' و ');
+        banner = news ? ('خلصت الموجة — فتحت: ' + news) : 'خلصت الموجة';
+        bannerT = 2.0;
+        if (P) P.hp = Math.min(P.maxHp, P.hp + 12);
+        paintForms();
+      }
+    } else if (mode === 'clear') {
+      clearT -= dt;
+      if (clearT <= 0) {
+        if (wave >= WAVES.length - 1) win();
+        else { mode = 'play'; startWave(wave + 1); }
+      }
+    }
+
+    if (bannerT > 0) bannerT -= dt;
+    if (shake > 0) shake = Math.max(0, shake - dt * 26);
+    parts.forEach(pt => { pt.life -= dt; pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 300 * dt; });
+    parts = parts.filter(pt => pt.life > 0);
+    floats.forEach(fl => { fl.life -= dt; fl.y -= 26 * dt; });
+    floats = floats.filter(fl => fl.life > 0);
+    if (floats.length > 14) floats = floats.slice(-14);
+  }
+
+  function boom(s) {
+    const r = 46;
+    for (let i = 0; i < 14; i++) parts.push({ x: s.x, y: s.y, vx: (Math.random() - 0.5) * 260, vy: (Math.random() - 0.7) * 240, life: 0.55, c: i % 2 ? '#FCA5A5' : '#FDE68A' });
+    if (P && Math.abs(P.x - s.x) < r && Math.abs((P.y - 24) - s.y) < r) {
+      if (!(P.form && P.form.ghost)) hurtPlayer(s.dmg, P.x < s.x ? -14 : 14);
+    }
+    enemies.forEach(e => { if (Math.abs(e.x - s.x) < r * 0.8) hitEnemy(e, 6, { silent: true }); });
+    shake = Math.min(10, shake + 4);
+  }
+
+  /* ---------- الرسم ---------- */
+  function drawBg() {
+    const g = ctx.createLinearGradient(0, 0, 0, VH);
+    g.addColorStop(0, '#FBFDFF');
+    g.addColorStop(0.62, '#EEF4FF');
+    g.addColorStop(1, '#E4ECFA');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, VW, VH);
+
+    /* أشكال خلفية باهتة */
+    ctx.fillStyle = 'rgba(47,107,255,.05)';
+    ctx.beginPath(); ctx.arc(58, 62, 34, 0, 6.3); ctx.fill();
+    ctx.beginPath(); ctx.arc(300, 46, 24, 0, 6.3); ctx.fill();
+    ctx.fillStyle = 'rgba(139,92,246,.06)';
+    ctx.beginPath(); ctx.arc(210, 84, 18, 0, 6.3); ctx.fill();
+
+    /* تلال خفيفة ورا الشخصيات */
+    ctx.fillStyle = 'rgba(47,107,255,.055)';
+    ctx.beginPath(); ctx.moveTo(-20, GROUND); ctx.quadraticCurveTo(58, GROUND - 62, 150, GROUND); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(168, GROUND); ctx.quadraticCurveTo(268, GROUND - 76, 380, GROUND); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(139,92,246,.05)';
+    ctx.beginPath(); ctx.moveTo(70, GROUND); ctx.quadraticCurveTo(210, GROUND - 42, 330, GROUND); ctx.closePath(); ctx.fill();
+
+    /* الأرض */
+    ctx.fillStyle = '#E8EEF9';
+    ctx.fillRect(0, GROUND, VW, VH - GROUND);
+    ctx.strokeStyle = '#C9D6EA';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, GROUND); ctx.lineTo(VW, GROUND); ctx.stroke();
+    ctx.strokeStyle = 'rgba(201,214,234,.7)';
+    ctx.lineWidth = 1;
+    for (let x = 12; x < VW; x += 34) {
+      ctx.beginPath(); ctx.moveTo(x, GROUND + 6); ctx.lineTo(x - 8, VH); ctx.stroke();
+    }
+  }
+
+  function drawSprite(key, x, y, h, face, alpha, extra) {
+    const im = IMG[key];
+    if (!im || !im.complete || !im.naturalWidth) {
+      ctx.save();
+      ctx.globalAlpha = alpha || 1;
+      ctx.fillStyle = '#CBD5E1';
+      ctx.beginPath(); ctx.arc(x, y - h * 0.5, h * 0.35, 0, 6.3); ctx.fill();
+      ctx.restore();
+      return;
+    }
+    const w = h * im.naturalWidth / im.naturalHeight;
+    ctx.save();
+    ctx.globalAlpha = alpha == null ? 1 : alpha;
+    ctx.translate(x, y);
+    if (face < 0) ctx.scale(-1, 1);
+    if (extra && extra.tilt) ctx.rotate(extra.tilt);
+    ctx.drawImage(im, -w / 2, -h, w, h);
+    ctx.restore();
+  }
+
+  function shadow(x, y, r, a) {
+    ctx.save();
+    ctx.globalAlpha = a == null ? 0.16 : a;
+    ctx.fillStyle = '#0F1B2D';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 2, r, r * 0.32, 0, 0, 6.3);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function draw() {
+    if (!ctx || !canvas) return;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.clearRect(0, 0, VW, VH);
+    ctx.save();
+    if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+
+    drawBg();
+
+    /* الأعداء */
+    enemies.forEach(e => {
+      const isFly = e.d.fly;
+      shadow(e.x, isFly ? GROUND : e.y, e.w * 0.5, isFly ? 0.08 : 0.14);
+      const a = e.freeze > 0 ? 0.85 : 1;
+      drawSprite(e.d.file, e.x, e.y, e.h, e.face, a);
+      if (e.freeze > 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.5;
+        ctx.fillStyle = '#BAE6FD';
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(e.x - e.w * 0.55, e.y - e.h, e.w * 1.1, e.h, 6) : ctx.rect(e.x - e.w * 0.55, e.y - e.h, e.w * 1.1, e.h);
+        ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
+      if (e.root > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#16A34A';
+        ctx.lineWidth = 2.4;
+        for (let i = -1; i <= 1; i++) {
+          ctx.beginPath();
+          ctx.moveTo(e.x + i * 7, GROUND);
+          ctx.quadraticCurveTo(e.x + i * 12, GROUND - e.h * 0.5, e.x + i * 4, GROUND - e.h * 0.7);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      if (e.hp < e.maxHp) {
+        const w = Math.max(18, e.w);
+        ctx.fillStyle = 'rgba(15,27,45,.14)';
+        ctx.fillRect(e.x - w / 2, e.y - e.h - 8, w, 4);
+        ctx.fillStyle = '#EF4444';
+        ctx.fillRect(e.x - w / 2, e.y - e.h - 8, w * Math.max(0, e.hp / e.maxHp), 4);
+      }
+      if (e.burn > 0) {
+        ctx.save(); ctx.globalAlpha = 0.8; ctx.fillStyle = '#FB923C';
+        for (let i = 0; i < 3; i++) {
+          ctx.beginPath();
+          ctx.arc(e.x + (Math.random() - 0.5) * e.w, e.y - e.h * (0.3 + Math.random() * 0.6), 2 + Math.random() * 2, 0, 6.3);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    });
+
+    /* اللاعب */
+    if (P) {
+      const f = P.form;
+      const key = f ? f.id : 'boy';
+      const h = f ? f.h : 54;
+      const alpha = f && f.ghost ? 0.62 : 1;
+      shadow(P.x, GROUND, (f && f.small ? 10 : 16), f && f.fly ? 0.08 : 0.16);
+      if (P.invT > 0 && P.hurtT > 0 && Math.floor(tAcc * 20) % 2 === 0) {
+        /* وميض الإصابة */
+      }
+      drawSprite(key, P.x, P.y, h, P.face, alpha, { tilt: P.atkT > 0 ? P.face * 0.12 : 0 });
+      if (f && f.id === 'fire') {
+        const ar = f.aura, ay = P.y - h * 0.45;
+        ctx.save();
+        const rg = ctx.createRadialGradient(P.x, ay, ar * 0.45, P.x, ay, ar);
+        rg.addColorStop(0, 'rgba(251,146,60,0)');
+        rg.addColorStop(0.72, 'rgba(251,146,60,.16)');
+        rg.addColorStop(1, 'rgba(249,115,22,.34)');
+        ctx.fillStyle = rg;
+        ctx.beginPath(); ctx.arc(P.x, ay, ar, 0, 6.3); ctx.fill();
+        ctx.strokeStyle = 'rgba(249,115,22,.45)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(P.x, ay, ar, 0, 6.3); ctx.stroke();
+        ctx.restore();
+      }
+      if (f && f.id === 'electric') {
+        ctx.save(); ctx.globalAlpha = 0.14; ctx.strokeStyle = '#FDE047'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(P.x, P.y - h * 0.45, 30 + Math.sin(tAcc * 12) * 3, 0, 6.3); ctx.stroke(); ctx.restore();
+      }
+      if (P.atkT > 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.5;
+        ctx.strokeStyle = f ? formColor(f.id) : '#93C5FD';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(P.x + P.face * 6, P.y - h * 0.5, 20 + (0.16 - P.atkT) * 90, -0.9 + (P.face < 0 ? Math.PI : 0), 0.9 + (P.face < 0 ? Math.PI : 0));
+        ctx.stroke();
+        ctx.restore();
+      }
+      /* الرينج بتاع العد التنازلي */
+      if (f) {
+        const r = h * 0.78 + 8;
+        const frac = Math.max(0, P.formT / FORM_TIME);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(139,92,246,.16)';
+        ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.arc(P.x, P.y - h * 0.5, r, 0, 6.3); ctx.stroke();
+        ctx.strokeStyle = frac > 0.3 ? '#8B5CF6' : '#F59E0B';
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(P.x, P.y - h * 0.5, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+        ctx.stroke();
+        ctx.fillStyle = '#4C1D95';
+        ctx.font = '700 13px Cairo, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(Math.ceil(Math.max(0, P.formT)) + 'ث', P.x, P.y - h * 0.5 - r - 6);
+        ctx.restore();
+      }
+    }
+
+    /* الرصاص */
+    shots.forEach(s => {
+      ctx.save();
+      if (s.kind === 'bomb') {
+        ctx.fillStyle = '#334155';
+        ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.3); ctx.fill();
+        ctx.strokeStyle = '#F97316'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(s.x, s.y - s.r); ctx.lineTo(s.x + 3, s.y - s.r - 6); ctx.stroke();
+      } else if (s.kind === 'bolt') {
+        ctx.fillStyle = '#EF4444';
+        ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.3); ctx.fill();
+        ctx.globalAlpha = 0.3; ctx.fillStyle = '#FCA5A5';
+        ctx.beginPath(); ctx.arc(s.x, s.y, s.r + 4, 0, 6.3); ctx.fill();
+      } else {
+        ctx.fillStyle = '#A855F7';
+        ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.3); ctx.fill();
+        ctx.globalAlpha = 0.28; ctx.fillStyle = '#C4B5FD';
+        ctx.beginPath(); ctx.arc(s.x, s.y, s.r + 5, 0, 6.3); ctx.fill();
+      }
+      ctx.restore();
+    });
+
+    /* الجزيئات */
+    parts.forEach(pt => {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, pt.life * 2));
+      ctx.fillStyle = pt.c;
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, 2.4, 0, 6.3); ctx.fill();
+      ctx.restore();
+    });
+
+    /* الأرقام الطايرة */
+    floats.forEach(fl => {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, fl.life * 1.6));
+      ctx.fillStyle = fl.c;
+      ctx.font = '800 13px Cairo, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.direction = 'ltr';
+      ctx.fillText(fl.txt, fl.x, fl.y);
+      ctx.restore();
+    });
+
+    /* شريط صحة الزعيم */
+    const boss = enemies.find(e => e.type === 'boss' && e.hp > 0);
+    if (boss) {
+      const w = VW - 60;
+      ctx.save();
+      ctx.fillStyle = 'rgba(15,27,45,.12)';
+      ctx.fillRect(30, 12, w, 8);
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(30, 12, w * Math.max(0, boss.hp / boss.maxHp), 8);
+      ctx.fillStyle = '#7F1D1D';
+      ctx.font = '700 10px Cairo, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('الزعيم الفضائي', VW / 2, 34);
+      ctx.restore();
+    }
+
+    /* بانر */
+    if (bannerT > 0 && banner) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, bannerT * 1.6);
+      ctx.fillStyle = 'rgba(15,27,45,.86)';
+      ctx.font = '800 13px Cairo, system-ui, sans-serif';
+      const w2 = Math.min(VW - 30, ctx.measureText(banner).width + 34);
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect((VW - w2) / 2, 44, w2, 28, 14); else ctx.rect((VW - w2) / 2, 44, w2, 28);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'center';
+      ctx.fillText(banner, VW / 2, 63);
+      ctx.restore();
+    }
+
+    ctx.restore();
+    paintHud();
+  }
+
+  function paintHud() {
+    const hpEl = q('shHp'), mEl = q('shMeter');
+    if (!P) {
+      if (hpEl) { hpEl.style.width = '100%'; hpEl.classList.remove('low'); }
+      if (mEl) { mEl.style.width = '0%'; mEl.classList.remove('full'); }
+      return;
+    }
+    const hpPct = Math.max(0, P.hp / P.maxHp * 100);
+    if (hpEl) {
+      hpEl.style.width = hpPct + '%';
+      hpEl.classList.toggle('low', hpPct <= 30);
+    }
+    const hpTxt = q('shHpTxt'); if (hpTxt) hpTxt.textContent = Math.max(0, Math.round(P.hp));
+    if (mEl) {
+      mEl.style.width = (P.form ? (P.formT / FORM_TIME * 100) : P.meter) + '%';
+      mEl.classList.toggle('full', !P.form && P.meter >= 100);
+    }
+    const mTxt = q('shMTxt');
+    if (mTxt) mTxt.textContent = P.form ? ('شكل: ' + P.form.name) : (P.meter >= 100 ? 'جاهز!' : Math.round(P.meter) + '%');
+    const tf = q('shTf');
+    if (tf) {
+      tf.classList.toggle('ready', !P.form && P.meter >= 100);
+      tf.classList.toggle('now', !!P.form);
+    }
+  }
+
+  /* ---------- الحلقة ---------- */
+  function loop() {
+    cancelAnimationFrame(raf);
+    const tick = (now) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      acc += dt;
+      let guard = 0;
+      while (acc >= 1 / 60 && guard < 6) { step(1 / 60); acc -= 1 / 60; guard++; }
+      draw();
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+  }
+  function stopLoop() { cancelAnimationFrame(raf); raf = 0; }
+
+  /* ---------- التركيب والتحكم ---------- */
+  function bind() {
+    const hold = (id, on, off) => {
+      const el = q(id);
+      if (!el) return;
+      el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.classList.add('on'); if (window.setActiveGame) window.setActiveGame('shift'); on(); });
+      el.addEventListener('pointerup', (e) => { e.preventDefault(); el.classList.remove('on'); if (off) off(); });
+      el.addEventListener('pointercancel', () => { el.classList.remove('on'); if (off) off(); });
+      el.addEventListener('pointerleave', () => { el.classList.remove('on'); if (off) off(); });
+    };
+    hold('shLeft', () => { keys.left = true; }, () => { keys.left = false; });
+    hold('shRight', () => { keys.right = true; }, () => { keys.right = false; });
+    hold('shHit', () => doHit(), null);
+    hold('shTf', () => doTransform(), null);
+    const ob = q('shOvBtn');
+    if (ob) ob.onclick = () => { if (window.setActiveGame) window.setActiveGame('shift'); hideOverlay(); startGame(); };
+    paintForms();
+  }
+
+  function onKey(e, down) {
+    if (!document.getElementById('shCanvas')) return;
+    if (window.__activeGame && window.__activeGame !== 'shift') return;
+    const k = e.key;
+    if (k === 'ArrowLeft' || k === 'a') { e.preventDefault(); keys.left = down; return; }
+    if (k === 'ArrowRight' || k === 'd') { e.preventDefault(); keys.right = down; return; }
+    if (!down) return;
+    if (k === 'z' || k === 'j' || k === ' ') { e.preventDefault(); doHit(); return; }
+    if (k === 'x' || k === 'k') { e.preventDefault(); doTransform(); return; }
+  }
+  const onKeyDown = (e) => onKey(e, true);
+  const onKeyUp = (e) => onKey(e, false);
+
+  function mount() {
+    canvas = q('shCanvas');
+    if (!canvas) return;
+    loadSprites();
+    bind();
+    fit();
+    draw();
+    window.addEventListener('resize', fit);
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keyup', onKeyUp);
+    if (mode === 'play' && !raf) { last = performance.now(); loop(); }
+  }
+  function teardown() {
+    stopLoop();
+    window.removeEventListener('resize', fit);
+    document.removeEventListener('keydown', onKeyDown);
+    document.removeEventListener('keyup', onKeyUp);
+    canvas = null; ctx = null;
+  }
+
+  function afterRender(tab) {
+    if (tab === 'games') mount();
+    else if (canvas) teardown();
+  }
+
+  return {
+    cardHTML,
+    afterRender,
+    state: () => ({
+      mode, wave, sel, unlocked, score,
+      hp: P ? Math.round(P.hp) : 0, meter: P ? Math.round(P.meter) : 0,
+      form: P && P.form ? P.form.id : '', formT: P ? Math.round(P.formT * 10) / 10 : 0,
+      enemies: enemies.map(e => ({ type: e.type, x: Math.round(e.x), hp: Math.round(e.hp), freeze: Math.round(e.freeze * 10) / 10, root: Math.round(e.root * 10) / 10 })),
+      shots: shots.length
+    }),
+    start: () => startGame(),
+    _dbg: {
+      get P() { return P; },
+      get enemies() { return enemies; },
+      step: (n) => { for (let i = 0; i < n; i++) step(1 / 60); draw(); },
+      draw: () => draw(),
+      fill: () => { if (P) P.meter = 100; },
+      hit: () => doHit(),
+      tf: () => doTransform(),
+      setForm: (i) => { sel = i; unlocked = Math.max(unlocked, i + 1); },
+      setWave: (i) => { startWave(i); mode = 'play'; },
+      spawn: (t, side) => { enemies.push(mkEnemy(t, side || -1)); },
+      clear: () => { enemies = []; shots = []; spawnQ = []; },
+      setHp: (v) => { if (P) P.hp = v; },
+      hurt: (n) => { if (P) P.invT = 0; hurtPlayer(n || 20, 0); },
+      killAll: () => { enemies.forEach(e => { e.hp = 0; }); },
+      at: (t, x) => { const e = mkEnemy(t, 1); e.x = x; enemies.push(e); return e; },
+      endForm: () => endForm(),
+      setMeter: (v) => { if (P) P.meter = v; },
+      setUnlocked: (v) => { unlocked = v; paintForms(); },
+      keys
+    }
+  };
+})();
+
+window.MonoShift = SHIFT;
