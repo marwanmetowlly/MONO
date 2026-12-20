@@ -17,52 +17,46 @@ const FIGHT = (function () {
     3: { n: 'صعب', react: 0.16, agg: 0.86, blk: 0.55, spd: 1.05, heavy: 0.58 }
   };
 
-  /* الشخصيات: الشكل + الستايل + السوبر + صورة البورتريه */
-  const CHARS = [
-    { id: 'nur', name: 'نور', tag: 'روبوت متوازن', shape: 'robot', img: 'chars/nur.jpg',
-      hp: 100, walk: 1.00, light: 6, heavy: 13, range: 1.00,
-      c1: '#7DD3FC', c2: '#2F6BFF', c3: '#1E3A8A', eye: '#E0F2FE',
-      sup: { name: 'شعاع', kind: 'beam', dmg: 26, range: 150, hits: 1, startup: 0.30, active: 0.28, rec: 0.40, kb: 20, stun: 0.34 } },
-    { id: 'lama', name: 'لمعة', tag: 'روبوت سريع', shape: 'slim', img: 'chars/lama.jpg',
-      hp: 85, walk: 1.28, light: 5, heavy: 10, range: 0.88,
-      c1: '#86EFAC', c2: '#16A34A', c3: '#14532D', eye: '#FDE68A',
-      sup: { name: 'عاصفة', kind: 'storm', dmg: 21, range: 66, hits: 3, startup: 0.16, active: 0.40, rec: 0.32, kb: 10, stun: 0.24 } },
-    { id: 'sakhr', name: 'صخر', tag: 'آلي تقيل', shape: 'heavy', img: 'chars/sakhr.jpg',
-      hp: 120, walk: 0.78, light: 8, heavy: 18, range: 1.18,
-      c1: '#FDBA74', c2: '#EA580C', c3: '#7C2D12', eye: '#FEF08A',
-      sup: { name: 'صدعة', kind: 'slam', dmg: 30, range: 76, hits: 1, startup: 0.34, active: 0.18, rec: 0.55, kb: 26, stun: 0.40 } },
-    { id: 'zell', name: 'ظل', tag: 'نينجا', shape: 'human', img: 'chars/zell.jpg',
-      hp: 90, walk: 1.35, light: 7, heavy: 12, range: 0.95,
-      c1: '#94A3B8', c2: '#1E293B', c3: '#0F172A', eye: '#F87171',
-      sup: { name: 'ضربة قاضية', kind: 'slash', dmg: 24, range: 70, hits: 1, startup: 0.20, active: 0.16, rec: 0.36, kb: 18, stun: 0.36 } },
-    { id: 'cobra', name: 'كوبرا', tag: 'أفعى', shape: 'snake', img: 'chars/cobra.jpg',
-      hp: 95, walk: 0.95, light: 6, heavy: 12, range: 1.25,
-      c1: '#4ADE80', c2: '#15803D', c3: '#052E16', eye: '#FDE047',
-      sup: { name: 'سم', kind: 'beam', dmg: 20, range: 130, hits: 1, startup: 0.26, active: 0.26, rec: 0.36, kb: 12, stun: 0.30 } },
-    { id: 'saqr', name: 'صقر', tag: 'طير جارح', shape: 'bird', img: 'chars/saqr.jpg',
-      hp: 88, walk: 1.20, light: 6, heavy: 11, range: 1.05,
-      c1: '#FDE68A', c2: '#D97706', c3: '#78350F', eye: '#0B1020',
-      sup: { name: 'انقضاض', kind: 'dive', dmg: 23, range: 64, hits: 1, startup: 0.24, active: 0.20, rec: 0.40, kb: 18, stun: 0.34 } },
-    { id: 'wahsh', name: 'وحش', tag: 'وحش', shape: 'beast', img: 'chars/wahsh.jpg',
-      hp: 115, walk: 0.85, light: 9, heavy: 17, range: 1.10,
-      c1: '#C4B5FD', c2: '#7C3AED', c3: '#3B0764', eye: '#FDE047',
-      sup: { name: 'هدّة', kind: 'slam', dmg: 29, range: 72, hits: 1, startup: 0.30, active: 0.18, rec: 0.50, kb: 24, stun: 0.38 } },
-    { id: 'asad', name: 'أسد', tag: 'حيوان', shape: 'beast', img: 'chars/asad.jpg',
-      hp: 105, walk: 1.05, light: 7, heavy: 15, range: 1.00,
-      c1: '#FCD34D', c2: '#D97706', c3: '#78350F', eye: '#0B1020',
-      sup: { name: 'زئير', kind: 'slam', dmg: 25, range: 68, hits: 1, startup: 0.26, active: 0.18, rec: 0.44, kb: 20, stun: 0.44 } },
-    { id: 'faraon', name: 'فرعون', tag: 'بشري', shape: 'human', img: 'chars/faraon.jpg',
-      hp: 100, walk: 0.92, light: 6, heavy: 14, range: 1.15,
-      c1: '#FCD34D', c2: '#2563EB', c3: '#1E3A8A', eye: '#FDE68A',
-      sup: { name: 'صولجان', kind: 'beam', dmg: 27, range: 140, hits: 1, startup: 0.28, active: 0.26, rec: 0.40, kb: 18, stun: 0.34 } },
-    { id: 'aqrab', name: 'عقرب', tag: 'وحش صحراوي', shape: 'scorpion', img: 'chars/aqrab.jpg',
-      hp: 92, walk: 0.90, light: 7, heavy: 13, range: 1.20,
-      c1: '#FCA5A5', c2: '#DC2626', c3: '#7F1D1D', eye: '#FDE047',
-      sup: { name: 'لسعة', kind: 'storm', dmg: 22, range: 62, hits: 3, startup: 0.18, active: 0.36, rec: 0.34, kb: 10, stun: 0.26 } }
-  ];
+  /* توقيتات الحركات حسب نوعها (مش أرقام شخصيات) */
+  const SUP_TIMING = {
+    beam:  { startup: 0.30, active: 0.28, rec: 0.40, kb: 20, stun: 0.34 },
+    storm: { startup: 0.16, active: 0.40, rec: 0.32, kb: 10, stun: 0.24 },
+    slam:  { startup: 0.34, active: 0.18, rec: 0.55, kb: 26, stun: 0.40 },
+    slash: { startup: 0.20, active: 0.16, rec: 0.36, kb: 18, stun: 0.36 },
+    dive:  { startup: 0.24, active: 0.20, rec: 0.40, kb: 18, stun: 0.34 }
+  };
+  const SKILL_TIMING = {
+    dash:  { startup: 0.10, active: 0.10, rec: 0.22, dist: 44, kb: 10, stun: 0.22 },
+    bolt:  { startup: 0.14, active: 0.06, rec: 0.26, speed: 300, kb: 8, stun: 0.18 },
+    guard: { startup: 0.06, active: 0.06, rec: 0.18, dur: 1.6, kb: 0, stun: 0 }
+  };
+
+  /* الشخصيات بتتقرأ من fighters.json — مفيش أرقام شخصيات في الكود */
+  let CHARS = [];
+  let fightersReady = false;
+
+  function mapFighter(j) {
+    const sp = SUP_TIMING[j.super.effect] || SUP_TIMING.beam;
+    const sk = SKILL_TIMING[j.skill.effect] || SKILL_TIMING.dash;
+    return {
+      id: j.id, name: j.name, tag: j.role, shape: j.shape, img: j.portrait,
+      hp: j.hp, walk: j.speed, light: j.light, heavy: j.heavy, range: j.range,
+      c1: j.colors.c1, c2: j.colors.c2, c3: j.colors.c3, eye: j.colors.eye,
+      skill: { name: j.skill.name, cd: j.skill.cooldownSec, effect: j.skill.effect, power: j.skill.power || 0, range: j.skill.range || 0, ...sk },
+      sup: { name: j.super.name, kind: j.super.effect, dmg: j.super.power, range: j.super.range, hits: j.super.hits || 1, cost: j.super.meterCost || 100, ...sp }
+    };
+  }
+
+  function loadFighters() {
+    if (fightersReady) return Promise.resolve(CHARS);
+    return fetch('fighters.json?v=' + (window.__IV || '1'), { cache: 'no-cache' })
+      .then(r => r.json())
+      .then(o => { CHARS = (o.fighters || []).map(mapFighter); fightersReady = CHARS.length > 0; return CHARS; })
+      .catch(() => { fightersReady = false; return CHARS; });
+  }
 
   /* استبدال الرسم بصور: حطّ صورة لكل شخصية على خلفية سادة باسم chars/<id>-sprite.png
-     وهي هتتحمّل أوتوماتيك وتترسم بدل الرسم بالكود (ولو مش موجودة، الكود بيكمل عادي). */
+     ونقطة الارتكاز عند القدمين (الصورة بتترسم بحيث قاعدة الصورة = أرضية الحلبة). */
   const SPRITES = {};
   function loadSprites() {
     CHARS.forEach(ch => {
@@ -84,7 +78,7 @@ const FIGHT = (function () {
   let canvas = null, ctx = null, scale = 1;
   let P = null, A = null, mode = 'idle';        /* idle | select | play | over */
   let diff = 1, timer = ROUND_TIME, result = '', raf = 0, last = 0, acc = 0, t = 0;
-  let parts = [], rings = [], shake = 0, endT = 0, selIdx = 0;
+  let parts = [], rings = [], shots = [], shake = 0, endT = 0, selIdx = 0;
   let keys = { left: false, right: false, block: false };
 
   function readDiff() { try { const d = parseInt(localStorage.getItem(DIFF_KEY) || '1', 10); return d >= 1 && d <= 3 ? d : 1; } catch (e) { return 1; } }
@@ -96,7 +90,8 @@ const FIGHT = (function () {
   function mk(ch, x, face, isAI) {
     return { ch: ch, x: x, face: face, hp: ch.hp, maxHp: ch.hp, meter: 0, st: 'idle', t: 0, atk: null,
       hitDone: false, hitCount: 0, cool: 0, block: false, blockT: 0, stun: 0, flash: 0, flashBlock: 0,
-      move: 0, walkPh: 0, aiT: 0, isAI: !!isAI };
+      move: 0, walkPh: 0, aiT: 0, isAI: !!isAI,
+      skillCd: 0, sk: null, guardT: 0 };
   }
 
   function startMatch(ci) {
@@ -108,7 +103,7 @@ const FIGHT = (function () {
     P = mk(pc, 140, 1, false);
     A = mk(CHARS[ai], VW - 140, -1, true);
     A.aiT = DIFFS[diff].react;
-    timer = ROUND_TIME; result = ''; mode = 'play'; parts = []; rings = []; shake = 0; endT = 0;
+    timer = ROUND_TIME; result = ''; mode = 'play'; parts = []; rings = []; shots = []; shake = 0; endT = 0;
     acc = 0; last = performance.now();
     keys.left = keys.right = keys.block = false;
     overlay(false);
@@ -122,11 +117,20 @@ const FIGHT = (function () {
     f.st = 'attack'; f.t = 0; f.atk = kind; f.hitDone = false; f.block = false;
   }
 
+  function startSkill(f) {
+    if (mode !== 'play' || !f) return;
+    if (f.st !== 'idle' || f.cool > 0 || f.skillCd > 0) return;
+    f.st = 'skill'; f.t = 0; f.hitDone = false; f.block = false;
+    f.sk = { effect: f.ch.skill.effect, power: f.ch.skill.power, range: f.ch.skill.range, shotDone: false };
+    f.skillCd = f.ch.skill.cd;
+    if (f.ch.skill.effect === 'guard') f.guardT = f.ch.skill.dur;
+  }
+
   function startSuper(f) {
     if (mode !== 'play' || !f) return;
-    if (f.st !== 'idle' || f.cool > 0 || f.meter < 100) return;
+    if (f.st !== 'idle' || f.cool > 0 || f.meter < f.ch.sup.cost) return;
     f.st = 'super'; f.t = 0; f.hitDone = false; f.hitCount = 0; f.block = false;
-    f.meter = 0;
+    f.meter = Math.max(0, f.meter - f.ch.sup.cost);
     rings.push({ x: f.x, y: GROUND - 40, r: 6, life: 0.45, c: f.ch.c1 });
   }
 
@@ -135,6 +139,7 @@ const FIGHT = (function () {
     const blocking = def.block && def.st === 'idle' && facing;
     let dmg = spec.dmg, kb = spec.kb;
     if (blocking) { dmg *= 0.2; kb *= 0.45; }
+    if (def.guardT > 0) { dmg *= 0.5; kb *= 0.6; }
     def.hp = Math.max(0, def.hp - dmg);
     const dir = Math.sign(def.x - att.x) || 1;
     def.x = clamp(def.x + dir * kb * 0.55, 44, VW - 44);
@@ -185,7 +190,8 @@ const FIGHT = (function () {
     const gap = Math.abs(A.x - P.x) - FW;
     A.face = P.x > A.x ? 1 : -1;
     /* سوبر لو المتر مليان وفي المدى */
-    if (A.meter >= 100 && gap <= A.ch.sup.range * 0.9 && Math.random() < cfg.agg * 0.75) { startSuper(A); return; }
+    if (A.meter >= A.ch.sup.cost && gap <= A.ch.sup.range * 0.9 && Math.random() < cfg.agg * 0.75) { startSuper(A); return; }
+    if (A.skillCd <= 0 && gap <= Math.max(90, A.ch.skill.range) && Math.random() < cfg.agg * 0.5) { startSkill(A); return; }
     const plWinding = P.st === 'attack' && P.t < ATK[P.atk].startup + ATK[P.atk].active * 0.6;
     if (plWinding && gap < 82 && Math.random() < cfg.blk) {
       A.block = true; A.blockT = 0.26 + Math.random() * 0.18; A.move = 0;
@@ -217,6 +223,8 @@ const FIGHT = (function () {
 
     for (const f of [P, A]) {
       f.cool = Math.max(0, f.cool - dt);
+      f.skillCd = Math.max(0, f.skillCd - dt);
+      f.guardT = Math.max(0, f.guardT - dt);
       f.flash = Math.max(0, f.flash - dt);
       f.flashBlock = Math.max(0, f.flashBlock - dt);
       if (f.st === 'hit') {
@@ -251,6 +259,28 @@ const FIGHT = (function () {
           }
         }
         if (f.t >= sp.startup + sp.active + sp.rec) { f.st = 'idle'; f.t = 0; f.cool = 0.08; }
+      } else if (f.st === 'skill') {
+        const stt = f.ch.skill;
+        f.t += dt;
+        if (f.sk.effect === 'dash' && f.t <= stt.startup) {
+          f.x = clamp(f.x + f.face * stt.dist * (dt / stt.startup), 44, VW - 44);
+        }
+        if (f.sk.effect === 'bolt') {
+          if (!f.sk.shotDone && f.t >= stt.startup) {
+            f.sk.shotDone = true;
+            shots.push({ x: f.x + f.face * (FW / 2 + 6), y: GROUND - 42, dir: f.face, owner: f,
+              power: f.sk.power, range: f.sk.range, dist: 0, speed: stt.speed, c: f.ch.eye, hit: false });
+          }
+        } else if (!f.hitDone && f.t >= stt.startup && f.t <= stt.startup + stt.active) {
+          const other = f === P ? A : P;
+          const gap = Math.abs(f.x - other.x) - FW;
+          const inFront = Math.sign(other.x - f.x) === f.face;
+          if (inFront && gap <= f.sk.range * f.ch.range && other.st !== 'ko') {
+            applyHit(f, other, { dmg: f.sk.power, kb: stt.kb, stun: stt.stun }, false);
+            f.hitDone = true;
+          }
+        }
+        if (f.t >= stt.startup + stt.active + stt.rec) { f.st = 'idle'; f.t = 0; f.cool = 0.05; }
       }
       if (f.st === 'idle' && f.move) {
         const sp = 98 * f.ch.walk * (f.isAI ? DIFFS[diff].spd : 1);
@@ -269,6 +299,18 @@ const FIGHT = (function () {
     }
     A.face = P.x > A.x ? 1 : -1;
     P.face = A.x > P.x ? 1 : -1;
+
+    /* المقذوفات (سكيل bolt) */
+    for (const sh of shots) {
+      const dx = sh.dir * sh.speed * dt;
+      sh.x += dx; sh.dist += Math.abs(dx);
+      const other = sh.owner === P ? A : P;
+      if (other.st !== 'ko' && Math.abs(sh.x - other.x) <= FW / 2 + 5) {
+        applyHit(sh.owner, other, { dmg: sh.power, kb: 8, stun: 0.18 }, false);
+        sh.hit = true;
+      }
+    }
+    shots = shots.filter(sh => !sh.hit && sh.dist < sh.range);
   }
 
   /* ---------- الرسم ---------- */
@@ -337,6 +379,13 @@ const FIGHT = (function () {
         ctx.globalAlpha = Math.max(0, rg.life * 1.6);
         ctx.strokeStyle = rg.c; ctx.lineWidth = 2.5;
         ctx.beginPath(); ctx.ellipse(rg.x, GROUND, rg.r, rg.r * 0.28, 0, 0, 7); ctx.stroke();
+      }
+      for (const sh of shots) {
+        ctx.globalAlpha = 0.95;
+        ctx.fillStyle = sh.c;
+        ctx.beginPath(); ctx.arc(sh.x, sh.y, 4.5, 0, 7); ctx.fill();
+        ctx.globalAlpha = 0.35;
+        ctx.beginPath(); ctx.arc(sh.x - sh.dir * 7, sh.y, 3, 0, 7); ctx.fill();
       }
       ctx.globalAlpha = 1;
     }
@@ -830,6 +879,7 @@ const FIGHT = (function () {
     document.querySelectorAll('[data-ft]').forEach(el => el.classList.toggle('on', Number(el.dataset.ft) === diff));
     document.querySelectorAll('[data-fc]').forEach(el => el.classList.toggle('on', Number(el.dataset.fc) === selIdx));
     const ch = CHARS[selIdx] || CHARS[0];
+    if (!ch) return;
     const pn = q('ftPickN'), ps = q('ftPickS');
     if (pn) pn.textContent = ch.name;
     if (ps) ps.textContent = ch.tag + ' · صحة ' + ch.hp + ' · سوبر: ' + ch.sup.name;
@@ -859,7 +909,17 @@ const FIGHT = (function () {
       parts = parts.filter(pt => pt.life > 0);
       for (const rg of rings) { rg.life -= dt; rg.r += dt * 160; }
       rings = rings.filter(rg => rg.life > 0);
-      if (P) { const sb = q('ftSuper'); if (sb) sb.classList.toggle('ready', mode === 'play' && P.meter >= 100); }
+      if (P) {
+        const sb = q('ftSuper');
+        if (sb) sb.classList.toggle('ready', mode === 'play' && P.meter >= P.ch.sup.cost);
+        const kb = q('ftSkill');
+        if (kb) {
+          const cool = mode === 'play' && P.skillCd > 0;
+          kb.classList.toggle('cool', cool);
+          const txt = cool ? 'سكيل ' + Math.ceil(P.skillCd) : 'سكيل';
+          if (kb.textContent !== txt) kb.textContent = txt;
+        }
+      }
       draw();
       raf = requestAnimationFrame(tick);
     };
@@ -882,7 +942,7 @@ const FIGHT = (function () {
   }
 
   /* ---------- التحكم ---------- */
-  const KEYMAP = { ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ArrowDown: 'block', s: 'block', z: 'light', j: 'light', x: 'heavy', k: 'heavy', c: 'block', l: 'block', q: 'super', e: 'super' };
+  const KEYMAP = { ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ArrowDown: 'block', s: 'block', z: 'light', j: 'light', x: 'heavy', k: 'heavy', c: 'block', l: 'block', q: 'super', e: 'super', v: 'skill', f: 'skill' };
   function onKey(e, down) {
     if (!document.getElementById('ftCanvas')) return;
     if (window.__activeGame && window.__activeGame !== 'fight') return;
@@ -894,6 +954,7 @@ const FIGHT = (function () {
     if (m === 'light') { if (down) startAttack(P, 'light'); return; }
     if (m === 'heavy') { if (down) startAttack(P, 'heavy'); return; }
     if (m === 'super') { if (down) startSuper(P); return; }
+    if (m === 'skill') { if (down) startSkill(P); return; }
     keys[m] = down;
   }
   const onKeyDown = (e) => onKey(e, true);
@@ -916,6 +977,7 @@ const FIGHT = (function () {
     jb('ftBlock', act(() => { if (mode === 'play') keys.block = true; }), () => { keys.block = false; });
     jb('ftLight', act(() => startAttack(P, 'light')), null);
     jb('ftHeavy', act(() => startAttack(P, 'heavy')), null);
+    jb('ftSkill', act(() => startSkill(P)), null);
     jb('ftSuper', act(() => startSuper(P)), null);
     const st = q('ftStart');
     if (st) st.onclick = () => { if (window.setActiveGame) window.setActiveGame('fight'); startMatch(selIdx); };
@@ -967,12 +1029,11 @@ const FIGHT = (function () {
             <button class="ft-btn" id="ftLeft" aria-label="شمال">◀</button>
             <button class="ft-btn" id="ftRight" aria-label="يمين">▶</button>
           </div>
-          <div class="ft-row">
+          <div class="ft-row ft-row5">
             <button class="ft-btn" id="ftLight" aria-label="ضربة خفيفة">ضربة</button>
             <button class="ft-btn" id="ftHeavy" aria-label="ضربة قوية">قوية</button>
             <button class="ft-btn" id="ftBlock" aria-label="بلوك">بلوك</button>
-          </div>
-          <div class="ft-row">
+            <button class="ft-btn ft-skill" id="ftSkill" aria-label="سكيل">سكيل</button>
             <button class="ft-btn ft-sup" id="ftSuper" aria-label="الطاقة الكبرى">سوبر</button>
           </div>
         </div>
@@ -995,20 +1056,27 @@ const FIGHT = (function () {
     teardown();
     canvas = c;
     diff = readDiff(); selIdx = readChar();
-    buildGrid();
-    loadSprites();
-    if (!P) { P = mk(CHARS[selIdx], 140, 1, false); A = mk(CHARS[(selIdx + 1) % CHARS.length], VW - 140, -1, true); }
-    fit();
-    bind();
-    paintBadge();
-    showSelect();
-    last = performance.now();
-    loop();
+    const hdr = q('ftPickN');
+    if (hdr && !CHARS.length) hdr.textContent = 'بيحمّل…';
+    loadFighters().then(() => {
+      if (!document.getElementById('ftCanvas')) return;
+      if (!CHARS.length) { if (hdr) hdr.textContent = 'مش قادر يحمّل fighters.json'; return; }
+      selIdx = Math.min(selIdx, CHARS.length - 1);
+      buildGrid();
+      loadSprites();
+      if (!P) { P = mk(CHARS[selIdx], 140, 1, false); A = mk(CHARS[(selIdx + 1) % CHARS.length], VW - 140, -1, true); }
+      fit();
+      bind();
+      paintBadge();
+      showSelect();
+      last = performance.now();
+      loop();
+    });
   }
 
   function buildGrid() {
     const g = q('ftGrid');
-    if (!g) return;
+    if (!g || !CHARS.length) return;
     g.innerHTML = CHARS.map((ch, i) =>
       `<button class="ft-tile" data-fc="${i}">
          <img src="${ch.img}" alt="${ch.name}" loading="lazy">
@@ -1058,12 +1126,12 @@ const FIGHT = (function () {
       pHp: P ? Math.round(P.hp * 10) / 10 : 0, aHp: A ? Math.round(A.hp * 10) / 10 : 0,
       pMax: P ? P.maxHp : 0, aMax: A ? A.maxHp : 0,
       pMeter: P ? Math.round(P.meter) : 0, aMeter: A ? Math.round(A.meter) : 0,
-      pSt: P ? P.st : '', aSt: A ? A.st : '', pBlock: P ? P.block : false, aBlock: A ? A.block : false,
+      pSt: P ? P.st : '', aSt: A ? A.st : '', pSkillCd: P ? Math.round(P.skillCd * 10) / 10 : 0, pGuard: P ? Math.round(P.guardT * 10) / 10 : 0, shots: shots.length, pBlock: P ? P.block : false, aBlock: A ? A.block : false,
       pX: P ? Math.round(P.x) : 0, aX: A ? Math.round(A.x) : 0
     }),
     start: (ci) => { if (typeof ci === 'number') { selIdx = ci; } startMatch(selIdx); },
     _dbg: {
-      CHARS, ATK, DIFFS, keys,
+      get CHARS() { return CHARS; }, ATK, DIFFS, keys,
       get P() { return P; }, get A() { return A; },
       punch: (k) => startAttack(P, k || 'light'),
       sup: () => startSuper(P),

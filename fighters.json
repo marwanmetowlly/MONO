@@ -1,0 +1,327 @@
+{
+  "version": 1,
+  "fighters": [
+    {
+      "id": "nur",
+      "name": "نور",
+      "role": "روبوت متوازن",
+      "hp": 100,
+      "speed": 1.0,
+      "light": 6,
+      "heavy": 13,
+      "range": 1.0,
+      "shape": "robot",
+      "portrait": "chars/nur.jpg",
+      "colors": {
+        "c1": "#7DD3FC",
+        "c2": "#2F6BFF",
+        "c3": "#1E3A8A",
+        "eye": "#E0F2FE"
+      },
+      "skill": {
+        "name": "نبضة",
+        "cooldownSec": 6,
+        "effect": "dash",
+        "power": 9,
+        "range": 70
+      },
+      "super": {
+        "name": "شعاع",
+        "meterCost": 100,
+        "effect": "beam",
+        "power": 26,
+        "range": 150
+      }
+    },
+    {
+      "id": "lama",
+      "name": "لمعة",
+      "role": "روبوت سريع",
+      "hp": 85,
+      "speed": 1.28,
+      "light": 5,
+      "heavy": 10,
+      "range": 0.88,
+      "shape": "slim",
+      "portrait": "chars/lama.jpg",
+      "colors": {
+        "c1": "#86EFAC",
+        "c2": "#16A34A",
+        "c3": "#14532D",
+        "eye": "#FDE68A"
+      },
+      "skill": {
+        "name": "انطلاقة",
+        "cooldownSec": 5,
+        "effect": "dash",
+        "power": 7,
+        "range": 64
+      },
+      "super": {
+        "name": "عاصفة",
+        "meterCost": 100,
+        "effect": "storm",
+        "power": 21,
+        "range": 66,
+        "hits": 3
+      }
+    },
+    {
+      "id": "sakhr",
+      "name": "صخر",
+      "role": "آلي تقيل",
+      "hp": 120,
+      "speed": 0.78,
+      "light": 8,
+      "heavy": 18,
+      "range": 1.18,
+      "shape": "heavy",
+      "portrait": "chars/sakhr.jpg",
+      "colors": {
+        "c1": "#FDBA74",
+        "c2": "#EA580C",
+        "c3": "#7C2D12",
+        "eye": "#FEF08A"
+      },
+      "skill": {
+        "name": "درع",
+        "cooldownSec": 8,
+        "effect": "guard",
+        "power": 0,
+        "range": 0
+      },
+      "super": {
+        "name": "صدعة",
+        "meterCost": 100,
+        "effect": "slam",
+        "power": 30,
+        "range": 76
+      }
+    },
+    {
+      "id": "zell",
+      "name": "ظل",
+      "role": "نينجا",
+      "hp": 90,
+      "speed": 1.35,
+      "light": 7,
+      "heavy": 12,
+      "range": 0.95,
+      "shape": "human",
+      "portrait": "chars/zell.jpg",
+      "colors": {
+        "c1": "#94A3B8",
+        "c2": "#1E293B",
+        "c3": "#0F172A",
+        "eye": "#F87171"
+      },
+      "skill": {
+        "name": "شوريكين",
+        "cooldownSec": 5,
+        "effect": "bolt",
+        "power": 10,
+        "range": 170
+      },
+      "super": {
+        "name": "ضربة قاضية",
+        "meterCost": 100,
+        "effect": "slash",
+        "power": 24,
+        "range": 70
+      }
+    },
+    {
+      "id": "cobra",
+      "name": "كوبرا",
+      "role": "أفعى",
+      "hp": 95,
+      "speed": 0.95,
+      "light": 6,
+      "heavy": 12,
+      "range": 1.25,
+      "shape": "snake",
+      "portrait": "chars/cobra.jpg",
+      "colors": {
+        "c1": "#4ADE80",
+        "c2": "#15803D",
+        "c3": "#052E16",
+        "eye": "#FDE047"
+      },
+      "skill": {
+        "name": "بصقة سم",
+        "cooldownSec": 6,
+        "effect": "bolt",
+        "power": 9,
+        "range": 160
+      },
+      "super": {
+        "name": "سم",
+        "meterCost": 100,
+        "effect": "beam",
+        "power": 20,
+        "range": 130
+      }
+    },
+    {
+      "id": "saqr",
+      "name": "صقر",
+      "role": "طير جارح",
+      "hp": 88,
+      "speed": 1.2,
+      "light": 6,
+      "heavy": 11,
+      "range": 1.05,
+      "shape": "bird",
+      "portrait": "chars/saqr.jpg",
+      "colors": {
+        "c1": "#FDE68A",
+        "c2": "#D97706",
+        "c3": "#78350F",
+        "eye": "#0B1020"
+      },
+      "skill": {
+        "name": "انقضاضة",
+        "cooldownSec": 6,
+        "effect": "dash",
+        "power": 10,
+        "range": 70
+      },
+      "super": {
+        "name": "انقضاض",
+        "meterCost": 100,
+        "effect": "dive",
+        "power": 23,
+        "range": 64
+      }
+    },
+    {
+      "id": "wahsh",
+      "name": "وحش",
+      "role": "وحش",
+      "hp": 115,
+      "speed": 0.85,
+      "light": 9,
+      "heavy": 17,
+      "range": 1.1,
+      "shape": "beast",
+      "portrait": "chars/wahsh.jpg",
+      "colors": {
+        "c1": "#C4B5FD",
+        "c2": "#7C3AED",
+        "c3": "#3B0764",
+        "eye": "#FDE047"
+      },
+      "skill": {
+        "name": "هجمة",
+        "cooldownSec": 7,
+        "effect": "dash",
+        "power": 12,
+        "range": 66
+      },
+      "super": {
+        "name": "هدّة",
+        "meterCost": 100,
+        "effect": "slam",
+        "power": 29,
+        "range": 72
+      }
+    },
+    {
+      "id": "asad",
+      "name": "أسد",
+      "role": "حيوان",
+      "hp": 105,
+      "speed": 1.05,
+      "light": 7,
+      "heavy": 15,
+      "range": 1.0,
+      "shape": "beast",
+      "portrait": "chars/asad.jpg",
+      "colors": {
+        "c1": "#FCD34D",
+        "c2": "#D97706",
+        "c3": "#78350F",
+        "eye": "#0B1020"
+      },
+      "skill": {
+        "name": "عضة",
+        "cooldownSec": 6,
+        "effect": "dash",
+        "power": 11,
+        "range": 62
+      },
+      "super": {
+        "name": "زئير",
+        "meterCost": 100,
+        "effect": "slam",
+        "power": 25,
+        "range": 68
+      }
+    },
+    {
+      "id": "faraon",
+      "name": "فرعون",
+      "role": "بشري",
+      "hp": 100,
+      "speed": 0.92,
+      "light": 6,
+      "heavy": 14,
+      "range": 1.15,
+      "shape": "human",
+      "portrait": "chars/faraon.jpg",
+      "colors": {
+        "c1": "#FCD34D",
+        "c2": "#2563EB",
+        "c3": "#1E3A8A",
+        "eye": "#FDE68A"
+      },
+      "skill": {
+        "name": "رمح",
+        "cooldownSec": 7,
+        "effect": "bolt",
+        "power": 11,
+        "range": 175
+      },
+      "super": {
+        "name": "صولجان",
+        "meterCost": 100,
+        "effect": "beam",
+        "power": 27,
+        "range": 140
+      }
+    },
+    {
+      "id": "aqrab",
+      "name": "عقرب",
+      "role": "وحش صحراوي",
+      "hp": 92,
+      "speed": 0.9,
+      "light": 7,
+      "heavy": 13,
+      "range": 1.2,
+      "shape": "scorpion",
+      "portrait": "chars/aqrab.jpg",
+      "colors": {
+        "c1": "#FCA5A5",
+        "c2": "#DC2626",
+        "c3": "#7F1D1D",
+        "eye": "#FDE047"
+      },
+      "skill": {
+        "name": "لسعة",
+        "cooldownSec": 5,
+        "effect": "bolt",
+        "power": 8,
+        "range": 120
+      },
+      "super": {
+        "name": "لسعة كبرى",
+        "meterCost": 100,
+        "effect": "storm",
+        "power": 22,
+        "range": 62,
+        "hits": 3
+      }
+    }
+  ]
+}

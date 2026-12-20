@@ -447,6 +447,9 @@ button{touch-action:manipulation}
 .ft-pick-n{font-weight:700;font-size:15px}
 .ft-pick-s{font-size:12px;color:var(--muted)}
 .ft-change{width:100%;margin-top:8px;font-size:13px}
+.ft-row5 .ft-btn{font-size:12px;padding:0 1px;height:44px}
+.ft-btn.ft-skill{background:linear-gradient(180deg,#A7F3D0,#10B981);color:#052E16;border-color:transparent}
+.ft-btn.ft-skill.cool{background:var(--bg);color:var(--muted);border-color:var(--line);opacity:.7}
 .ft-btn.ft-sup{background:linear-gradient(180deg,#FDE68A,#F59E0B);color:#3B2508;border-color:transparent;opacity:.55}
 .ft-btn.ft-sup.ready{opacity:1;box-shadow:0 0 0 2px rgba(251,191,36,.45),0 6px 18px rgba(245,158,11,.35)}
 
