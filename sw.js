@@ -1,11 +1,12 @@
-const CACHE = 'mono-v92'; // غيّر الرقم مع كل تحديث للملفات
-const VERSION = '92';     // نفس رقم CACHE — لازم يتطابق مع version.json و __IV في index.html
+const CACHE = 'mono-v93'; // غيّر الرقم مع كل تحديث للملفات
+const VERSION = '93';     // نفس رقم CACHE — لازم يتطابق مع version.json و __IV في index.html
 const FILES = ['./', './index.html', './style.css', './app.js', './google.js', './srv.js', './trello.js', './eleven.js', './pixabay.js', './github.js', './notion.js', './memory.js', './gemini.js', './vo.js', './call.js', './persona.js', './games.js', './sokoban.js', './chess.js', './platformer.js', './runner.js', './fight.js', './update.js', './version.json', './fighters.json', './manifest.json', './icon.svg',
   './fonts/cairo-arabic.woff2', './fonts/cairo-latin.woff2',
   './fonts/tajawal-arabic-400.woff2', './fonts/tajawal-arabic-700.woff2',
   './fonts/tajawal-latin-400.woff2', './fonts/tajawal-latin-700.woff2',
   './fonts/inter-latin.woff2',
-  './chars/nur.jpg', './chars/lama.jpg', './chars/sakhr.jpg', './chars/zell.jpg', './chars/cobra.jpg', './chars/saqr.jpg', './chars/wahsh.jpg', './chars/asad.jpg', './chars/faraon.jpg', './chars/aqrab.jpg'];
+  './chars/nur.jpg', './chars/lama.jpg', './chars/sakhr.jpg', './chars/zell.jpg', './chars/cobra.jpg', './chars/saqr.jpg', './chars/wahsh.jpg', './chars/asad.jpg', './chars/faraon.jpg', './chars/aqrab.jpg',
+  './chars/nur-sprite.png', './chars/lama-sprite.png', './chars/sakhr-sprite.png', './chars/zell-sprite.png', './chars/cobra-sprite.png', './chars/saqr-sprite.png', './chars/wahsh-sprite.png', './chars/asad-sprite.png', './chars/faraon-sprite.png', './chars/aqrab-sprite.png'];
 
 self.addEventListener('install', e => {
   /* كل ملف لوحده: لو ملف واحد فشل (شبكة/404) الـSW الجديد لسه يتركب ويتفعّل،

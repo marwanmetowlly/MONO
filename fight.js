@@ -58,10 +58,23 @@ const FIGHT = (function () {
   /* استبدال الرسم بصور: حطّ صورة لكل شخصية على خلفية سادة باسم chars/<id>-sprite.png
      ونقطة الارتكاز عند القدمين (الصورة بتترسم بحيث قاعدة الصورة = أرضية الحلبة). */
   const SPRITES = {};
+  const SPRITE_TINT = {};                       /* نسخة بيضا من نفس الصورة — لوميض البلوك */
   function loadSprites() {
     CHARS.forEach(ch => {
       const im = new Image();
-      im.onload = () => { SPRITES[ch.id] = im; };
+      im.onload = () => {
+        SPRITES[ch.id] = im;
+        try {
+          const cv = document.createElement('canvas');
+          cv.width = im.naturalWidth; cv.height = im.naturalHeight;
+          const c2 = cv.getContext('2d');
+          c2.drawImage(im, 0, 0);
+          c2.globalCompositeOperation = 'source-atop';
+          c2.fillStyle = 'rgba(255,255,255,.9)';
+          c2.fillRect(0, 0, cv.width, cv.height);
+          SPRITE_TINT[ch.id] = cv;
+        } catch (e) {}
+      };
       im.src = 'chars/' + ch.id + '-sprite.png';
     });
   }
@@ -449,25 +462,96 @@ const FIGHT = (function () {
     ctx.textAlign = 'left';
   }
 
-  /* لو فيه صورة للشخصية، بنرسمها بدل الرسم بالكود */
+  /* لو فيه صورة للشخصية، بنرسمها بدل الرسم بالكود — والمقاس بيتوحّد حسب شكل الشخصية */
+  const SPRITE_BASE = 88;                        /* أقصى ارتفاع للصورة في الحلبة */
+  const SPRITE_MAXW = 106;                       /* لو الصورة عريضة أوي نصغّرها */
+  const SPRITE_H = { robot: 1.00, slim: 0.94, heavy: 1.12, human: 1.00, snake: 0.96, bird: 1.02, beast: 1.06, scorpion: 0.88 };
+  /* الشخصيات اللي رسمتها في الصورة بتبص شمال بنقلبها عشان تبقى بتبص على الخصم */
+  const SPRITE_FLIP = { aqrab: true };
+
+  function hexA(hex, a) {
+    let h = String(hex || '#FFFFFF').replace('#', '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    const n = parseInt(h, 16) || 0xFFFFFF;
+    return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+  }
+
+  function spriteBox(ch, im) {
+    let h = SPRITE_BASE * (SPRITE_H[ch.shape] || 1);
+    let w = h * (im.naturalWidth / im.naturalHeight);
+    if (w > SPRITE_MAXW) { const k = SPRITE_MAXW / w; w *= k; h *= k; }
+    return { w: w, h: h };
+  }
+
   function drawSpriteFighter(f, im) {
+    const ch = f.ch, box = spriteBox(ch, im);
     const cx = f.x, by = GROUND;
-    const h = 92, w = h * (im.naturalWidth / im.naturalHeight);
     const ko = f.st === 'ko';
+    const walk = (f.st === 'idle' && f.move) ? Math.sin(f.walkPh) : 0;
+
+    /* حركة كل حالة: إزاحة/اهتزاز/تكبير/وميض */
+    let ox = 0, oy = walk * 1.6, rot = 0, sc = 1, tint = 0, glow = 0;
+    if (f.st === 'attack') {
+      const a = ATK[f.atk] || ATK.light;
+      const k = f.t < a.startup ? (f.t / a.startup) * 0.45
+        : f.t < a.startup + a.active ? 1
+        : Math.max(0, 1 - (f.t - a.startup - a.active) / a.rec);
+      ox = f.face * (2 + k * 8); oy -= k * 2; rot = f.face * k * 0.05;
+      if (f.t >= a.startup && f.t <= a.startup + a.active) ox += Math.sin(f.t * 95) * 1.8;
+    } else if (f.st === 'skill') {
+      const st = SKILL_TIMING[(f.sk && f.sk.effect) || 'dash'] || SKILL_TIMING.dash;
+      const tot = st.startup + st.active + st.rec;
+      const k = Math.sin(Math.min(1, f.t / tot) * Math.PI);
+      ox = -f.face * k * 3; oy -= k * 3; sc = 1 + k * 0.05; glow = k * 0.55;
+    } else if (f.st === 'super') {
+      const sp = SUP_TIMING[(ch.sup && ch.sup.effect) || 'beam'] || SUP_TIMING.beam;
+      const k = Math.sin(Math.min(1, f.t / (sp.startup + sp.active + sp.rec)) * Math.PI);
+      sc = 1 + k * 0.12; glow = k;
+    } else if (f.st === 'hit') {
+      ox = -f.face * Math.sin(Math.min(1, f.t / 0.18) * Math.PI) * 4;
+    }
+    if (f.block) { tint = 0.26 + 0.24 * Math.abs(Math.sin(t * 16)); ox -= f.face * 1.5; }
+    if (f.flash > 0) tint = Math.max(tint, 0.7);
+
     ctx.save();
     if (ko) {
       const p = Math.min(1, f.t / 0.5);
       ctx.translate(cx, by); ctx.rotate(-f.face * p * 1.35); ctx.translate(-cx, -by);
     }
+    /* ظل على الأرض */
     ctx.fillStyle = 'rgba(0,0,0,.30)';
-    ctx.beginPath(); ctx.ellipse(cx, by + 2, w * 0.34, 4.5, 0, 0, 7); ctx.fill();
-    if (f.flash > 0 || f.flashBlock > 0) ctx.globalAlpha = 0.85;
+    ctx.beginPath(); ctx.ellipse(cx, by + 2, box.w * 0.32 * sc, 4.5, 0, 0, 7); ctx.fill();
+
+    /* هالة السوبر / السكيل */
+    if (glow > 0) {
+      const gy = by - box.h * 0.5;
+      const g = ctx.createRadialGradient(cx, gy, 4, cx, gy, box.w * 0.95);
+      g.addColorStop(0, hexA(ch.c1, 0.45 * glow));
+      g.addColorStop(1, hexA(ch.c1, 0));
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(cx, gy, box.w * 0.95, 0, 7); ctx.fill();
+    }
+
+    const w = box.w * sc, h = box.h * sc;
     ctx.save();
-    ctx.translate(cx, by);
-    ctx.scale(f.face, 1);
+    ctx.translate(cx + ox, by + oy);
+    ctx.rotate(rot);
+    ctx.scale(f.face * (SPRITE_FLIP[ch.id] ? -1 : 1), 1);
     ctx.drawImage(im, -w / 2, -h, w, h);
+    if (tint > 0) {
+      const tn = SPRITE_TINT[ch.id];
+      if (tn) { ctx.globalAlpha = Math.min(1, tint); ctx.drawImage(tn, -w / 2, -h, w, h); ctx.globalAlpha = 1; }
+    }
     ctx.restore();
-    ctx.globalAlpha = 1;
+
+    /* درع البلوك */
+    if (f.block) {
+      ctx.strokeStyle = 'rgba(147,197,253,.9)'; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx + f.face * 16, by - box.h * 0.55, box.w * 0.44,
+        f.face > 0 ? -0.9 : Math.PI - 0.9, f.face > 0 ? 0.9 : Math.PI + 0.9);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
