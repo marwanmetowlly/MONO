@@ -662,21 +662,41 @@ async function onXoMove(env, chatId, cb) {
 
 /* كل لعبة سطر واحد هنا — أي لعبة جديدة تتضاف بنفس الشكل */
 const GAMES = [
-  { id: 'challenge', emoji: '🧠', label: 'تحدي التسويق اليومي', start: (env, chatId) => dailyChallenge(env, chatId) },
-  { id: 'xo', emoji: '🎮', label: 'X/O', start: (env, chatId) => xoStart(env, chatId) }
+  {
+    id: 'challenge', emoji: '🧠', label: 'تحدي التسويق اليومي',
+    start: (env, chatId) => dailyChallenge(env, chatId),
+    summary: async (env, chatId) => chalStatsLine((await chalLoad(env, chatId)).stats) || 'لسه ما بدأتش'
+  },
+  {
+    id: 'xo', emoji: '🎮', label: 'X/O',
+    start: (env, chatId) => xoStart(env, chatId),
+    summary: async (env, chatId) => xoStatsLine((await xoLoad(env, chatId)).stats)
+  },
+  {
+    id: 'brand', emoji: '🏷️', label: 'خمّن البراند',
+    start: (env, chatId) => quizStart(env, chatId, 'brand'),
+    summary: async (env, chatId) => { const st = await quizStats(env, chatId, 'brand'); return Number(st.played) ? '✅ ' + st.correct + ' صح من ' + st.played : 'لسه ما بدأتش'; }
+  },
+  {
+    id: 'emoji', emoji: '🧩', label: 'تحدي الإيموجي',
+    start: (env, chatId) => quizStart(env, chatId, 'emoji'),
+    summary: async (env, chatId) => { const st = await quizStats(env, chatId, 'emoji'); return Number(st.played) ? '✅ ' + st.correct + ' صح من ' + st.played : 'لسه ما بدأتش'; }
+  },
+  {
+    id: 'memory', emoji: '🃏', label: 'لعبة الذاكرة',
+    start: (env, chatId) => memStart(env, chatId),
+    summary: async (env, chatId) => memLine(await memStats(env, chatId))
+  }
 ];
 
 async function gamesText(env, chatId) {
   const lines = ['🎮 الألعاب', ''];
   for (const g of GAMES) {
     let extra = '';
-    if (g.id === 'challenge') {
-      const l = chalStatsLine((await chalLoad(env, chatId)).stats);
-      extra = l ? '\n   ' + l : '\n   لسه ما بدأتش';
-    } else if (g.id === 'xo') {
-      const st = (await xoLoad(env, chatId)).stats;
-      extra = '\n   ' + xoStatsLine(st);
-    }
+    try {
+      const s = g.summary ? await g.summary(env, chatId) : '';
+      if (s) extra = '\n   ' + s;
+    } catch (e) {}
     lines.push(g.emoji + ' ' + g.label + extra);
   }
   lines.push('');
@@ -703,6 +723,282 @@ async function onGameButton(env, chatId, cb) {
     await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'يلا 👇' }).catch(() => {});
     await g.start(env, chatId);
   } catch (e) { /* الألعاب مش حرجة */ }
+}
+
+/* ================= v86: خمّن البراند + تحدي الإيموجي + لعبة الذاكرة ================= */
+
+const BRAND_STATE = (c) => 'brand:' + c;
+const BRAND_STATS = (c) => 'brandstats:' + c;
+const EMOJI_STATE = (c) => 'emoji:' + c;
+const EMOJI_STATS = (c) => 'emojistats:' + c;
+const MEM_STATE = (c) => 'mem:' + c;
+const MEM_STATS = (c) => 'memstats:' + c;
+const MEM_PAIRS = 6;
+const MEM_FACES = ['🎯', '🚀', '🍕', '🎸', '🐙', '🌵', '🧊', '🦊'];
+
+const BRAND_QS = [
+  { q: 'مين البراند اللي شعاره «Just Do It»؟', o: ['Nike', 'Adidas', 'Puma', 'Reebok'], a: 0, w: 'Nike — الشعار طلع سنة 1988 من وكالة Wieden+Kennedy وبقى أشهر شعار رياضي في العالم.' },
+  { q: 'مين البراند اللي شعاره «Think Different»؟', o: ['Samsung', 'Apple', 'Sony', 'Microsoft'], a: 1, w: 'Apple — حملة 1997 اللي رجّعت الشركة للسوق بعد ما كانت قريبة من الإفلاس.' },
+  { q: 'مين البراند اللي شعاره «I\'m lovin\' it»؟', o: ['Burger King', 'KFC', 'McDonald\'s', 'Pizza Hut'], a: 2, w: 'McDonald\'s — الشعار بدأ سنة 2003 وكان أول حملة عالمية موحّدة لكل الفروع.' },
+  { q: 'مين البراند اللي شعاره «Because You\'re Worth It»؟', o: ['L\'Oréal', 'Nivea', 'Dove', 'Maybelline'], a: 0, w: 'L\'Oréal — الجملة كتبتها Ilon Specht سنة 1971 وكانت من أوائل إعلانات التجميل اللي بتكلم الست مباشرة.' },
+  { q: 'مين البراند اللي شعاره «Impossible Is Nothing»؟', o: ['Nike', 'Adidas', 'Under Armour', 'Asics'], a: 1, w: 'Adidas — الحملة بدأت 2004 وربطت البراند بفكرة تحدّي المستحيل.' },
+  { q: 'مين البراند اللي شعاره «Finger Lickin\' Good»؟', o: ['KFC', 'Domino\'s', 'Subway', 'Hardee\'s'], a: 0, w: 'KFC — الجملة عمرها أكتر من ٦٠ سنة ولسه مستخدمة لحد دلوقتي.' },
+  { q: 'مين البراند اللي شعاره «Connecting People»؟', o: ['Motorola', 'Siemens', 'Nokia', 'Ericsson'], a: 2, w: 'Nokia — شعار التسعينات اللي بقى مرادف للموبايل في جيل كامل.' },
+  { q: 'مين البراند اللي شعاره «A Diamond Is Forever»؟', o: ['Tiffany', 'De Beers', 'Cartier', 'Pandora'], a: 1, w: 'De Beers — كتبتها Frances Gerety سنة 1947 وخلّت الدايموند هدية الزواج الأساسية.' },
+  { q: 'مين البراند اللي شعاره «There are some things money can\'t buy»؟', o: ['Visa', 'Mastercard', 'American Express', 'PayPal'], a: 1, w: 'Mastercard — حملة «Priceless» بدأت 1997 وفضلت شغالة سنين طويلة.' },
+  { q: 'مين البراند اللي شعاره «Red Bull gives you wings»؟', o: ['Monster', 'Red Bull', 'Gatorade', 'Powerade'], a: 1, w: 'Red Bull — الشعار مرتبط باستراتيجية المحتوى والرعايات مش بالإعلان المباشر.' },
+  { q: 'مين البراند اللي شعاره «The Ultimate Driving Machine»؟', o: ['Mercedes', 'Audi', 'BMW', 'Lexus'], a: 2, w: 'BMW — الشعار ظهر في السبعينات وبيعتمد على فكرة إن العربية متعة سواقة مش رفاهية بس.' },
+  { q: 'مين البراند اللي شعاره «Vorsprung durch Technik»؟', o: ['Audi', 'Volkswagen', 'Porsche', 'Opel'], a: 0, w: 'Audi — بالألماني معناها «التقدّم بالتكنولوجيا»، واستخدمتها أودي من السبعينات.' }
+];
+
+const EMOJI_QS = [
+  { q: '🦁👑', o: ['الأسد الملك', 'علاء الدين', 'مولان', 'طرزان'], a: 0, w: 'الأسد الملك — فيلم ديزني 1994، وواحد من أنجح أفلام الأنيميشن في التاريخ.' },
+  { q: '🕷️🕸️👦', o: ['باتمان', 'سبايدرمان', 'سوبرمان', 'آيرون مان'], a: 1, w: 'سبايدرمان — أول ظهور لبيتر باركر كان في كوميكس 1962.' },
+  { q: '❄️👸☃️', o: ['سندريلا', 'موانا', 'فروزن', 'الجميلة والوحش'], a: 2, w: 'فروزن — 2013، وأغنية «Let It Go» خلت الفيلم ظاهرة عالمية.' },
+  { q: '🐠🔎', o: ['البحث عن نيمو', 'حورية البحر', 'شارك', 'مادجاسكار'], a: 0, w: 'البحث عن نيمو — بيكسار 2003، والفيلم زوّد الاهتمام بحماية الشعاب المرجانية.' },
+  { q: '🚢🧊💔', o: ['تايتانيك', 'القرصان', 'المحيط', 'كينج كونج'], a: 0, w: 'تايتانيك — 1997، وفضل رقم ١ في شباك التذاكر ١٢ سنة.' },
+  { q: '🦖🏝️', o: ['جودزيلا', 'حديقة الديناصورات', 'العصر الجليدي', 'كينج كونج'], a: 1, w: 'حديقة الديناصورات — سبيلبرج 1993، وأول فيلم يستخدم CGI بشكل مقنع.' },
+  { q: '🧙‍♂️⚡🪄', o: ['سيد الخواتم', 'نارنيا', 'هاري بوتر', 'بيرسي جاكسون'], a: 2, w: 'هاري بوتر — أول فيلم 2001، والسلسلة بقت من أكبر ماركات الترفيه.' },
+  { q: '🐼🥋', o: ['كونج فو باندا', 'مادجاسكار', 'زوتوبيا', 'كارتيه كيد'], a: 0, w: 'كونج فو باندا — دريم ووركس 2008، والجزء الأول اترشح لأوسكار أحسن فيلم أنيميشن.' },
+  { q: '🚗🤖', o: ['فاست أند فيوريوس', 'ترانسفورمرز', 'وول-إي', 'كارز'], a: 1, w: 'ترانسفورمرز — بدأ كرتون وطقم ألعاب في التمانينات وبقى سلسلة أفلام ضخمة.' },
+  { q: '🍫🏭', o: ['تشارلي ومصنع الشوكولاتة', 'ويلي ونكا', 'ماري بوبينز', 'أوليفر'], a: 0, w: 'تشارلي ومصنع الشوكولاتة — رواية رولد دال 1964، واتعملت فيلمين.' },
+  { q: '🐒👁️🦌', o: ['القرد في عين أمه غزال', 'الجمل ما يشوفش حدبته', 'الطيور على أشكالها تقع', 'ابن الوز عوام'], a: 0, w: 'المثل بيقول إن الحب بيخلي الواحد يشوف اللي بيحبه أحلى من حقيقته.' },
+  { q: '🐦✋🌳', o: ['اللي يتلسع من الشوربة ينفخ في الزبادي', 'عصفور في اليد ولا عشرة على الشجرة', 'كل تأخيرة وفيها خيرة', 'القرد في عين أمه غزال'], a: 1, w: 'المثل بيرجّح اللي في إيدك المضمون على الوعود الكبيرة اللي ممكن متجيش.' }
+];
+
+function gPick(bank, seen) {
+  const pool = bank.map((x, i) => i).filter((i) => seen.indexOf(i) < 0);
+  const from = pool.length ? pool : bank.map((x, i) => i);
+  return from[Math.floor(Math.random() * from.length)];
+}
+
+function gShuffle4() {
+  const order = [0, 1, 2, 3];
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const t = order[i]; order[i] = order[j]; order[j] = t;
+  }
+  return order;
+}
+
+/* ---- لعبة الكويز (براند / إيموجي): نفس الميكانيكا ---- */
+async function quizStart(env, chatId, kind) {
+  const conf = kind === 'brand'
+    ? { bank: BRAND_QS, state: BRAND_STATE, seen: 'brandseen:', title: '🏷️ خمّن البراند', stats: BRAND_STATS, cb: 'brand' }
+    : { bank: EMOJI_QS, state: EMOJI_STATE, seen: 'emojiseen:', title: '🧩 تحدي الإيموجي', stats: EMOJI_STATS, cb: 'emo' };
+  let seen = [];
+  try { seen = (await env.MONO_KV.get(conf.seen + chatId, 'json')) || []; } catch (e) { seen = []; }
+  if (!Array.isArray(seen)) seen = [];
+  const qid = gPick(conf.bank, seen);
+  const order = gShuffle4();
+  const st = { qid, order, answered: false, at: Date.now() };
+  try { await env.MONO_KV.put(conf.state(chatId), JSON.stringify(st), { expirationTtl: 86400 }); } catch (e) {}
+  try { await env.MONO_KV.put(conf.seen + chatId, JSON.stringify(seen.concat([qid]).slice(-10))); } catch (e) {}
+  const it = conf.bank[qid];
+  const stt = await quizStats(env, chatId, kind);
+  const kb = { inline_keyboard: order.map((oi, pos) => ([{ text: CHAL_LETTERS[pos] + ') ' + it.o[oi], callback_data: conf.cb + ':' + qid + ':' + pos }])) };
+  const sent = await tg(env, 'sendMessage', {
+    chat_id: chatId,
+    text: conf.title + '\n\n' + it.q + '\n\nاختار الإجابة الصح.' + quizStatsSuffix(stt),
+    reply_markup: kb
+  }).catch(() => null);
+  if (sent && sent.message_id) {
+    st.msgId = sent.message_id;
+    try { await env.MONO_KV.put(conf.state(chatId), JSON.stringify(st), { expirationTtl: 86400 }); } catch (e) {}
+  }
+}
+
+async function quizStats(env, chatId, kind) {
+  const key = kind === 'brand' ? BRAND_STATS(chatId) : EMOJI_STATS(chatId);
+  let st = null;
+  try { st = await env.MONO_KV.get(key, 'json'); } catch (e) {}
+  return st || { correct: 0, played: 0 };
+}
+
+function quizStatsSuffix(st) {
+  if (!st || !Number(st.played)) return '';
+  return '\n\n✅ ' + Number(st.correct) + ' صح من ' + Number(st.played);
+}
+
+async function onQuizAnswer(env, chatId, cb, kind) {
+  try {
+    const conf = kind === 'brand'
+      ? { bank: BRAND_QS, state: BRAND_STATE, stats: BRAND_STATS, title: '🏷️ خمّن البراند', cb: 'brand' }
+      : { bank: EMOJI_QS, state: EMOJI_STATE, stats: EMOJI_STATS, title: '🧩 تحدي الإيموجي', cb: 'emo' };
+    const data = str(cb && cb.data);
+    const m = data.match(new RegExp('^' + conf.cb + ':(\\d+):(\\d)$'));
+    let st = null;
+    try { st = await env.MONO_KV.get(conf.state(chatId), 'json'); } catch (e) {}
+    if (!m || !st || Number(m[1]) !== Number(st.qid)) {
+      await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'السؤال ده مش شغال — ابدأ واحد جديد' }).catch(() => {});
+      return;
+    }
+    if (st.answered) {
+      await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'جاوبت خلاص على السؤال ده' }).catch(() => {});
+      return;
+    }
+    const it = conf.bank[st.qid];
+    const pos = Number(m[2]);
+    const ok = Number(st.order[pos]) === Number(it.a);
+    const rightPos = st.order.indexOf(it.a);
+    const rightText = CHAL_LETTERS[rightPos] + ') ' + it.o[it.a];
+
+    let stats = null;
+    try { stats = await env.MONO_KV.get(conf.stats(chatId), 'json'); } catch (e) {}
+    stats = stats || { correct: 0, played: 0 };
+    stats.played = Number(stats.played) + 1;
+    if (ok) stats.correct = Number(stats.correct) + 1;
+    try { await env.MONO_KV.put(conf.stats(chatId), JSON.stringify(stats)); } catch (e) {}
+    try { await env.MONO_KV.put(conf.state(chatId), JSON.stringify(Object.assign({}, st, { answered: true, ok }))); } catch (e) {}
+
+    await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: ok ? 'صح ✅' : 'غلط ❌' }).catch(() => {});
+    const head = ok ? '✅ صح!' : '❌ غلط — الصح: ' + rightText;
+    const body = conf.title + '\n\n' + it.q + '\n\n' + head + '\n' + it.w + quizStatsSuffix(stats);
+    const msgId = st.msgId || (cb.message && cb.message.message_id);
+    if (msgId) {
+      const done = await tg(env, 'editMessageText', { chat_id: chatId, message_id: msgId, text: body, reply_markup: { inline_keyboard: [] } }).catch(() => null);
+      if (!done) await tg(env, 'sendMessage', { chat_id: chatId, text: body }).catch(() => {});
+    } else {
+      await tg(env, 'sendMessage', { chat_id: chatId, text: body }).catch(() => {});
+    }
+  } catch (e) { /* الكويز مش حرج */ }
+}
+
+/* ---- لعبة الذاكرة ---- */
+async function memStats(env, chatId) {
+  let st = null;
+  try { st = await env.MONO_KV.get(MEM_STATS(chatId), 'json'); } catch (e) {}
+  return st || { played: 0, best: 0, bestTime: 0 };
+}
+
+function memLine(st) {
+  if (!st || !Number(st.played)) return 'لسه ما لعبتش';
+  return 'أفضل: ' + chalPlural(st.best, 'محاولة واحدة', 'محاولتين', 'محاولات', 'محاولة') +
+    ' في ' + chalPlural(st.bestTime, 'ثانية واحدة', 'ثانيتين', 'ثواني', 'ثانية');
+}
+
+function memBoard(st) {
+  const rows = [];
+  for (let r = 0; r < 3; r++) {
+    const row = [];
+    for (let c = 0; c < 4; c++) {
+      const i = r * 4 + c;
+      const open = st.revealed[i] || st.flips.indexOf(i) >= 0;
+      row.push({ text: open ? st.cards[i] : '❓', callback_data: 'mem:' + i });
+    }
+    rows.push(row);
+  }
+  return { inline_keyboard: rows };
+}
+
+function memText(st) {
+  const secs = Math.max(st.done ? 1 : 0, Math.round(((st.done ? st.endAt : Date.now()) - st.startAt) / 1000));
+  if (st.done) {
+    return '🃏 لعبة الذاكرة\n\n✅ خلّصتها! 6 أزواج في ' + chalPlural(st.attempts, 'محاولة واحدة', 'محاولتين', 'محاولات', 'محاولة') +
+      ' و' + chalPlural(secs, 'ثانية واحدة', 'ثانيتين', 'ثواني', 'ثانية') + '\n' +
+      (st.record ? '🏆 رقم قياسي جديد!' : 'أفضل نتيجة: ' + chalPlural(st.best, 'محاولة واحدة', 'محاولتين', 'محاولات', 'محاولة') + ' في ' + chalPlural(st.bestTime, 'ثانية واحدة', 'ثانيتين', 'ثواني', 'ثانية')) +
+      '\n\nلعبة جديدة: /memory';
+  }
+  return '🃏 لعبة الذاكرة\nالمحاولات: ' + Number(st.attempts) + ' · الوقت: ' + secs + ' ثانية\nاكشف كارتين وطابق الأزواج.';
+}
+
+async function memStart(env, chatId) {
+  const cards = [];
+  for (let i = 0; i < MEM_PAIRS; i++) cards.push(MEM_FACES[i], MEM_FACES[i]);
+  for (let i = cards.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const t = cards[i]; cards[i] = cards[j]; cards[j] = t;
+  }
+  const st = {
+    cards,
+    revealed: new Array(12).fill(false),
+    flips: [],
+    attempts: 0,
+    startAt: Date.now(),
+    done: false,
+    msgId: null
+  };
+  const sent = await tg(env, 'sendMessage', { chat_id: chatId, text: memText(st), reply_markup: memBoard(st) }).catch(() => null);
+  st.msgId = (sent && sent.message_id) || null;
+  try { await env.MONO_KV.put(MEM_STATE(chatId), JSON.stringify(st), { expirationTtl: 86400 }); } catch (e) {}
+}
+
+async function onMemoryTap(env, chatId, cb) {
+  try {
+    const data = str(cb && cb.data);
+    const m = data.match(/^mem:(\d+)$/);
+    let st = null;
+    try { st = await env.MONO_KV.get(MEM_STATE(chatId), 'json'); } catch (e) {}
+    if (!m || !st || !Array.isArray(st.cards)) {
+      await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'ابعت /memory تبدأ لعبة' }).catch(() => {});
+      return;
+    }
+    if (st.done) {
+      await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'اللعبة خلصت — ابعت /memory' }).catch(() => {});
+      return;
+    }
+    const idx = Number(m[1]);
+    if (st.revealed[idx]) {
+      await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'الكارت ده مكشوف' }).catch(() => {});
+      return;
+    }
+    if (st.flips.indexOf(idx) >= 0) {
+      await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'الكارت ده مفتوح' }).catch(() => {});
+      return;
+    }
+
+    /* لو في كارتين مفتوحين ومش متطابقين، نقفلهم قبل الكشف الجديد */
+    if (st.flips.length >= 2) st.flips = [];
+    st.flips.push(idx);
+    let matched = false;
+    if (st.flips.length === 2) {
+      st.attempts = Number(st.attempts) + 1;
+      const a = st.flips[0], b = st.flips[1];
+      if (st.cards[a] === st.cards[b]) {
+        st.revealed[a] = true;
+        st.revealed[b] = true;
+        st.flips = [];
+        matched = true;
+      }
+    }
+
+    const allDone = st.revealed.every(Boolean);
+    let toast = matched ? 'برافو! زوج ✅' : (st.flips.length === 2 ? 'مش زوج' : 'كمّل');
+    if (allDone) {
+      st.done = true;
+      st.endAt = Date.now();
+      const secs = Math.max(1, Math.round((st.endAt - st.startAt) / 1000));
+      let stats = await memStats(env, chatId);
+      stats.played = Number(stats.played) + 1;
+      if (!Number(stats.best) || st.attempts < Number(stats.best)) {
+        st.record = true;
+        stats.best = st.attempts;
+        stats.bestTime = secs;
+      }
+      st.best = Number(stats.best);
+      st.bestTime = Number(stats.bestTime);
+      try { await env.MONO_KV.put(MEM_STATS(chatId), JSON.stringify(stats)); } catch (e) {}
+      toast = 'خلصتها 🎉';
+    }
+
+    try { await env.MONO_KV.put(MEM_STATE(chatId), JSON.stringify(st), { expirationTtl: 86400 }); } catch (e) {}
+    await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: toast }).catch(() => {});
+
+    const msgId = st.msgId || (cb.message && cb.message.message_id);
+    const kb = st.done ? { inline_keyboard: [] } : memBoard(st);
+    if (msgId) {
+      const ok = await tg(env, 'editMessageText', { chat_id: chatId, message_id: msgId, text: memText(st), reply_markup: kb }).catch(() => null);
+      if (!ok) {
+        const sent = await tg(env, 'sendMessage', { chat_id: chatId, text: memText(st), reply_markup: kb }).catch(() => null);
+        if (sent && sent.message_id && !st.done) {
+          st.msgId = sent.message_id;
+          try { await env.MONO_KV.put(MEM_STATE(chatId), JSON.stringify(st), { expirationTtl: 86400 }); } catch (e) {}
+        }
+      }
+    } else {
+      await tg(env, 'sendMessage', { chat_id: chatId, text: memText(st), reply_markup: kb }).catch(() => {});
+    }
+  } catch (e) { /* الذاكرة مش حرجة */ }
 }
 
 /* ---------- استقبال تحديث تيليجرام ---------- */
@@ -776,7 +1072,13 @@ async function onWebhook(request, env, ctx) {
 
 async function onCommand(env, chatId, cmd, rest) {
   try {
-    if (cmd === '/games' || cmd === '/العاب' || cmd === '/ألعاب') {
+    if (cmd === '/brand' || cmd === '/براند') {
+      await quizStart(env, chatId, 'brand');
+    } else if (cmd === '/emoji' || cmd === '/ايموجي' || cmd === '/إيموجي') {
+      await quizStart(env, chatId, 'emoji');
+    } else if (cmd === '/memory' || cmd === '/ذاكرة') {
+      await memStart(env, chatId);
+    } else if (cmd === '/games' || cmd === '/العاب' || cmd === '/ألعاب') {
       await gamesMenu(env, chatId);
     } else if (cmd === '/xo' || cmd === '/x_o' || cmd === '/اكس') {
       await xoStart(env, chatId);
@@ -1005,7 +1307,7 @@ async function onCommand(env, chatId, cmd, rest) {
           '🧩 /apps التطبيقات المربوطة · 📊 /balance الرصيد والاستهلاك\n' +
           '🔎 /find بحث في المحادثات والمهام والسجل · 💾 /save احفظ فكرة\n' +
           '⏰ /remind تذكير · 🗓 /summary ملخص الأسبوع\n' +
-          '🎮 /games الألعاب — تحدي التسويق اليومي وX/O\n' +
+          '🎮 /games الألعاب — تحدي التسويق · X/O · خمّن البراند · الإيموجي · الذاكرة\n' +
           '📱 /app رابط التطبيق · 🔗 /auth ربط صلاحيات جوجل (جيميل + درايف)\n' +
           '🧠 /memory اللي فاكره عنك · /forget امسحه\n' +
           '🔁 /reset امسح آخر 10 رسايل · 🔊 /voice on|off · 🙂 /stickers on|off\n\n' +
@@ -1042,6 +1344,18 @@ async function onProjectButton(env, chatId, cb) {
   try {
     await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
     const data = str(cb && cb.data);
+    if (/^brand:/.test(data)) {
+      await onQuizAnswer(env, chatId, cb, 'brand');
+      return;
+    }
+    if (/^emo:/.test(data)) {
+      await onQuizAnswer(env, chatId, cb, 'emoji');
+      return;
+    }
+    if (/^mem:/.test(data)) {
+      await onMemoryTap(env, chatId, cb);
+      return;
+    }
     if (/^game:/.test(data)) {
       await onGameButton(env, chatId, cb);
       return;
