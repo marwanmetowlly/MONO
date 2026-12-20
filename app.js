@@ -769,9 +769,10 @@ function render() {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === S.tab));
   const ps = $('#projectSelect');
   ps.innerHTML = S.projects.map(p => `<option value="${p.id}" ${p.id === S.cur ? 'selected' : ''}>${esc(p.name)}</option>`).join('') + '<option value="__new">+ مشروع جديد</option>';
-  const v = { home: vHome, agents: vAgents, tasks: vTasks, log: vLog, settings: vSettings }[S.tab] || vHome;
+  const v = { home: vHome, agents: vAgents, tasks: vTasks, log: vLog, games: vGames, settings: vSettings }[S.tab] || vHome;
   $('#view').innerHTML = v();
   EYE_RIG.kick();   // العيون بتبدأ تتحرك في أي شاشة فيها أفاتار
+  if (window.MonoSnake) window.MonoSnake.afterRender(S.tab);
 }
 
 function badge(s) { return `<span class="badge ${CLS[s]}">${LABEL[s]}</span>`; }
@@ -819,6 +820,11 @@ function vAgents() {
       <p class="muted" style="margin-top:10px">${esc((a.instructions || '').slice(0, 140))}${(a.instructions || '').length > 140 ? '…' : ''}</p>
     </div>`).join('') : '<div class="empty">لسه مفيش وكلاء.</div>'}
   <div class="card"><h3>قوالب جاهزة</h3><div class="chips">${TEMPLATES.map((t, i) => `<button class="chip" data-act="addTpl" data-i="${i}">+ ${esc(t.name)}</button>`).join('')}</div></div>`;
+}
+
+function vGames() {
+  if (window.MonoSnake) return window.MonoSnake.pageHTML();
+  return '<div class="card"><h3>الألعاب</h3><p class="muted">مش متاحة دلوقتي — حدّث الصفحة.</p></div>';
 }
 
 function vTasks() {

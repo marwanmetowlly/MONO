@@ -375,3 +375,24 @@ button{touch-action:manipulation}
 /* ---------- الذاكرة السحابية ---------- */
 .mem-switch{display:flex;align-items:center;gap:8px;margin:14px 0 0;font-size:13.5px;color:var(--text)}
 .mem-switch input{width:auto!important;margin:0}
+
+/* ---------- صفحة الألعاب ---------- */
+.sn-card{padding:12px}
+.sn-hud{display:flex;gap:8px;margin-bottom:10px}
+.sn-hud-i{flex:1;text-align:center;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px 6px}
+.sn-hud-i b{display:block;font-size:20px;margin-top:2px}
+.sn-stage{position:relative;display:flex;justify-content:center;border-radius:16px;overflow:hidden;background:transparent}
+#snCanvas{display:block;border-radius:14px;touch-action:none;max-width:100%;box-shadow:0 6px 24px rgba(11,16,32,.25)}
+.sn-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(11,16,32,.74);backdrop-filter:blur(2px)}
+.sn-ov.hidden{display:none}
+.sn-ov-in{text-align:center;color:#fff;padding:18px}
+.sn-ov-t{font-size:20px;font-weight:700;margin-bottom:6px}
+.sn-ov-s{font-size:13px;color:#B9C4DA;margin-bottom:14px}
+.sn-pad{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,1fr);gap:8px;margin:12px auto 0;max-width:210px;direction:ltr}
+.sn-k{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;font-size:15px;line-height:1}
+.sn-k:active{background:var(--grad);color:#fff;border-color:transparent}
+.sn-up{grid-column:2;grid-row:1}
+.sn-left{grid-column:1;grid-row:2}
+.sn-down{grid-column:2;grid-row:2}
+.sn-right{grid-column:3;grid-row:2}
+.sn-hint{text-align:center;margin:10px 0 0;font-size:12px}
