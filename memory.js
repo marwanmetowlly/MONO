@@ -227,7 +227,9 @@ async function memWrite(name, obj, existingId) {
 function memSubstance(state) {
   const s = state || {};
   const n = k => (Array.isArray(s[k]) ? s[k].length : 0);
-  return n('agents') + n('projects') + n('tasks');
+  /* المشاريع مش محسوبة: أي تثبيت جديد بيبدأ بمشروع افتراضي واحد،
+     فلو حسبناها كل جهاز جديد بيبقى «فيه شغل» ويرفع حالته فوق السحابة. */
+  return n('agents') + n('tasks');
 }
 
 /* «جهاز فاضي» = مفيش وكلاء ولا مشاريع ولا مهام (السجل مش محسوب) */
@@ -283,9 +285,12 @@ async function memSync(opts) {
     /* جهاز جديد (مفيش وكلاء ولا مهام ولا سجل) ماينفعش يطمس نسخة فيها شغل — حتى لو وقته أحدث */
     const localSub = memSubstance(S);
     const remoteSub = (remote && remote.state) ? memSubstance(remote.state) : 0;
-    /* الريموت بيكسب لو أحدث، أو لو الجهاز المحلي مفيهوش شغل والريموت فيه */
+    /* أول مزامنة على الجهاز ده (عمره ما زامن قبل كده) */
+    const firstSync = !files.memory && !st.last;
+    /* الريموت بيكسب لو أحدث، أو لو المحلي مفيهوش وكلاء/مهام والريموت فيه،
+       أو أول مزامنة والسحابة فيها شغل أكتر من المحلي */
     const preferRemote = !!(remote && remote.state) &&
-      (remoteAt > localAt + 1000 || (localSub === 0 && remoteSub > 0));
+      (remoteAt > localAt + 1000 || (localSub === 0 && remoteSub > 0) || (firstSync && remoteSub > localSub));
     let merged = false;
     if (preferRemote) {
       /* الأحدث هو الريموت: بنطبّقه محليًا من غير ما نعتبره تغيير محلي */
