@@ -13,8 +13,11 @@
 const MEM_STORE = 'mono_mem_v1';
 const MEM_DEV_STORE = 'mono_device_v1';
 const MEM_KEYS_FLAG = 'mono_mem_keys';
+const MEM_OFF_FLAG = 'mono_mem_off';      /* المستخدم قفل المزامنة بنفسه — مانشغّلهاش تلقائي */
+const MEM_AUTO_EVERY = 3 * 60 * 1000;     /* مزامنة دورية كل ٣ دقايق والتطبيق مفتوح */
 const MEM_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
-const MEM_FILE = 'mono-memory.json';
+const MEM_FILE = (typeof window !== 'undefined' && window.MONO_MEM_FILE) ? String(window.MONO_MEM_FILE) : 'mono-memory.json';
+const MEM_BACKUP_PREFIX = 'mono-memory.backup-';
 const MEM_KEYS_FILE = 'mono-keys.json';
 const MEM_DEBOUNCE = 4000;
 const MEM_KEYS = ['mono_secret_api_key', 'mono_eleven_v1', 'mono_trello_v1', 'mono_pixabay_v1', 'mono_github_v1', 'mono_notion_v1'];
@@ -33,6 +36,9 @@ let memWaiting = null;
 let memBusy = false;
 let memTimer = null;
 let memApplying = false;
+let memAutoTimer = null;
+let memFails = 0;
+let memNextTry = 0;
 
 /* ---------- الحالة والتخزين ---------- */
 function memLoad() {
@@ -47,6 +53,8 @@ function memSaveState(patch) {
   return s;
 }
 function memOn() { return !!memLoad().on; }
+function memDisabledByUser() { try { return localStorage.getItem(MEM_OFF_FLAG) === '1'; } catch (e) { return false; } }
+function memSetDisabled(v) { try { v ? localStorage.setItem(MEM_OFF_FLAG, '1') : localStorage.removeItem(MEM_OFF_FLAG); } catch (e) {} }
 function memKeysOn() { try { return localStorage.getItem(MEM_KEYS_FLAG) === '1'; } catch (e) { return false; } }
 function memSetKeysFlag(v) { try { v ? localStorage.setItem(MEM_KEYS_FLAG, '1') : localStorage.removeItem(MEM_KEYS_FLAG); } catch (e) {} }
 
@@ -105,7 +113,20 @@ function memClientInit() {
   return memClient;
 }
 
+/* التوكن بقى هو نفسه توكن ربط جوجل المتجدد (google.js) — مفيش توكن منفصل بساعة واحدة */
 async function memToken(interactive) {
+  if (typeof gToken === 'function') {
+    try {
+      return await gToken();
+    } catch (e) {
+      if (interactive && typeof gConnect === 'function') {
+        await gConnect();          /* بيروح لشاشة موافقة جوجل ويرجع — المزامنة بتكمل بعد الرجوع */
+        return null;
+      }
+      throw new Error(MEM_ERR.needAuth);
+    }
+  }
+  /* احتياطي: لو google.js مش محمّل لأي سبب — نفس السلوك القديم */
   if (memTok && memTok.exp - 120000 > Date.now()) return memTok.access_token;
   await memLoadGis();
   const c = memClientInit();
@@ -119,9 +140,7 @@ async function memToken(interactive) {
   if (!r || r.error || !r.access_token) {
     memTok = null;
     if (!interactive) return null;
-    const t = String((r && r.error) || '');
-    if (/popup|interaction|blocked|idpiframe|timeout/i.test(t)) throw new Error(MEM_ERR.denied);
-    throw new Error(MEM_ERR.denied + ' (' + t + ')');
+    throw new Error(MEM_ERR.denied);
   }
   memTok = { access_token: r.access_token, exp: Date.now() + ((r.expires_in || 3600) * 1000), scope: r.scope || MEM_SCOPE };
   return memTok.access_token;
@@ -175,6 +194,29 @@ function memMultipart(meta, content) {
   return { body: body, contentType: 'multipart/related; boundary=' + b };
 }
 
+/* كتابة نص خام كملف جديد (للنسخة الاحتياطية) */
+async function memWriteRaw(name, text) {
+  const mp = memMultipart({ name: name, parents: ['appDataFolder'] }, text);
+  const r = await memFetch('/upload/drive/v3/files?uploadType=multipart&fields=id,name', {
+    method: 'POST',
+    headers: { 'Content-Type': mp.contentType },
+    body: mp.body
+  });
+  const d = await r.json().catch(() => null);
+  return (d && d.id) || null;
+}
+
+/* نسخة احتياطية مؤرخة قبل أي كتابة فوق ملف موجود */
+async function memBackup(remote) {
+  try {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const name = MEM_BACKUP_PREFIX + stamp + '.json';
+    const text = remote ? JSON.stringify(remote) : '';
+    if (!text) return null;
+    return await memWriteRaw(name, text);
+  } catch (e) { return null; }   /* النسخة الاحتياطية مش حرجة — مانفشلش المزامنة بسببها */
+}
+
 async function memWrite(name, obj, existingId) {
   const content = JSON.stringify(obj);
   if (existingId) {
@@ -203,12 +245,19 @@ async function memWrite(name, obj, existingId) {
 }
 
 /* ---------- بناء الحِزم ---------- */
-/* «جهاز فاضي» = مفيش وكلاء ولا مهام ولا سجل */
-function memEmptyState(state) {
+/* «فيه شغل» = وكلاء أو مشاريع أو مهام. السجل لوحده مش دليل:
+   أي فتحة للتطبيق أو ربط جوجل بيضيف سطر في السجل، فلو حسبناه
+   الجهاز الجديد بيتحسب «فيه شغل» ويرفع حالته الفاضية فوق السحابة. */
+function memSubstance(state) {
   const s = state || {};
   const n = k => (Array.isArray(s[k]) ? s[k].length : 0);
-  return n('agents') === 0 && n('tasks') === 0 && n('log') === 0;
+  /* المشاريع مش محسوبة: أي تثبيت جديد بيبدأ بمشروع افتراضي واحد،
+     فلو حسبناها كل جهاز جديد بيبقى «فيه شغل» ويرفع حالته فوق السحابة. */
+  return n('agents') + n('tasks');
 }
+
+/* «جهاز فاضي» = مفيش وكلاء ولا مشاريع ولا مهام (السجل مش محسوب) */
+function memEmptyState(state) { return memSubstance(state) === 0; }
 
 function memMemoryPayload() {
   const dev = memDevice();
@@ -257,12 +306,14 @@ async function memSync(opts) {
     }
     const localAt = Number(S.updatedAt || 0);
     const remoteAt = Number((remote && remote.updatedAt) || 0);
-    /* جهاز جديد (مفيش وكلاء ولا مهام ولا سجل) ماينفعش يطمس نسخة فيها شغل — حتى لو وقته أحدث */
-    const preferRemote = remote && remote.state &&
-      (remoteAt > localAt + 1000 || (memEmptyState(S) && !memEmptyState(remote.state)));
+    const localSub = memSubstance(S);
+    const remoteSub = (remote && remote.state) ? memSubstance(remote.state) : 0;
+    /* أول مزامنة على الجهاز ده (مفيش lastSyncAt محفوظ) = قراءة من السحابة بس، وممنوع أي رفع */
+    const firstSync = !st.last;
     let merged = false;
-    if (preferRemote) {
-      /* الأحدث هو الريموت: بنطبّقه محليًا من غير ما نعتبره تغيير محلي */
+
+    /* 1) بنقرا السحابة: أول مزامنة دايمًا بتطبّقها، وبعدها لو السحابة أحدث */
+    if (remote && remote.state && (firstSync || remoteAt > localAt + 1000)) {
       memApplying = true;
       try {
         S = migrate(Object.assign(fresh(), remote.state));
@@ -273,14 +324,18 @@ async function memSync(opts) {
       merged = true;
       try { render(); } catch (e) {}
     }
-    const needPush = !merged && (!remote || localAt > remoteAt);
+
+    /* 2) الرفع: ممنوع تمامًا في أول مزامنة، وبنسخة احتياطية قبل أي كتابة فوق ملف موجود */
+    let needPush = !firstSync && !merged && (!remote || (localAt > remoteAt && (localSub > 0 || remoteSub === 0)));
     let memId = remoteId;
-    if (needPush || !remoteId) {
+    if (needPush) {
+      if (remote) await memBackup(remote);
       memId = await memWrite(MEM_FILE, memMemoryPayload(), remoteId);
     }
+
     /* 2) المفاتيح (اختياري — سويتش مقفول افتراضيًا) */
     let keysId = files.keys || null;
-    if (memKeysOn()) {
+    if (memKeysOn() && !firstSync) {
       if (!keysId) { const f2 = await memFind(MEM_KEYS_FILE); if (f2) keysId = f2.id; }
       if (keysId) {
         /* بنقرا مفاتيح الريموت بس لنملأ اللي ناقص محليًا — مابنكتبش فوق مفتاح موجود */
@@ -296,9 +351,18 @@ async function memSync(opts) {
       keysId = await memWrite(MEM_KEYS_FILE, memKeysPayload(), keysId);
     }
     memSaveState({ files: { memory: memId || null, keys: keysId || null } });
+    if (memFails > 0) { try { logEvt('مزامنة سحابية', 'رجعت تشتغل بعد ' + memFails + ' محاولة فاشلة', true); } catch (e) {} }
+    memFails = 0; memNextTry = 0;
     memRecord(true, { from: merged && remote && remote.device ? String(remote.device.label || '') : memDevice().label, merged: merged });
   } catch (e) {
-    memRecord(false, { err: String((e && e.message) || e) });
+    const msg = String((e && e.message) || e);
+    if (o.quiet) {
+      /* فشل المزامنة التلقائية مش لازم يزعج: بنسجّله مرة واحدة ونعيد المحاولة بهدوء */
+      memFails++;
+      memNextTry = Date.now() + Math.min(60000 * Math.pow(2, memFails - 1), 600000);
+      if (memFails === 1) { try { logEvt('مزامنة سحابية', 'فشلت — هحاول تاني بهدوء: ' + msg, false); } catch (e2) {} }
+    }
+    memRecord(false, { err: msg });
   } finally {
     memBusy = false;
   }
@@ -308,30 +372,66 @@ async function memSync(opts) {
 function memTouched() {
   if (!memOn() || memApplying) return;
   clearTimeout(memTimer);
-  memTimer = setTimeout(() => { memSync({}); }, MEM_DEBOUNCE);
+  memTimer = setTimeout(() => { memSync({ quiet: true }); }, MEM_DEBOUNCE);
 }
 
 /* ---------- التشغيل / الإيقاف ---------- */
 async function memEnable() {
+  memSetDisabled(false);
   try {
-    await memToken(true);
+    await memToken(false);
   } catch (e) {
-    memRecord(false, { err: String((e && e.message) || e) });
+    /* محتاج موافقة جوجل على صلاحية المزامنة — بنفتح شاشة الموافقة والمزامنة هتكمل بعد الرجوع */
+    memSaveState({ on: true });
+    memRecord(false, { err: 'محتاج موافقة جوجل على صلاحية المزامنة' });
+    memRenderStatus();
+    if (typeof gConnect === 'function') { try { await gConnect(); } catch (e2) {} }
     return;
   }
   memSaveState({ on: true });
   memRecord(true, { from: memDevice().label });
   memRenderStatus();
   if (typeof render === 'function' && S.tab === 'settings') render();
-  await memSync({});
+  memAutoStart();
+  await memSync({ quiet: true });
 }
 
 function memDisable() {
   memSaveState({ on: false });
+  memSetDisabled(true);
   clearTimeout(memTimer);
   memTok = null;
+  memFails = 0; memNextTry = 0;
+  if (memAutoTimer) { clearInterval(memAutoTimer); memAutoTimer = null; }
   if (typeof render === 'function' && S.tab === 'settings') render();
   toast('وقفت المزامنة — البيانات محفوظة على الجهاز');
+}
+
+/* ---------- المزامنة التلقائية ---------- */
+function memAutoStart() {
+  if (memAutoTimer) return;
+  memAutoTimer = setInterval(() => {
+    if (document.hidden) return;
+    if (!memOn() || memDisabledByUser()) return;
+    if (memFails && Date.now() < memNextTry) return;
+    memSync({ quiet: true });
+  }, MEM_AUTO_EVERY);
+}
+
+/* أول ما التطبيق يفتح: لو فيه ربط جوجل بنشغّل المزامنة ونزامن على طول من غير أي زرار */
+async function memAutoBoot() {
+  if (memDisabledByUser()) return;
+  if (!memOn()) {
+    let ready = false;
+    try { ready = typeof gLoadState === 'function' && !!gLoadState(); } catch (e) { ready = false; }
+    if (!ready) return;
+    memSaveState({ on: true });
+    memRenderStatus();
+    if (typeof render === 'function' && S.tab === 'settings') render();
+    toast('المزامنة السحابية اتشغلت تلقائيًا — تقدر تقفلها من الإعدادات');
+  }
+  memAutoStart();
+  memSync({ quiet: true });
 }
 
 /* ---------- الكارت ---------- */
@@ -377,7 +477,7 @@ document.addEventListener('click', e => {
   const act = el.dataset.mact;
   if (act === 'memOn') memEnable();
   else if (act === 'memOff') memDisable();
-  else if (act === 'memNow') memSync({});
+  else if (act === 'memNow') memSync({ quiet: true });
 });
 document.addEventListener('change', e => {
   const el = e.target.closest('[data-mact="memKeys"]');
@@ -388,6 +488,26 @@ document.addEventListener('change', e => {
 });
 
 /* أول ما التطبيق يفتح: بنقرا الريموت ونقارن — لو مقفولة مابنعملش حاجة */
+/* ---------- التشغيل التلقائي ---------- */
+/* أول ما التطبيق يفتح */
 window.addEventListener('load', () => {
-  setTimeout(() => { if (memOn()) memSync({}); }, 1200);
+  setTimeout(() => { memAutoBoot(); }, 1200);
 });
+
+/* الرجوع للتاب: مزامنة فورية لو فاتت أكتر من دقيقة */
+let memLastVisible = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (!memOn() || memDisabledByUser()) return;
+  if (Date.now() - memLastVisible < 60000) return;
+  memLastVisible = Date.now();
+  memSync({ quiet: true });
+});
+
+/* قبل ما الصفحة تتقفل: محاولة أخيرة بأقل ضجة (best effort) */
+window.addEventListener('pagehide', () => {
+  if (!memOn() || memDisabledByUser()) return;
+  try { memSync({ quiet: true }); } catch (e) {}
+});
+
+/* مزامنة فورية لو المستخدم ضغط زرار المزامنة اليدوي (بيبقى زي ما هو) */
