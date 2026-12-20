@@ -382,6 +382,7 @@ window.MonoSnake = SN;
 window.MonoGames = {
   pageHTML() {
     const sk = window.MonoSokoban ? window.MonoSokoban.cardHTML() : '';
+    const ch = window.MonoChess ? window.MonoChess.cardHTML() : '';
     return `
     <div class="row between" style="margin-bottom:10px">
       <h2 style="margin:0">🎮 الألعاب</h2>
@@ -389,15 +390,17 @@ window.MonoGames = {
     </div>
     ${SN.cardHTML()}
     ${sk}
+    ${ch}
     <div class="card">
       <h3>قريب</h3>
-      <p class="muted">شطرنج · ماريو — كل واحدة هتاخد كارت لوحده هنا.</p>
+      <p class="muted">ماريو — هتاخد كارت لوحده هنا.</p>
     </div>`;
   },
   afterRender(tab) {
     if (window.__activeGame === undefined) window.__activeGame = 'snake';
     SN.afterRender(tab);
     if (window.MonoSokoban) window.MonoSokoban.afterRender(tab);
+    if (window.MonoChess) window.MonoChess.afterRender(tab);
   }
 };
 

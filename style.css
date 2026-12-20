@@ -406,3 +406,18 @@ button{touch-action:manipulation}
 .sk-chip.on{background:var(--grad);color:#fff;border-color:transparent}
 .sk-chip.done{color:var(--ok);border-color:var(--ok)}
 .card.is-active{border-color:var(--blue)}
+
+/* ---------- شطرنج ---------- */
+.ch-card{padding:12px}
+.ch-wrap{position:relative;border-radius:14px;overflow:hidden;margin:0 auto;max-width:520px}
+.ch-board{direction:ltr;display:grid;grid-template-columns:repeat(8,1fr);grid-auto-rows:1fr;aspect-ratio:1/1;width:100%;border-radius:14px;overflow:hidden;box-shadow:0 6px 24px rgba(11,16,32,.25);touch-action:manipulation}
+.ch-sq{position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ch-sq.lt{background:#E7EEFA}
+.ch-sq.dk{background:#8CA5CB}
+.ch-sq.last{background-image:linear-gradient(rgba(47,107,255,.24),rgba(47,107,255,.24))}
+.ch-sq.sel{background-image:linear-gradient(rgba(47,107,255,.45),rgba(47,107,255,.45))}
+.ch-sq.chk{background-image:radial-gradient(circle,rgba(225,29,72,.6),rgba(225,29,72,.15) 72%)}
+.ch-pc{width:94%;height:94%;display:block;position:relative;z-index:1;filter:drop-shadow(0 1px 1.5px rgba(11,16,32,.3))}
+.ch-dot{position:absolute;left:50%;top:50%;width:24%;aspect-ratio:1/1;transform:translate(-50%,-50%);border-radius:50%;background:rgba(15,27,45,.38);z-index:2}
+.ch-sq.cap .ch-pc{position:relative}
+.ch-sq.cap::after{content:'';position:absolute;inset:5%;border:3px solid rgba(225,29,72,.6);border-radius:50%;z-index:0}
