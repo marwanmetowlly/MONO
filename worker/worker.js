@@ -42,6 +42,12 @@ const DRIVE_CACHE_MS = 5 * 60 * 1000;
 const APP_FILE = 'mono-memory.json';         // بتاع التطبيق - قراءة بس، ممنوع نكتب فيه
 const BOT_FILE = 'mono-telegram.json';       // ملف البوت - هو اللي بيكتب فيه
 const APP_BLOCK_CHARS = 1500;                // أقصى طول لملخص بيانات التطبيق في البرومبت
+/* المشروع الحالي: البوت بيشتغل على مشروع واحد بس. KV للسيرعة، وملف البوت في درايف للاحتياطي */
+const PROJ_KEY = (chatId) => 'proj:' + chatId;             // id المشروع الحالي
+const PROJ_NAME_KEY = (chatId) => 'projname:' + chatId;    // اسمه (عشان ملف درايف من غير قراءة زيادة)
+const PROJ_ASKED_KEY = (chatId) => 'projasked:' + chatId;  // اتسأل مرة واحدة خلاص
+const PROJECT_BLOCK_CHARS = 1800;            // أقصى طول لبيانات المشروع في البرومبت
+const ASK_PROJECT = 'تحب نشتغل على أنهي مشروع؟';
 
 /* ---------- الأصوات (Gemini TTS) ---------- */
 const VOICE_KEY = (chatId) => 'voice:' + chatId;
@@ -223,6 +229,18 @@ async function onWebhook(request, env, ctx) {
   let update;
   try { update = await request.json(); } catch (e) { return text('bad json', 200); }
 
+  /* أزرار المشاريع (inline keyboard) */
+  const cb = update && update.callback_query;
+  if (cb) {
+    const cbChat = String((cb.message && cb.message.chat && cb.message.chat.id) || (cb.from && cb.from.id) || '');
+    if (!env.ALLOWED_CHAT_ID || cbChat !== String(env.ALLOWED_CHAT_ID).trim()) {
+      await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
+      return text('ok', 200);
+    }
+    ctx.waitUntil(onProjectButton(env, cbChat, cb));
+    return text('ok', 200);
+  }
+
   const msg = update && update.message;
   if (!msg || !msg.chat || msg.from && msg.from.is_bot) return text('ok', 200);
 
@@ -242,7 +260,7 @@ async function onWebhook(request, env, ctx) {
   const media = tgMedia(msg);                    // صورة/فيديو/فويس/ملف — أو null
 
   const words = raw.trim().split(/\s+/);
-  const cmd = words[0].toLowerCase();
+  const cmd = words[0].toLowerCase().split('@')[0];
   if (raw && cmd.startsWith('/')) {
     ctx.waitUntil(onCommand(env, chatId, cmd, words.slice(1).join(' ').trim()));
     return text('ok', 200);
@@ -291,13 +309,71 @@ async function onCommand(env, chatId, cmd, rest) {
       } else {
         await tg(env, 'sendMessage', { chat_id: chatId, text: 'اكتب /voice on أو /voice off' });
       }
-    } else if (cmd === '/agents') {
-      const app = await getAppRaw(env);
-      if (!app.ok) {
-        await tg(env, 'sendMessage', { chat_id: chatId, text: 'مش شايف بيانات التطبيق دلوقتي، فمش قادر أعرض الوكلاء. جرّب بعد شوية.' });
+    } else if (cmd === '/projects') {
+      const cur = await currentProject(env, chatId);
+      if (!cur.ok) {
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'مش شايف بيانات التطبيق دلوقتي، فمش قادر أعرض المشاريع. جرّب بعد شوية.' });
+      } else if (!cur.list.length) {
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'مفيش مشاريع في التطبيق لسه. اعمل مشروع في MONO الأول.' });
       } else {
-        const list = agentList(parseApp(app.raw));
-        for (const part of chunk(agentsText(list), TG_MAX)) {
+        await tg(env, 'sendMessage', {
+          chat_id: chatId,
+          text: projectsText(cur.list, cur.project ? cur.project.id : ''),
+          reply_markup: projectsKeyboard(cur.list)
+        });
+      }
+    } else if (cmd === '/project') {
+      const arg = str(rest);
+      const cur = await currentProject(env, chatId);
+      if (!cur.ok) {
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'مش شايف بيانات التطبيق دلوقتي، فمش قادر أختار مشروع.' });
+      } else if (!cur.list.length) {
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'مفيش مشاريع في التطبيق لسه. اعمل مشروع في MONO الأول.' });
+      } else if (!arg) {
+        if (!cur.project) {
+          await tg(env, 'sendMessage', { chat_id: chatId, text: ASK_PROJECT, reply_markup: projectsKeyboard(cur.list) });
+        } else {
+          const agents = agentList(cur.obj).filter((a) => a.pid === cur.project.id);
+          const tasks = taskList(cur.obj).filter((t) => t.pid === cur.project.id);
+          const lines = ['المشروع الحالي: ' + cur.project.name];
+          if (cur.project.brief) lines.push('الـbrief: ' + cur.project.brief.slice(0, 400));
+          lines.push('وكلاء: ' + agents.length + ' | مهام: ' + tasks.length);
+          await tg(env, 'sendMessage', { chat_id: chatId, text: lines.join('\n') + '\n\nللتبديل: /projects' });
+        }
+      } else if (/^(off|ايقاف|إيقاف|بدون)$/i.test(arg)) {
+        await applyProject(env, chatId, null);
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'تمام، مش شغال على أي مشروع دلوقتي. تختار واحد بـ/projects' });
+      } else {
+        let pick = null;
+        if (/^[0-9]+$/.test(arg)) {
+          const i = parseInt(arg, 10) - 1;
+          if (i >= 0 && i < cur.list.length) pick = cur.list[i];
+        }
+        if (!pick) {
+          const q = arg.toLowerCase();
+          pick = cur.list.find((x) => x.name.toLowerCase() === q) || cur.list.find((x) => x.name.toLowerCase().includes(q));
+        }
+        if (!pick) {
+          await tg(env, 'sendMessage', { chat_id: chatId, text: 'مش لاقي مشروع بالاسم ده. ابعت /projects تشوف القايمة.' });
+        } else {
+          await applyProject(env, chatId, pick);
+          await tg(env, 'sendMessage', {
+            chat_id: chatId,
+            text: 'تمام، من دلوقتي شغالين على مشروع "' + pick.name + '" ✅\nهشوف بيانات المشروع ده بس.' +
+              (pick.brief ? '\nالـbrief: ' + pick.brief.slice(0, 300) : '')
+          });
+        }
+      }
+    } else if (cmd === '/agents') {
+      const cur = await currentProject(env, chatId);
+      if (!cur.ok) {
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'مش شايف بيانات التطبيق دلوقتي، فمش قادر أعرض الوكلاء. جرّب بعد شوية.' });
+      } else if (!cur.project) {
+        await askProjectOnce(env, chatId, cur.list);
+        await tg(env, 'sendMessage', { chat_id: chatId, text: cur.list.length ? 'اختار مشروع الأول: /projects وبعدها /project رقم' : 'مفيش مشاريع في التطبيق لسه.' });
+      } else {
+        const list = agentList(cur.obj).filter((a) => a.pid === cur.project.id);
+        for (const part of chunk(agentsText(list, cur.project.name), TG_MAX)) {
           await tg(env, 'sendMessage', { chat_id: chatId, text: part, disable_web_page_preview: true });
         }
       }
@@ -309,11 +385,14 @@ async function onCommand(env, chatId, cmd, rest) {
         await env.MONO_KV.delete(AGENT_KEY(chatId));
         await tg(env, 'sendMessage', { chat_id: chatId, text: 'رجعت لـMONO العادي ✅' });
       } else {
-        const app = await getAppRaw(env);
-        if (!app.ok) {
+        const cur = await currentProject(env, chatId);
+        if (!cur.ok) {
           await tg(env, 'sendMessage', { chat_id: chatId, text: 'مش شايف بيانات التطبيق دلوقتي، فمش قادر أختار وكيل.' });
+        } else if (!cur.project) {
+          await askProjectOnce(env, chatId, cur.list);
+          await tg(env, 'sendMessage', { chat_id: chatId, text: 'اختار مشروع الأول بـ/projects، وبعدها /agent رقم أو اسم.' });
         } else {
-          const list = agentList(parseApp(app.raw));
+          const list = agentList(cur.obj).filter((a) => a.pid === cur.project.id);
           let pick = null;
           if (/^[0-9]+$/.test(arg)) {
             const i = parseInt(arg, 10) - 1;
@@ -324,20 +403,23 @@ async function onCommand(env, chatId, cmd, rest) {
             pick = list.find((a) => a.name.toLowerCase() === q) || list.find((a) => a.name.toLowerCase().includes(q));
           }
           if (!pick) {
-            await tg(env, 'sendMessage', { chat_id: chatId, text: 'مش لاقي وكيل بالاسم ده. ابعت /agents تشوف القايمة.' });
+            await tg(env, 'sendMessage', { chat_id: chatId, text: 'مش لاقي وكيل بالاسم ده في مشروع "' + cur.project.name + '". ابعت /agents تشوف القايمة.' });
           } else {
             await saveAgent(env, chatId, pick);
-            await tg(env, 'sendMessage', { chat_id: chatId, text: 'تمام، من دلوقتي بتكلمك بصفتي ' + pick.name + ' ✅\nللرجوع لـMONO: /agent off' });
+            await tg(env, 'sendMessage', { chat_id: chatId, text: 'تمام، من دلوقتي بتكلمك بصفتي ' + pick.name + ' (مشروع "' + cur.project.name + '") ✅\nللرجوع لـMONO: /agent off' });
           }
         }
       }
     } else if (cmd === '/tasks') {
-      const app = await getAppRaw(env);
-      if (!app.ok) {
+      const cur = await currentProject(env, chatId);
+      if (!cur.ok) {
         await tg(env, 'sendMessage', { chat_id: chatId, text: 'مش شايف بيانات التطبيق دلوقتي، فمش قادر أعرض المهام. جرّب بعد شوية.' });
+      } else if (!cur.project) {
+        await askProjectOnce(env, chatId, cur.list);
+        await tg(env, 'sendMessage', { chat_id: chatId, text: cur.list.length ? 'اختار مشروع الأول: /projects وبعدها /project رقم' : 'مفيش مشاريع في التطبيق لسه.' });
       } else {
-        const list = taskList(parseApp(app.raw));
-        for (const part of chunk(tasksText(list), TG_MAX)) {
+        const list = taskList(cur.obj).filter((t) => t.pid === cur.project.id);
+        for (const part of chunk(tasksText(list, cur.project.name), TG_MAX)) {
           await tg(env, 'sendMessage', { chat_id: chatId, text: part, disable_web_page_preview: true });
         }
       }
@@ -349,8 +431,9 @@ async function onCommand(env, chatId, cmd, rest) {
         text: 'أنا MONO 🤖\nابعتلي أي حاجة مكتوبة وأنا أرد عليك.\n\n' +
           '/start تحية من الأول\n/reset امسح ذاكرة المحادثة (آخر 10 رسايل)\n' +
           '/memory اللي فاكره عنك\n/forget امسح الذاكرة الطويلة\n' +
-          '/agents وكلاء MONO\n/agent رقم أو اسم تكلم بصفته (و /agent off للرجوع)\n' +
-          '/tasks المهام والمشاريع\n/voice on|off الرد الصوتي\n/stickers on|off ستيكر التعبير\n/help الرسالة دي'
+          '/projects المشاريع (وتختار منها)\n/project اسم المشروع اللي البوت شغال عليه (و /project off للخروج)\n' +
+          '/agents وكلاء المشروع الحالي\n/agent رقم أو اسم تكلم بصفته (و /agent off للرجوع)\n' +
+          '/tasks مهام المشروع الحالي\n/voice on|off الرد الصوتي\n/stickers on|off ستيكر التعبير\n/help الرسالة دي'
       });
     } else if (cmd === '/reset') {
       await env.MONO_KV.delete(KV_KEY(chatId));
@@ -378,6 +461,27 @@ async function onCommand(env, chatId, cmd, rest) {
   } catch (e) { /* الأوامر مش حرجة */ }
 }
 
+/* زرار مشروع: بنغيّر المشروع ونشيل الأزرار من الرسالة القديمة */
+async function onProjectButton(env, chatId, cb) {
+  try {
+    await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
+    const data = str(cb && cb.data);
+    if (!/^proj:/.test(data)) return;
+    const app = await getAppRaw(env);
+    const list = app.ok ? projectList(parseApp(app.raw)) : [];
+    const pick = list.find((x) => x.id === data.slice(5));
+    if (!pick) {
+      await tg(env, 'sendMessage', { chat_id: chatId, text: 'المشروع ده مش موجود في التطبيق دلوقتي. ابعت /projects تشوف القايمة.' });
+      return;
+    }
+    await applyProject(env, chatId, pick);
+    if (cb.message && cb.message.message_id) {
+      await tg(env, 'editMessageReplyMarkup', { chat_id: chatId, message_id: cb.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+    }
+    await tg(env, 'sendMessage', { chat_id: chatId, text: 'تمام، من دلوقتي شغالين على مشروع "' + pick.name + '" ✅' });
+  } catch (e) { /* الأزرار مش حرجة */ }
+}
+
 /* ---------- الرد على رسالة ---------- */
 async function replyTo(env, chatId, userText, media) {
   const key = KV_KEY(chatId);
@@ -386,8 +490,11 @@ async function replyTo(env, chatId, userText, media) {
   if (!Array.isArray(history)) history = [];
 
   const mem = await loadMemory(env, chatId);
-  const appMem = await getAppMemory(env);       // {ok, text} - لو فشلت منكمل بذاكرتنا المحلية
-  const agent = await loadAgent(env, chatId);   // وكيل مختار بـ/agent أو null
+  const appMem = await getAppMemory(env, chatId);  // {ok, text, project} - بيانات المشروع الحالي بس
+  const agent = await loadAgent(env, chatId);      // وكيل مختار بـ/agent أو null
+
+  // فيه أكتر من مشروع ومفيش واحد متحدد: نسأل مرة واحدة بس (بعد كده بنكمل من غير بيانات مشروع)
+  if (appMem.ok && appMem.needPick) await askProjectOnce(env, chatId, appMem.list);
 
   // الميديا: صور/فيديو/فويس من تيليجرام + لينكات يوتيوب (بتتبعت للموديل مع الرسالة دي بس)
   let mediaParts = [];
@@ -708,9 +815,11 @@ async function getAppRaw(env) {
   }
 }
 
-async function getAppMemory(env) {
-  const r = await getAppRaw(env);
-  return { ok: r.ok, text: r.ok ? buildAppBlock(r.raw) : '' };
+async function getAppMemory(env, chatId) {
+  const cur = await currentProject(env, chatId);
+  if (!cur.ok) return { ok: false, text: '', project: null, list: [], needPick: false };
+  const text = cur.project ? buildProjectBlock(cur.raw, cur.project.id) : '';
+  return { ok: true, text, project: cur.project, list: cur.list, needPick: !cur.project && cur.list.length > 1 };
 }
 
 function parseApp(raw) {
@@ -722,43 +831,142 @@ function parseApp(raw) {
   } catch (e) { return null; }
 }
 
-/* ملخص مضغوط من JSON التطبيق: أسماء الوكلاء والمشاريع وآخر المهام */
-function buildAppBlock(raw) {
-  const src = String(raw || '').trim();
-  if (!src) return '';
-  let obj = null;
-  try { obj = JSON.parse(src); } catch (e) { obj = null; }
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return src.slice(0, APP_BLOCK_CHARS);
+/* ---------- المشاريع ---------- */
+/* قايمة المشاريع من JSON التطبيق: {id, name, brief} */
+function projectList(obj) {
+  if (!obj || typeof obj !== 'object') return [];
+  let arr = Array.isArray(obj.projects) ? obj.projects : null;
+  if (!arr) {
+    const found = collectArrays(obj).filter((a) => /project/i.test(a.key) && a.arr.some((x) => x && typeof x === 'object'));
+    arr = found.length ? found[0].arr : [];
+  }
+  return (arr || [])
+    .filter((p) => p && typeof p === 'object' && (p.id || p.name))
+    .map((p) => ({
+      id: str(p.id) || str(p.name),
+      name: str(p.name || p.title) || str(p.id),
+      brief: str(p.brief || p.description || p.about || '')
+    }))
+    .filter((p) => p.id && p.name);
+}
 
-  const fmt = (v) => {
-    if (Array.isArray(v)) {
-      return v.slice(0, 8).map((x) => {
-        if (x == null) return '';
-        if (typeof x === 'string') return x;
-        const name = x.name || x.title || x.label || x.id || '';
-        const status = x.status ? (' [' + x.status + ']') : '';
-        return name ? String(name) + status : '';
-      }).filter(Boolean).join('، ');
-    }
-    if (typeof v === 'string') return v;
-    return '';
-  };
-
-  const lines = [];
-  const agents = agentList(obj);
+/* بيانات مشروع واحد بس: اسمه، الـbrief، وكلاءه، ومهامه. مفيش أي حاجة من مشروع تاني. */
+function buildProjectBlock(raw, pid) {
+  const obj = parseApp(raw);
+  if (!obj) return '';
+  const p = projectList(obj).find((x) => x.id === str(pid));
+  if (!p) return '';
+  const agents = agentList(obj).filter((a) => a.pid === p.id);
+  const tasks = taskList(obj).filter((t) => t.pid === p.id);
+  const lines = ['المشروع: ' + p.name];
+  lines.push('الـbrief: ' + (p.brief ? p.brief.slice(0, 600) : '(مفيش brief)'));
   if (agents.length) {
-    lines.push('وكلاء: ' + agents.slice(0, 8).map((a) => a.name + (a.specialty ? ' (' + a.specialty + ')' : '')).join('، '));
+    lines.push('وكلاء المشروع (' + agents.length + '):');
+    agents.slice(0, 12).forEach((a) => {
+      let line = '- ' + a.name;
+      if (a.specialty) line += ' - ' + a.specialty;
+      if (a.description) line += ' | ' + a.description.slice(0, 120);
+      lines.push(line);
+    });
+  } else {
+    lines.push('وكلاء المشروع: (مفيش وكلاء)');
   }
-  const tasks = taskList(obj);
   if (tasks.length) {
-    lines.push('مهام ومشاريع: ' + tasks.slice(0, 12).map((t) => t.name + (t.status ? ' [' + t.status + ']' : '')).join('، '));
+    lines.push('مهام المشروع (' + tasks.length + '):');
+    tasks.slice(0, 15).forEach((t) => lines.push('- ' + t.name + (t.status ? ' [' + t.status + ']' : '')));
+  } else {
+    lines.push('مهام المشروع: (مفيش مهام)');
   }
-  for (const [k, v] of Object.entries(obj)) {
-    if (/summary|notes|about|profile|memory/i.test(k)) { const s = fmt(v); if (s) lines.push(k + ': ' + s); }
+  return lines.join('\n').slice(0, PROJECT_BLOCK_CHARS);
+}
+
+/* المشروع المتخزن للشات: KV الأول، ولو فاضي نقرا ملف البوت في درايف (احتياطي بعد أي مسح للـKV) */
+async function loadProjectId(env, chatId) {
+  try {
+    const v = await env.MONO_KV.get(PROJ_KEY(chatId));
+    if (v) return str(v);
+  } catch (e) { /* KV مش حرج */ }
+  try {
+    const token = await googleAccessToken(env);
+    if (!token) return '';
+    const f = await driveFindFile(env, token, BOT_FILE);
+    if (!f) return '';
+    const o = JSON.parse(await driveReadFile(env, token, f.id));
+    const pid = str(o && o.project_id);
+    if (pid) {
+      try { await env.MONO_KV.put(PROJ_KEY(chatId), pid); } catch (e) {}
+      if (o.project_name) { try { await env.MONO_KV.put(PROJ_NAME_KEY(chatId), str(o.project_name)); } catch (e) {} }
+    }
+    return pid;
+  } catch (e) { return ''; }
+}
+
+/* حالة المشروع الحالي: القايمة كلها + المشروع المختار (أو null لو لازم نسأل) */
+async function currentProject(env, chatId) {
+  const app = await getAppRaw(env);
+  const obj = app.ok ? parseApp(app.raw) : null;
+  const list = obj ? projectList(obj) : [];
+  const stored = await loadProjectId(env, chatId);
+  let p = stored ? list.find((x) => x.id === stored) : null;
+  if (stored && !p) {
+    // المشروع اللي كان متخزن اتمسح من التطبيق
+    try { await env.MONO_KV.delete(PROJ_KEY(chatId)); await env.MONO_KV.delete(PROJ_ASKED_KEY(chatId)); } catch (e) {}
   }
-  let out = lines.join('\n');
-  if (!out) out = src.slice(0, APP_BLOCK_CHARS);
-  return out.slice(0, APP_BLOCK_CHARS);
+  if (!p && list.length === 1) {
+    p = list[0];
+    await saveProjectId(env, chatId, p.id, p.name).catch(() => {});
+  }
+  return { ok: app.ok, raw: app.raw || '', obj, list, project: p || null };
+}
+
+/* تخزين المشروع الحالي: KV + ملف البوت في درايف */
+async function saveProjectId(env, chatId, pid, name) {
+  try {
+    if (pid) await env.MONO_KV.put(PROJ_KEY(chatId), String(pid));
+    else await env.MONO_KV.delete(PROJ_KEY(chatId));
+    if (pid && name) await env.MONO_KV.put(PROJ_NAME_KEY(chatId), String(name));
+    else await env.MONO_KV.delete(PROJ_NAME_KEY(chatId));
+  } catch (e) { /* KV مش حرج */ }
+  await saveBotNotesToDrive(env, chatId).catch(() => {});
+}
+
+/* تبديل المشروع: بنمسح اختيار الوكيل عشان مايفضلش وكيل من مشروع تاني */
+async function applyProject(env, chatId, p) {
+  await saveProjectId(env, chatId, p ? p.id : '', p ? p.name : '');
+  try {
+    await env.MONO_KV.delete(AGENT_KEY(chatId));
+    await env.MONO_KV.delete(PROJ_ASKED_KEY(chatId));
+  } catch (e) { /* مش حرج */ }
+  return p || null;
+}
+
+function projectsText(list, pid) {
+  const lines = list.map((p, i) => (i + 1) + '. ' + p.name + (p.id === pid ? '  (الحالي)' : ''));
+  return 'المشاريع في MONO:\n' + lines.join('\n') + '\n\nاختار: /project رقم أو اسم';
+}
+
+function projectsKeyboard(list) {
+  const rows = [];
+  for (let i = 0; i < list.length; i += 2) {
+    rows.push(list.slice(i, i + 2).map((p) => ({ text: p.name.slice(0, 40), callback_data: 'proj:' + p.id })));
+  }
+  return { inline_keyboard: rows };
+}
+
+/* السؤال بيتسأل مرة واحدة بس لكل شات */
+async function askProjectOnce(env, chatId, list) {
+  if (!list || !list.length) return false;
+  try {
+    const asked = await env.MONO_KV.get(PROJ_ASKED_KEY(chatId));
+    if (asked) return false;
+    await tg(env, 'sendMessage', {
+      chat_id: chatId,
+      text: ASK_PROJECT + '\n\n' + projectsText(list, ''),
+      reply_markup: projectsKeyboard(list)
+    });
+    await env.MONO_KV.put(PROJ_ASKED_KEY(chatId), '1');
+    return true;
+  } catch (e) { return false; }
 }
 
 async function googleAccessToken(env) {
@@ -838,15 +1046,22 @@ async function driveWriteFile(env, token, name, content) {
   return d && d.id;
 }
 
-/* ملاحظات البوت بتتحفظ في ملفه هو (mono-telegram.json) - ملف التطبيق مقروء بس */
+/* ملاحظات البوت + المشروع الحالي بيتحفظوا في ملفه هو (mono-telegram.json) - ملف التطبيق مقروء بس */
 async function saveBotNotesToDrive(env, chatId) {
   const token = await googleAccessToken(env);
   if (!token) return false;
   const mem = await loadMemory(env, chatId);
+  let pid = '', pname = '';
+  try {
+    pid = str(await env.MONO_KV.get(PROJ_KEY(chatId)));
+    pname = str(await env.MONO_KV.get(PROJ_NAME_KEY(chatId)));
+  } catch (e) { /* لو KV وقع بنكتب الملف من غير مشروع */ }
   const payload = JSON.stringify({
     source: 'telegram-bot',
     chat_id: chatId,
     updated_at: new Date().toISOString(),
+    project_id: pid,
+    project_name: pname,
     summary: mem.summary,
     notes: mem.notes
   }, null, 2);
@@ -888,6 +1103,7 @@ function agentList(obj) {
   if (!chosen) return [];
   return chosen.arr.filter(looks).map((x) => ({
     name: str(x.name || x.title || x.id),
+    pid: str(x.pid),
     specialty: str(x.specialty || x.role || x.type || x.expertise || x.field || x.job),
     description: str(x.description || x.desc || x.about || x.instructions || x.prompt || x.system || x.bio || x.goal),
     voice: str(x.voice || x.voiceName || x.ttsVoice || '')
@@ -908,6 +1124,7 @@ function taskList(obj) {
     for (const x of c.arr.filter(looks)) {
       const item = {
         name: str(x.name || x.title || x.id),
+        pid: str(x.pid),
         status: str(x.status || x.state || x.stage),
         updated: str(x.updated_at || x.updatedAt || x.last_update || x.lastUpdated || x.modified || x.created_at || x.createdAt),
         project: x.pid && projNames[String(x.pid)] ? projNames[String(x.pid)] : ''
@@ -922,19 +1139,21 @@ function taskList(obj) {
   return out;
 }
 
-function agentsText(list) {
-  if (!list.length) return 'مش شايف وكلاء في بيانات التطبيق دلوقتي.';
+function agentsText(list, projectName) {
+  const where = projectName ? 'مشروع "' + projectName + '"' : 'MONO';
+  if (!list.length) return 'مفيش وكلاء في ' + where + ' دلوقتي.';
   const lines = list.map((a, i) => {
     let s = (i + 1) + '. ' + a.name;
     if (a.specialty) s += ' - ' + a.specialty;
     if (a.description) s += '\n   ' + a.description.slice(0, 160);
     return s;
   });
-  return 'وكلاء MONO:\n' + lines.join('\n') + '\n\nعايز تكلم واحد منهم؟ ابعت: /agent رقم أو اسم\nوللرجوع لـMONO: /agent off';
+  return 'وكلاء ' + where + ':\n' + lines.join('\n') + '\n\nعايز تكلم واحد منهم؟ ابعت: /agent رقم أو اسم\nوللرجوع لـMONO: /agent off';
 }
 
-function tasksText(list) {
-  if (!list.length) return 'مش شايف مهام أو مشاريع في بيانات التطبيق دلوقتي.';
+function tasksText(list, projectName) {
+  const where = projectName ? 'مشروع "' + projectName + '"' : 'MONO';
+  if (!list.length) return 'مفيش مهام في ' + where + ' دلوقتي.';
   const lines = list.map((t, i) => {
     let s = (i + 1) + '. ' + t.name;
     if (t.status) s += ' [' + t.status + ']';
@@ -942,7 +1161,7 @@ function tasksText(list) {
     if (t.updated) s += ' - آخر تحديث: ' + t.updated.slice(0, 24);
     return s;
   });
-  return 'المهام والمشاريع:\n' + lines.join('\n');
+  return 'مهام ' + where + ':\n' + lines.join('\n');
 }
 
 async function loadAgent(env, chatId) {
@@ -970,8 +1189,13 @@ async function geminiReply(env, history, mem, appMem, agent, chatId, mediaParts)
   system += TOOLS_HINT;
   const block = memoryBlock(mem);
   if (block) system += '\n\n' + block;
-  if (appMem && appMem.ok && appMem.text) {
-    system += '\n\nبيانات التطبيق (MONO app) اللي شايفها دلوقتي، استخدمها لو الرسالة عنها:\n' + appMem.text;
+  if (appMem && appMem.ok && appMem.text && appMem.project) {
+    system += '\n\nإنت شغال دلوقتي على مشروع واحد بس في تطبيق MONO: "' + appMem.project.name + '". دي بياناته (ومفيش غيره):\n' + appMem.text;
+    system += '\n\nقاعدة: لو المعلومة اللي بتقولها جاية من بيانات المشروع، اذكر اسم المشروع ("' + appMem.project.name + '") في الرد عشان مفيش لبس مع مشاريع تانية. متخلطش بيانات مشاريع تانية ومتتكلمش عن مشروع تاني كأنك شايف بياناته.';
+  } else if (appMem && appMem.ok && appMem.list.length > 1) {
+    system += '\n\nملاحظة: فيه أكتر من مشروع في التطبيق ومروان لسه ماختارش مشروع نشتغل عليه، فإنت مش شايف بيانات أي مشروع. لو الرسالة محتاجة بيانات مشروع، قول له يختار من /projects. متسألوش تاني لو سألته قبل كده.';
+  } else if (appMem && appMem.ok) {
+    system += '\n\nملاحظة: مش لاقي أي مشروع في بيانات التطبيق دلوقتي، فمفيش بيانات مشروع أستخدمها.';
   } else {
     system += '\n\nملاحظة: مش شايف بيانات التطبيق دلوقتي. لو الرسالة محتاجة معلومة من التطبيق، ضيف في آخر ردك سطر قصير: (مش شايف بيانات التطبيق دلوقتي).';
   }
