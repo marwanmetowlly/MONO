@@ -152,7 +152,7 @@ const FIGHT = (function () {
   let P = null, A = null, mode = 'idle';        /* idle | select | play | over */
   let diff = 1, timer = ROUND_TIME, result = '', raf = 0, last = 0, acc = 0, t = 0;
   let parts = [], rings = [], shots = [], shake = 0, endT = 0, selIdx = 0;
-  let keys = { left: false, right: false, block: false };
+  let keys = { left: false, right: false, block: false, duck: false };
 
   function readDiff() { try { const d = parseInt(localStorage.getItem(DIFF_KEY) || '1', 10); return d >= 1 && d <= 3 ? d : 1; } catch (e) { return 1; } }
   function writeDiff(d) { try { localStorage.setItem(DIFF_KEY, String(d)); } catch (e) {} }
@@ -165,7 +165,7 @@ const FIGHT = (function () {
       hitDone: false, hitCount: 0, cool: 0, block: false, blockT: 0, stun: 0, flash: 0, flashBlock: 0,
       move: 0, walkPh: 0, aiT: 0, isAI: !!isAI,
       skillCd: 0, sk: null, guardT: 0,
-      jy: 0, jvy: 0, squat: 0, landT: 0, jumpQ: false };
+      jy: 0, jvy: 0, squat: 0, landT: 0, jumpQ: false, duck: false };
   }
 
   function startMatch(ci) {
@@ -180,7 +180,7 @@ const FIGHT = (function () {
     A.aiT = DIFFS[diff].react;
     timer = ROUND_TIME; result = ''; mode = 'play'; parts = []; rings = []; shots = []; shake = 0; endT = 0;
     acc = 0; last = performance.now();
-    keys.left = keys.right = keys.block = false;
+    keys.left = keys.right = keys.block = keys.duck = false;
     overlay(false);
     showArena();
     paintBadge();
@@ -214,6 +214,7 @@ const FIGHT = (function () {
     const blocking = def.block && def.st === 'idle' && facing;
     let dmg = spec.dmg, kb = spec.kb;
     if (blocking) { dmg *= 0.2; kb *= 0.45; }
+    else if (def.duck) { dmg *= 0.62; kb *= 0.8; }   /* انخفاض: تخفيف مش بلوك كامل */
     if (def.guardT > 0) { dmg *= 0.5; kb *= 0.6; }
     def.hp = Math.max(0, def.hp - dmg);
     const dir = Math.sign(def.x - att.x) || 1;
@@ -295,7 +296,8 @@ const FIGHT = (function () {
     aiTick(dt);
 
     P.block = keys.block && P.st === 'idle';
-    P.move = (P.st === 'idle' && !P.block) ? ((keys.right ? 1 : 0) - (keys.left ? 1 : 0)) : 0;
+    P.duck = keys.duck && P.st === 'idle' && P.jy === 0 && !P.block;
+    P.move = (P.st === 'idle' && !P.block && !P.duck) ? ((keys.right ? 1 : 0) - (keys.left ? 1 : 0)) : 0;
 
     for (const f of [P, A]) {
       f.cool = Math.max(0, f.cool - dt);
@@ -614,6 +616,11 @@ const FIGHT = (function () {
       const sp = SUP_TIMING[(ch.sup && ch.sup.effect) || 'beam'] || SUP_TIMING.beam;
       const k = Math.sin(clamp(f.t / (sp.startup + sp.active + sp.rec), 0, 1) * Math.PI);
       sx = sy = 1 + k * 0.14; glow = k;
+    }
+    if (f.duck) {                             /* انخفاض: الجسم ينزل ويبقى عريض */
+      sy *= 0.78; sx *= 1.10;
+      oy += 0;
+      rot = -f.face * 0.03;
     }
     if (f.block) {                            /* وضع البلوك: انخفاض + ميل لورا + وميض */
       sy *= 0.93; sx *= 1.05;
@@ -1143,7 +1150,7 @@ const FIGHT = (function () {
   }
 
   /* ---------- التحكم ---------- */
-  const KEYMAP = { ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ArrowDown: 'block', s: 'block', ArrowUp: 'jump', w: 'jump', z: 'light', j: 'light', x: 'heavy', k: 'heavy', c: 'block', l: 'block', q: 'super', e: 'super', v: 'skill', f: 'skill' };
+  const KEYMAP = { ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ArrowDown: 'duck', s: 'duck', ArrowUp: 'jump', w: 'jump', z: 'light', j: 'light', x: 'heavy', k: 'heavy', c: 'block', l: 'block', q: 'super', e: 'super', v: 'skill', f: 'skill' };
   function onKey(e, down) {
     if (!document.getElementById('ftCanvas')) return;
     if (window.__activeGame && window.__activeGame !== 'fight') return;
@@ -1157,6 +1164,7 @@ const FIGHT = (function () {
     if (m === 'super') { if (down) startSuper(P); return; }
     if (m === 'skill') { if (down) startSkill(P); return; }
     if (m === 'jump') { if (down) startJump(P); return; }
+    if (m === 'duck') { keys.duck = down; return; }
     keys[m] = down;
   }
   const onKeyDown = (e) => onKey(e, true);
@@ -1177,6 +1185,7 @@ const FIGHT = (function () {
     jb('ftLeft', act(() => { if (mode === 'play') keys.left = true; }), () => { keys.left = false; });
     jb('ftRight', act(() => { if (mode === 'play') keys.right = true; }), () => { keys.right = false; });
     jb('ftJump', act(() => startJump(P)), null);
+    jb('ftDuck', act(() => { if (mode === 'play') keys.duck = true; }), () => { keys.duck = false; });
     jb('ftBlock', act(() => { if (mode === 'play') keys.block = true; }), () => { keys.block = false; });
     jb('ftLight', act(() => startAttack(P, 'light')), null);
     jb('ftHeavy', act(() => startAttack(P, 'heavy')), null);
@@ -1238,9 +1247,10 @@ const FIGHT = (function () {
           </div>
         </div>
         <div class="ft-pad">
-          <div class="ft-row">
+          <div class="ft-row ft-row4">
             <button class="ft-btn" id="ftLeft" aria-label="شمال">◀</button>
-            <button class="ft-btn ft-jump" id="ftJump" aria-label="نطة">نطة</button>
+            <button class="ft-btn ft-jump" id="ftJump" aria-label="نطة">▲</button>
+            <button class="ft-btn ft-duck" id="ftDuck" aria-label="انخفاض">▼</button>
             <button class="ft-btn" id="ftRight" aria-label="يمين">▶</button>
           </div>
           <div class="ft-row ft-row5">
@@ -1259,7 +1269,7 @@ const FIGHT = (function () {
         <button class="chip sk-chip" data-ft="2">متوسط</button>
         <button class="chip sk-chip" data-ft="3">صعب</button>
       </div>
-      <p class="muted sn-hint">دوس على أي شخصية تشوف اسمها وستايلها، وبعدها «ابدأ» · المتر الأصفر بيتملي بالضرب · لما يتملي «سوبر» بيبقى جاهز · دوس على الحلبة عشان تنط</p>
+      <p class="muted sn-hint">دوس على أي شخصية تشوف اسمها وستايلها، وبعدها «ابدأ» · المتر الأصفر بيتملي بالضرب · لما يتملي «سوبر» بيبقى جاهز · ▲ نطة و▼ انخفاض · دوس على الحلبة كمان بينطّك</p>
     </div>`;
   }
 
