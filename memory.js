@@ -20,7 +20,7 @@ const MEM_FILE = (typeof window !== 'undefined' && window.MONO_MEM_FILE) ? Strin
 const MEM_BACKUP_PREFIX = 'mono-memory.backup-';
 const MEM_DEBOUNCE = 4000;
 /* بعد موافقة مروان على مسح المفاتيح القديمة بتتحول true */
-const KEYS_PURGE_ENABLED = false;
+const KEYS_PURGE_ENABLED = true;
 
 const MEM_ERR = {
   off: 'المزامنة مقفولة — البيانات على الجهاز بس.',

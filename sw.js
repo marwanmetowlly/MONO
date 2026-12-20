@@ -1,5 +1,5 @@
-const CACHE = 'mono-v73'; // غيّر الرقم مع كل تحديث للملفات
-const VERSION = '73';     // نفس رقم CACHE — لازم يتطابق مع version.json و __IV في index.html
+const CACHE = 'mono-v74'; // غيّر الرقم مع كل تحديث للملفات
+const VERSION = '74';     // نفس رقم CACHE — لازم يتطابق مع version.json و __IV في index.html
 const FILES = ['./', './index.html', './style.css', './app.js', './google.js', './srv.js', './trello.js', './eleven.js', './pixabay.js', './github.js', './notion.js', './memory.js', './gemini.js', './vo.js', './call.js', './persona.js', './update.js', './version.json', './manifest.json', './icon.svg',
   './fonts/cairo-arabic.woff2', './fonts/cairo-latin.woff2',
   './fonts/tajawal-arabic-400.woff2', './fonts/tajawal-arabic-700.woff2',
