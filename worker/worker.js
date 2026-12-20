@@ -452,7 +452,7 @@ async function onCommand(env, chatId, cmd, rest) {
       await tg(env, 'sendMessage', {
         chat_id: chatId,
         text: await appsText(env),
-        reply_markup: appsKeyboard(env),
+        reply_markup: await appsKeyboard(env),
         disable_web_page_preview: true
       });
     } else if (cmd === '/balance') {
@@ -774,23 +774,48 @@ async function bufferLimit(env) {
 
 /* ---------- /apps ---------- */
 const APP_LIST = [
-  { key: 'trello', label: 'Trello', emoji: '📋', env: 'TRELLO_KEY', what: 'بوردات وقوايم وكروت: قراءة، إضافة كارت، ونقل كارت.' },
-  { key: 'notion', label: 'Notion', emoji: '📝', env: 'NOTION_TOKEN', what: 'بحث في الصفحات والداتابيز، وقراءة محتوى أي صفحة.' },
-  { key: 'ticktick', label: 'TickTick', emoji: '✅', env: 'TICKTICK_CLIENT_ID', what: 'مشاريع TickTick، مهامها، وإضافة مهمة بموعد.' },
-  { key: 'calendar', label: 'Google Calendar', emoji: '📅', env: 'GOOGLE_CLIENT_ID', what: 'مواعيد النهاردة والجاي، وإضافة موعد.' },
-  { key: 'pixabay', label: 'Pixabay', emoji: '🔍', env: 'PIXABAY_KEY', what: 'بحث صور وفيديو مجاني مع اسم المصوّر.' },
-  { key: 'buffer', label: 'Buffer', emoji: '🔁', env: 'BUFFER_API_KEY_DIGITAL', what: 'قنوات Buffer والبوستات المجدولة (قراءة بس).' },
-  { key: 'eleven', label: 'ElevenLabs', emoji: '🎙', env: 'ELEVEN_API_KEY', what: 'التعليق الصوتي، والرصيد المتبقي من الاشتراك.' },
-  { key: 'zernio', label: 'Zernio', emoji: '🌐', env: 'ZERNIO_KEY', what: 'حسابات Zernio والنشر عليها.' },
-  { key: 'gemini', label: 'Gemini', emoji: '✨', env: 'GEMINI_API_KEY', what: 'الموديل اللي بيرد عليك في البوت وفي التطبيق.' },
-  { key: 'github', label: 'GitHub', emoji: '🐙', env: 'GITHUB_TOKEN', what: 'قراءة ريبو MONO: ملفات وآخر كوميتات.' }
+  { key: 'trello', label: 'Trello', emoji: '📋', what: 'بوردات وقوايم وكروت: قراءة، إضافة كارت، ونقل كارت.' },
+  { key: 'notion', label: 'Notion', emoji: '📝', what: 'بحث في الصفحات والداتابيز، وقراءة محتوى أي صفحة.' },
+  { key: 'ticktick', label: 'TickTick', emoji: '✅', what: 'مشاريع TickTick، مهامها، وإضافة مهمة بموعد.' },
+  { key: 'calendar', label: 'Google Calendar', emoji: '📅', what: 'مواعيد النهاردة والجاي، وإضافة موعد.' },
+  { key: 'pixabay', label: 'Pixabay', emoji: '🔍', what: 'بحث صور وفيديو مجاني مع اسم المصوّر.' },
+  { key: 'buffer', label: 'Buffer', emoji: '🔁', what: 'قنوات Buffer والبوستات المجدولة (قراءة بس).' },
+  { key: 'eleven', label: 'ElevenLabs', emoji: '🎙', what: 'التعليق الصوتي، والرصيد المتبقي من الاشتراك.' },
+  { key: 'zernio', label: 'Zernio', emoji: '🌐', what: 'حسابات Zernio والنشر عليها.' },
+  { key: 'gemini', label: 'Gemini', emoji: '✨', what: 'الموديل اللي بيرد عليك في البوت وفي التطبيق.' },
+  { key: 'github', label: 'GitHub', emoji: '🐙', what: 'قراءة ريبو MONO: ملفات وآخر كوميتات.' }
 ];
 
-function appConfigured(env, a) { return !!envStr(env, a.env); }
+/* حالة كل تطبيق من نفس المصدر اللي الأدوات نفسها بتقرا منه:
+   الأسرار من env، وتوكنات OAuth (TickTick + جوجل) من KV. مفيش تخمين. */
+async function appStatus(env) {
+  const st = {
+    trello: !!(envStr(env, 'TRELLO_KEY') && envStr(env, 'TRELLO_TOKEN')),
+    notion: !!envStr(env, 'NOTION_TOKEN'),
+    pixabay: !!envStr(env, 'PIXABAY_KEY'),
+    buffer: bufferConfigured(env).length > 0,
+    eleven: !!envStr(env, 'ELEVEN_API_KEY'),
+    zernio: !!envStr(env, 'ZERNIO_KEY'),
+    gemini: !!envStr(env, 'GEMINI_API_KEY'),
+    github: !!envStr(env, 'GITHUB_TOKEN'),
+    ticktick: false,
+    calendar: false
+  };
+  try {
+    const t = await env.MONO_KV.get(TT_OAUTH_KEY, 'json');
+    st.ticktick = !!(t && t.access_token);
+  } catch (e) { /* KV مش متاح */ }
+  try {
+    const g = await env.MONO_KV.get(OAUTH_KEY, 'json');
+    st.calendar = !!(g && g.refresh_token);
+  } catch (e) { /* KV مش متاح */ }
+  return st;
+}
 
-function appsKeyboard(env) {
+async function appsKeyboard(env) {
   const rows = [];
-  const on = APP_LIST.filter((a) => appConfigured(env, a));
+  const st = await appStatus(env);
+  const on = APP_LIST.filter((a) => st[a.key]);
   for (let i = 0; i < on.length; i += 2) {
     rows.push(on.slice(i, i + 2).map((a) => ({ text: a.emoji + ' ' + a.label, callback_data: 'app:' + a.key })));
   }
@@ -799,8 +824,9 @@ function appsKeyboard(env) {
 }
 
 async function appsText(env) {
-  const on = APP_LIST.filter((a) => appConfigured(env, a));
-  const off = APP_LIST.filter((a) => !appConfigured(env, a));
+  const st = await appStatus(env);
+  const on = APP_LIST.filter((a) => st[a.key]);
+  const off = APP_LIST.filter((a) => !st[a.key]);
   const lines = ['🧩 التطبيقات المربوطة (' + on.length + '):'];
   on.forEach((a) => lines.push(a.emoji + ' ' + a.label + ' — ' + a.what));
   if (off.length) lines.push('\nمش مربوط: ' + off.map((a) => a.label).join(' · '));
@@ -811,8 +837,14 @@ async function appsText(env) {
 async function appDetail(env, key) {
   const a = APP_LIST.find((x) => x.key === key);
   if (!a) return 'التطبيق ده مش معروف.';
-  if (!appConfigured(env, a)) return a.emoji + ' ' + a.label + '\nمش مربوط دلوقتي (مفيش ' + a.env + ' على السيرفر).';
-  const lines = [a.emoji + ' ' + a.label, a.what, '', 'الحالة: مربوط ✅'];
+  const st = await appStatus(env);
+  if (!st[a.key]) {
+    const why = a.key === 'ticktick' ? 'مفيش توكن TickTick محفوظ (محتاج ربط OAuth من /ticktick/start)'
+      : a.key === 'calendar' ? 'مفيش ربط جوجل محفوظ (محتاج /auth)'
+      : 'مفيش مفتاح متظبط على السيرفر';
+    return a.emoji + ' ' + a.label + '\nمش متظبط دلوقتي: ' + why + '.';
+  }
+  const lines = [a.emoji + ' ' + a.label, a.what, '', 'الحالة: متظبط ✅'];
   try {
     if (a.key === 'eleven') {
       const u = await elevenUsage(env);
@@ -832,6 +864,9 @@ async function appDetail(env, key) {
     } else if (a.key === 'ticktick') {
       const p = await toolTickProjects(env);
       lines.push('المشاريع: ' + ((p && p.count) || 0));
+    } else if (a.key === 'zernio') {
+      const z = await toolZernioAccounts(env);
+      lines.push('الحسابات: ' + ((z && z.count) || 0) + (z && z.accounts && z.accounts.length ? ' (' + z.accounts.map((x) => x.name || x.platform).join(' · ') + ')' : ''));
     }
   } catch (e) {
     lines.push('مقدرتش أسأل التطبيق دلوقتي: ' + String((e && e.message) || e).slice(0, 120));
