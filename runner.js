@@ -9,7 +9,8 @@ const RUN = (function () {
   const GRAV = 2300, MAXFALL = 920, JUMP = 590, JUMPCUT = 0.42;
   const COYOTE = 0.08, BUFFER = 0.12;
   const PW = 17, PH = 21, PX = 88;
-  const SPD0 = 205, SPDMAX = 560, SPDACC = 0.05;   /* px/s + زيادة لكل بكسل مشي */
+  const SPD0 = 172, SPDMAX = 560;                  /* سرعة البداية والسقف (px/s) */
+  const WARM = 7, RATE1 = 5.5, RATE2 = 11;         /* أول 7 ثواني تسريع هادي، بعده أسرع */
   const BEST_KEY = 'mono_run_best_v1';
 
   const q = (id) => document.getElementById(id);
@@ -17,7 +18,7 @@ const RUN = (function () {
 
   let canvas = null, ctx = null, scale = 1;
   let mode = 'idle';                  /* idle | play | dead */
-  let dist = 0, spd = SPD0, score = 0, best = 0, coins = 0;
+  let dist = 0, spd = SPD0, score = 0, best = 0, coins = 0, runT = 0;
   let obs = [], coinsArr = [], parts = [], nextSpawnX = 0, spawned = 0;
   let p = null, keys = { jump: false }, jumpHeld = false;
   let acc = 0, last = 0, raf = 0, shake = 0, deadT = 0, landPuff = 0;
@@ -29,7 +30,7 @@ const RUN = (function () {
 
   /* ---------- الحالة ---------- */
   function reset() {
-    dist = 0; spd = SPD0; score = 0; coins = 0; obs = []; coinsArr = []; parts = [];
+    dist = 0; spd = SPD0; runT = 0; score = 0; coins = 0; obs = []; coinsArr = []; parts = [];
     nextSpawnX = VW + 140; spawned = 0; shake = 0; deadT = 0; landPuff = 0;
     p = { x: PX, y: GROUND - PH, vy: 0, onGround: true, coyote: 0, buffer: 0, anim: 0, sq: 1, sqv: 0 };
     mode = 'play';
@@ -45,7 +46,11 @@ const RUN = (function () {
     if (t === 'box') o = { type: 'box', x: x, w: 26, h: 28 };
     else if (t === 'tall') o = { type: 'tall', x: x, w: 17, h: 48 };
     else if (t === 'double') o = { type: 'double', x: x, w: 48, h: 26 };
-    else o = { type: 'pit', x: x, w: 46 + Math.round(Math.random() * 16) };
+    else {
+      /* عرض الحفرة بيتحسب من مسافة القفزة عند السرعة الحالية عشان تفضل عادلة دايمًا */
+      const jumpDist = 2 * (JUMP / GRAV) * spd;
+      o = { type: 'pit', x: x, w: Math.round(Math.min(60, Math.max(38, jumpDist * 0.45))) };
+    }
     obs.push(o);
     spawned++;
     /* عملات فوق العائق أحيانًا */
@@ -76,8 +81,9 @@ const RUN = (function () {
       if (mode === 'dead') { deadT += dt; shake = Math.max(0, shake - dt * 3.2); }
       return;
     }
-    /* السرعة بتزيد تدريجي مع المسافة */
-    spd = Math.min(SPDMAX, SPD0 + dist * SPDACC);
+    /* السرعة بتزيد تدريجي: أول 7 ثواني هادية، وبعدها بتتسارع أكتر لحد السقف */
+    runT += dt;
+    spd = Math.min(SPDMAX, SPD0 + Math.min(runT, WARM) * RATE1 + Math.max(0, runT - WARM) * RATE2);
     dist += spd * dt;
     p.anim += dt;
 
@@ -91,14 +97,31 @@ const RUN = (function () {
     }
     if (!keys.jump && p.vy < 0) p.vy *= (1 - (1 - JUMPCUT) * Math.min(1, dt * 26));
 
+    const prevBottom = p.y + PH;
     p.vy = Math.min(MAXFALL, p.vy + GRAV * dt);
     p.y += p.vy * dt;
 
+    /* العوائق: الخبط من الجناب بيموّت، والنزول على السطح بيثبّت اللاعب فوق الصندوق */
+    let onBox = false;
+    for (const o of obs) {
+      if (o.type === 'pit') continue;
+      const sx = o.x - dist;
+      if (sx > VW + 10 || sx + o.w < -10) continue;
+      const oy = GROUND - o.h;
+      const overX = p.x + PW - 2 > sx && p.x + 2 < sx + o.w;
+      if (!overX || p.y + PH <= oy + 1) continue;
+      if (p.vy > 0 && prevBottom <= oy + 8) {
+        if (p.vy > 140) { p.sq = 0.78; p.sqv = 2.6; puff(p.x + PW / 2, oy, 4); }
+        p.y = oy - PH; p.vy = 0; onBox = true;
+      } else { die(); return; }
+    }
+
     /* الأرض والحفر */
-    const feetX0 = p.x + 3, feetX1 = p.x + PW - 3;
-    const overPit = pitAt(feetX0, feetX1);
+    const overPit = pitAt(p.x + 3, p.x + PW - 3);
     const wasAir = !p.onGround;
-    if (p.y + PH >= GROUND && !overPit) {
+    if (onBox) {
+      p.onGround = true;
+    } else if (p.y + PH >= GROUND && !overPit) {
       if (wasAir && p.vy > 120) { p.sq = 0.74; p.sqv = 3.0; puff(p.x + PW / 2, GROUND, 5); }
       p.y = GROUND - PH; p.vy = 0; p.onGround = true;
     } else {
@@ -106,15 +129,6 @@ const RUN = (function () {
     }
     /* ارتداد ناعم */
     p.sq += p.sqv * dt; p.sqv -= (p.sq - 1) * 120 * dt; p.sqv *= (1 - 6 * dt);
-
-    /* اصطدام بالعوائق */
-    for (const o of obs) {
-      if (o.type === 'pit') continue;
-      const sx = o.x - dist;
-      if (sx > VW + 10 || sx + o.w < -10) continue;
-      const oy = GROUND - o.h;
-      if (p.x + PW - 2 > sx && p.x + 2 < sx + o.w && p.y + PH > oy + 1) { die(); return; }
-    }
     /* سقوط في حفرة */
     if (p.y > VH + 40) { die(); return; }
 
@@ -132,7 +146,7 @@ const RUN = (function () {
     coinsArr = coinsArr.filter(c => !c.got && c.x - dist > -40);
     while (dist + VW + 60 >= nextSpawnX) {
       const w = spawn(nextSpawnX);
-      const gapT = 0.80 + Math.random() * 0.55;         /* فجوة بالزمن عشان تفضل عادلة مع السرعة */
+      const gapT = 0.85 + Math.random() * 0.50;         /* فجوة بالزمن عشان تفضل عادلة مع السرعة */
       nextSpawnX += w + spd * gapT;
     }
 
@@ -512,7 +526,7 @@ const RUN = (function () {
   return {
     cardHTML,
     afterRender,
-    state: () => ({ mode, score, best, dist: Math.round(dist), spd: Math.round(spd), coins, obstacles: obs.length, spawned, alive: mode === 'play', x: p ? p.x : 0, y: p ? p.y : 0, onGround: p ? p.onGround : false }),
+    state: () => ({ mode, score, best, t: Math.round(runT * 10) / 10, dist: Math.round(dist), spd: Math.round(spd), coins, obstacles: obs.length, spawned, alive: mode === 'play', x: p ? p.x : 0, y: p ? p.y : 0, onGround: p ? p.onGround : false }),
     start: () => { reset(); overlay(false); },
     _dbg: { get obs() { return obs; }, get p() { return p; }, keys, step: (n) => { for (let i = 0; i < n; i++) step(1 / 120); }, reset, get dist() { return dist; }, set dist(v) { dist = v; } }
   };
