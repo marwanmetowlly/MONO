@@ -383,6 +383,7 @@ window.MonoGames = {
   pageHTML() {
     const sk = window.MonoSokoban ? window.MonoSokoban.cardHTML() : '';
     const ch = window.MonoChess ? window.MonoChess.cardHTML() : '';
+    const pl = window.MonoPlatformer ? window.MonoPlatformer.cardHTML() : '';
     return `
     <div class="row between" style="margin-bottom:10px">
       <h2 style="margin:0">🎮 الألعاب</h2>
@@ -391,9 +392,10 @@ window.MonoGames = {
     ${SN.cardHTML()}
     ${sk}
     ${ch}
+    ${pl}
     <div class="card">
       <h3>قريب</h3>
-      <p class="muted">ماريو — هتاخد كارت لوحده هنا.</p>
+      <p class="muted">المزيد من الألعاب جاي هنا.</p>
     </div>`;
   },
   afterRender(tab) {
@@ -401,6 +403,7 @@ window.MonoGames = {
     SN.afterRender(tab);
     if (window.MonoSokoban) window.MonoSokoban.afterRender(tab);
     if (window.MonoChess) window.MonoChess.afterRender(tab);
+    if (window.MonoPlatformer) window.MonoPlatformer.afterRender(tab);
   }
 };
 

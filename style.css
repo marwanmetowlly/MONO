@@ -421,3 +421,12 @@ button{touch-action:manipulation}
 .ch-dot{position:absolute;left:50%;top:50%;width:24%;aspect-ratio:1/1;transform:translate(-50%,-50%);border-radius:50%;background:rgba(15,27,45,.38);z-index:2}
 .ch-sq.cap .ch-pc{position:relative}
 .ch-sq.cap::after{content:'';position:absolute;inset:5%;border:3px solid rgba(225,29,72,.6);border-radius:50%;z-index:0}
+
+/* ---------- لعبة المنصات ---------- */
+.pl-card{padding:12px}
+.pl-stage{position:relative;display:flex;justify-content:center;border-radius:16px;overflow:hidden;background:transparent}
+#plCanvas{display:block;border-radius:14px;touch-action:none;max-width:100%;box-shadow:0 6px 24px rgba(11,16,32,.25)}
+.pl-pad{display:flex;gap:8px;justify-content:center;margin:12px auto 0;max-width:330px}
+.pl-k{width:70px;height:46px;font-size:17px;touch-action:none;-webkit-user-select:none;user-select:none}
+.pl-jump{flex:1;height:46px;font-size:15px;font-weight:700;touch-action:none;-webkit-user-select:none;user-select:none}
+.pl-k.on,.pl-jump.on{background:var(--grad);color:#fff;border-color:transparent}
