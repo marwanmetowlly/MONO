@@ -444,8 +444,8 @@ const CHESS = (function () {
         checkEnd();
         saveProg();
         paint();
-      }, 620);
-    }, 260);
+      }, 540);
+    }, 240);
   }
 
   function onSquare(i) {
