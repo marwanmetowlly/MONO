@@ -1,10 +1,10 @@
 'use strict';
 /* MONO — «التحوّل»: موجات أعداء، متر بيتتملي بالضرب، وتحوّل لـ10 أشكال لكل واحد قدرة مختلفة.
-   الولد بيضرب ويمشي، ولما المتر يتملي بيدوس «تحوّل» ويلعب بشكل من الأشكال 8 ثواني. */
+   الولد بيضرب ويمشي، ولما المتر يتملي بيدوس «تحوّل» ويلعب بشكل من الأشكال 20 ثانية. */
 
 const SHIFT = (function () {
   const VW = 360, VH = 240, GROUND = 202;
-  const FORM_TIME = 8;                       /* ثواني التحوّل */
+  const FORM_TIME = 20;                      /* ثواني التحوّل */
   const UNLOCK_KEY = 'mono_shift_unlock_v1';
   const MAX_FORMS = 10;
 
@@ -40,11 +40,14 @@ const SHIFT = (function () {
   ];
 
   let canvas = null, ctx = null, scale = 1;
-  let P = null, enemies = [], shots = [], parts = [], floats = [];
+  let P = null, enemies = [], shots = [], parts = [], floats = [], sparks = [];
   let wave = 0, mode = 'idle', spawnQ = [], spawnT = 0, clearT = 0, banner = '', bannerT = 0;
   let unlocked = 2, sel = 0, score = 0, shake = 0, raf = 0, last = 0, acc = 0, tAcc = 0;
+  let stopT = 0, confuseT = 0, flashT = 0, flashC = '#FDE68A';   /* قدرات: إيقاف زمن، تخبيط بعض، وميض */
   const keys = { left: false, right: false };
   const IMG = {};
+  const TINT = {};                      /* نسخة بيضا من كل شكل — وميض الإصابة */
+  const STEPR = { crawler: 15, flyer: 12, brute: 6.5, sorcerer: 8, scientist: 8, boss: 5 };
 
   const q = (id) => document.getElementById(id);
 
@@ -89,12 +92,19 @@ const SHIFT = (function () {
 
       <div class="sh-forms" id="shForms"></div>
       <div class="sh-pad">
-        <button class="sh-btn" id="shLeft" aria-label="شمال">◀</button>
-        <button class="sh-btn" id="shRight" aria-label="يمين">▶</button>
-        <button class="sh-btn sh-tf" id="shTf" aria-label="تحوّل">تحوّل</button>
-        <button class="sh-btn sh-hit" id="shHit" aria-label="اضرب">اضرب</button>
+        <div class="sh-dpad">
+          <button class="sh-btn sh-jump" id="shJump" aria-label="قفزة"><span class="sh-g">▲</span><span class="sh-lb">قفزة</span></button>
+          <button class="sh-btn" id="shLeft" aria-label="شمال">◀</button>
+          <button class="sh-btn sh-tf" id="shTf" aria-label="تحوّل"><span class="sh-g">▼</span><span class="sh-lb">تحوّل</span></button>
+          <button class="sh-btn" id="shRight" aria-label="يمين">▶</button>
+        </div>
+        <div class="sh-pwbar"><i id="shPwFill"></i></div>
+        <div class="sh-row2">
+          <button class="sh-btn sh-hit" id="shHit" aria-label="اضرب">اضرب</button>
+          <button class="sh-btn sh-pw" id="shPw" aria-label="قوة">قوة</button>
+        </div>
       </div>
-      <p class="muted sn-hint">اختار شكلك من اللي فوق · المتر بيتملي بالضرب · التحوّل 8 ثواني وبترجع ولد · كل موجة بتفتح شكلين جداد</p>
+      <p class="muted sn-hint">اختار شكلك من اللي فوق · المتر بيتملي بالضرب · التحوّل 20 ثانية وبترجع ولد · ▲ قفزة بتعدّي الزواحف · كل موجة بتفتح شكلين جداد</p>
     </div>`;
   }
 
@@ -124,7 +134,9 @@ const SHIFT = (function () {
 
   /* ---------- الصور ---------- */
   function loadSprites() {
-    const files = ['boy'].concat(FORMS.map(f => f.id), ['e-flyer', 'e-brute', 'e-crawler', 'e-sorcerer', 'e-scientist', 'e-boss']);
+    const base = ['boy'].concat(FORMS.map(f => f.id), ['e-flyer', 'e-brute', 'e-crawler', 'e-sorcerer', 'e-scientist', 'e-boss']);
+    const frames = ['w1', 'w2', 'j1', 'j2', 'j3', 'atk', 'hurt', 'tf'];
+    const files = base.concat([].concat.apply([], base.map(k => frames.map(fr => k + '-' + fr))));
     files.forEach(k => {
       if (IMG[k]) return;
       const im = new Image();
@@ -155,7 +167,10 @@ const SHIFT = (function () {
     if (sel >= unlocked) sel = 0;
     P = {
       x: VW / 2, y: GROUND, face: 1, hp: 100, maxHp: 100, meter: 0,
-      form: null, formT: 0, atkCd: 0, atkT: 0, hurtT: 0, invT: 0, diveT: 0, dashT: 0, dashDir: 1
+      form: null, formT: 0, atkCd: 0, atkT: 0, hurtT: 0, invT: 0, diveT: 0, dashT: 0, dashDir: 1,
+      step: 0, amp: 0, moving: false, tfPop: 0, tfFx: 0,
+      air: 0, jv: 0, landT: 0,
+      pw: 0, whirlT: 0
     };
     enemies = []; shots = []; parts = []; floats = [];
     wave = 0; score = 0; shake = 0; mode = 'play'; clearT = 0; banner = ''; bannerT = 0;
@@ -181,9 +196,11 @@ const SHIFT = (function () {
     const d = ENEMIES[type];
     const e = {
       type, d, x: side < 0 ? -24 : VW + 24, y: GROUND, face: side < 0 ? 1 : -1,
-      hp: d.hp, maxHp: d.hp, spd: d.spd, w: d.w, h: d.h,
+      hp: d.hp, maxHp: d.hp, spd: d.spd, baseSpd: d.spd, w: d.w, h: d.h,
       touchCd: 0, st: 'walk', stT: 0, freeze: 0, root: 0, burn: 0, flash: 0,
-      bob: Math.random() * 6.28, slamCd: 1.4, volleyCd: 2.6, sumCd: 7, atkCd: 1.2 + Math.random()
+      bob: Math.random() * 6.28, slamCd: 1.4, volleyCd: 2.6, sumCd: 7, atkCd: 1.2 + Math.random(),
+      step: Math.random() * 6.28, deadT: 0.34, throwT: 0,
+      slowT: 0, swarmT: 0, confuse: confuseT > 0 ? confuseT : 0
     };
     if (d.fly) e.y = GROUND - 58;
     if (type === 'boss') { e.x = side < 0 ? -60 : VW + 60; }
@@ -202,9 +219,12 @@ const SHIFT = (function () {
     if (!o.silent) {
       floats.push({ x: e.x + (Math.random() - 0.5) * 14, y: e.y - e.h - 4 - Math.random() * 6, txt: '-' + Math.round(dmg), life: 0.62, c: '#0F1B2D' });
       for (let i = 0; i < 5; i++) parts.push({ x: e.x, y: e.y - e.h * 0.5, vx: (Math.random() - 0.5) * 110, vy: -Math.random() * 110, life: 0.4, c: '#FCA5A5' });
+      sparks.push({ x: e.x, y: e.y - e.h * 0.55, t: 0.26, life: 0.26, c: '#FDE68A', rot: Math.random() * 3 });
     }
-    if (P && !P.form) P.meter = Math.min(100, P.meter + (o.meter || 6));
+    if (P && !P.form) P.meter = Math.min(100, P.meter + (o.meter || 2.4));
+    if (P && o.pw !== 0) P.pw = Math.min(100, P.pw + (o.pw || 9));
     if (e.hp <= 0) {
+      if (P && !P.form) P.meter = Math.min(100, P.meter + (e.type === 'boss' ? 12 : 3));
       score += e.type === 'boss' ? 20 : 1;
       for (let i = 0; i < 12; i++) parts.push({ x: e.x, y: e.y - e.h * 0.5, vx: (Math.random() - 0.5) * 190, vy: (Math.random() - 0.7) * 190, life: 0.6, c: '#93C5FD' });
       if (e.type === 'boss') { shake = 12; banner = 'خلصت الزعيم!'; bannerT = 2.2; }
@@ -221,6 +241,90 @@ const SHIFT = (function () {
     }
   }
 
+  /* ---------- القوى ---------- */
+  const POWERS = {
+    rock: { name: 'زلزال', run: () => {
+      shake = 16; flashT = 0.25; flashC = '#A8B3C4';
+      enemies.forEach(e => { if (e.y > GROUND - 46) { hitEnemy(e, 34, { kb: 26, pw: 0 }); e.slowT = 5; } });
+      for (let i = 0; i < 28; i++) parts.push({ x: P.x + (Math.random() - 0.5) * VW * 0.8, y: GROUND, vx: (Math.random() - 0.5) * 240, vy: -90 - Math.random() * 150, life: 0.75, c: '#A8B3C4' });
+    }},
+    ghost: { name: 'تخبيط بعض', run: () => {
+      confuseT = 10; flashT = 0.25; flashC = '#A5F3FC';
+      enemies.forEach(e => { e.confuse = 10; e.atkCd = Math.min(e.atkCd, 0.5); });
+      for (let i = 0; i < 18; i++) parts.push({ x: P.x, y: P.y - 30, vx: (Math.random() - 0.5) * 220, vy: (Math.random() - 0.5) * 200, life: 0.6, c: '#67E8F9' });
+    }},
+    fire: { name: 'موجة نار', run: () => {
+      flashT = 0.22; flashC = '#FDBA74';
+      shots.push({ kind: 'wave', x: P.x + P.face * 18, y: GROUND - 24, vx: P.face * 320, vy: 0, r: 26, dmg: 26, life: 1.5, wave: true });
+      for (let i = 0; i < 14; i++) parts.push({ x: P.x + P.face * 20, y: GROUND - 20 - Math.random() * 30, vx: P.face * (80 + Math.random() * 160), vy: -40 - Math.random() * 80, life: 0.5, c: '#FB923C' });
+    }},
+    ice: { name: 'تجميد', run: () => {
+      flashT = 0.28; flashC = '#BAE6FD';
+      enemies.forEach(e => { e.freeze = 10; hitEnemy(e, 8, { pw: 0 }); });
+      for (let i = 0; i < 20; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 120, y: GROUND - Math.random() * 70, vx: (Math.random() - 0.5) * 60, vy: -20 - Math.random() * 40, life: 0.7, c: '#7DD3FC' });
+    }},
+    speed: { name: 'إيقاف الزمن', run: () => {
+      stopT = 10; flashT = 0.3; flashC = '#93C5FD';
+      for (let i = 0; i < 24; i++) parts.push({ x: P.x, y: P.y - 26, vx: (Math.random() - 0.5) * 260, vy: (Math.random() - 0.5) * 200, life: 0.7, c: '#60A5FA' });
+    }},
+    fly: { name: 'غارة من فوق', run: () => {
+      const alive = enemies.filter(e => e.hp > 0);
+      let tx = P.x + P.face * 70;
+      if (alive.length) { alive.sort((a, b) => Math.abs(a.x - P.x) - Math.abs(b.x - P.x)); tx = alive[0].x; }
+      P.x = Math.max(20, Math.min(VW - 20, tx));
+      shake = 14; flashT = 0.22; flashC = '#E0F2FE';
+      enemies.forEach(e => { if (Math.abs(e.x - P.x) < 74) hitEnemy(e, 30, { kb: 30, pw: 0 }); });
+      for (let i = 0; i < 24; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 90, y: GROUND - Math.random() * 20, vx: (Math.random() - 0.5) * 220, vy: -60 - Math.random() * 160, life: 0.7, c: '#BAE6FD' });
+    }},
+    water: { name: 'دوامة', run: () => {
+      P.whirlT = 1.0; flashT = 0.25; flashC = '#BFDBFE';
+    }},
+    electric: { name: 'صاعقة', run: () => {
+      flashT = 0.3; flashC = '#FDE047'; shake = 10;
+      const alive = enemies.filter(e => e.hp > 0).sort((a, b) => Math.abs(a.x - P.x) - Math.abs(b.x - P.x)).slice(0, 3);
+      alive.forEach(e => {
+        hitEnemy(e, 26, { kb: 10, pw: 0 });
+        for (let i = 0; i < 14; i++) parts.push({ x: e.x + (Math.random() - 0.5) * 16, y: GROUND - Math.random() * 60, vx: (Math.random() - 0.5) * 90, vy: -60 - Math.random() * 90, life: 0.4, c: '#FDE047' });
+        sparks.push({ x: e.x, y: e.y - e.h * 0.6, t: 0.3, life: 0.3, c: '#FEF08A', rot: Math.random() * 3 });
+      });
+    }},
+    insect: { name: 'سرب', run: () => {
+      flashT = 0.22; flashC = '#BEF264';
+      enemies.forEach(e => { e.swarmT = 4; hitEnemy(e, 12, { pw: 0 }); });
+      for (let i = 0; i < 26; i++) parts.push({ x: P.x + (Math.random() - 0.5) * VW * 0.6, y: GROUND - 10 - Math.random() * 60, vx: (Math.random() - 0.5) * 180, vy: (Math.random() - 0.5) * 120, life: 0.7, c: '#A3E635' });
+    }},
+    plant: { name: 'جذور', run: () => {
+      flashT = 0.25; flashC = '#BBF7D0';
+      enemies.forEach(e => { e.root = 10; hitEnemy(e, 10, { pw: 0 }); });
+      for (let i = 0; i < 24; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 200, y: GROUND - 2, vx: (Math.random() - 0.5) * 40, vy: -30 - Math.random() * 60, life: 0.6, c: '#4ADE80' });
+    }}
+  };
+
+  function doPower() {
+    if (mode !== 'play' || !P || P.hurtT > 0) return;
+    if (P.pw < 100) return;
+    const f = P.form;
+    const pw = f ? POWERS[f.id] : null;
+    P.pw = 0;
+    if (!pw) {                       /* الولد من غير شكل: هزة حواليه بس */
+      shake = 6;
+      enemies.forEach(e => { if (Math.abs(e.x - P.x) < 60) hitEnemy(e, 8, { kb: 20, pw: 0 }); });
+      banner = 'خد شكل الأول عشان تستخدم القوة'; bannerT = 1.6;
+      return;
+    }
+    pw.run();
+    banner = 'قوة: ' + pw.name; bannerT = 1.6;
+  }
+
+  /* ---------- القفزة ---------- */
+  function doJump() {
+    if (mode !== 'play' || !P || P.hurtT > 0) return;
+    if (P.form && P.form.fly) { P.diveT = 0.42; return; }   /* الأشكال الطايرة: النطة = غطسة */
+    if (P.air > 0) return;
+    P.jv = 340; P.air = 0.1; P.landT = 0;
+    for (let i = 0; i < 3; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 12, y: GROUND - 1, vx: (Math.random() - 0.5) * 44, vy: -18 - Math.random() * 20, life: 0.3, c: '#D9E2F2' });
+  }
+
   function doHit() {
     if (mode !== 'play' || !P || P.atkCd > 0 || P.hurtT > 0) return;
     const f = P.form;
@@ -231,7 +335,7 @@ const SHIFT = (function () {
     if (f && f.radial) {
       for (let i = 0; i < 3; i++) parts.push({ x: P.x, y: P.y - 24, vx: (Math.random() - 0.5) * 40, vy: -40, life: 0.25, c: '#FDE047' });
       enemies.forEach(e => {
-        if (Math.abs(e.x - P.x) < f.range + 6 && Math.abs(e.y - P.y) < 76) hitEnemy(e, dmg, { kb: 16, meter: 5 });
+        if (Math.abs(e.x - P.x) < f.range + 6 && Math.abs(e.y - P.y) < 76) hitEnemy(e, dmg, { kb: 16, meter: 2 });
       });
       return;
     }
@@ -266,6 +370,9 @@ const SHIFT = (function () {
     P.formT = FORM_TIME;
     P.meter = 0;
     P.invT = 0.35;
+    P.tfPop = 0.34; P.tfFx = 0.8; P.amp = 0;
+    shake = Math.max(shake, 7);
+    for (let i = 0; i < 10; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 40, y: GROUND - 2, vx: (Math.random() - 0.5) * 160, vy: -40 - Math.random() * 90, life: 0.45, c: '#DDD6FE' });
     banner = 'تحوّلت: ' + f.name; bannerT = 1.4;
     for (let i = 0; i < 16; i++) parts.push({ x: P.x, y: P.y - 30, vx: (Math.random() - 0.5) * 200, vy: (Math.random() - 0.5) * 200, life: 0.55, c: formColor(f.id) });
     paintForms();
@@ -277,6 +384,7 @@ const SHIFT = (function () {
     P.formT = 0;
     P.invT = 0.8;
     P.diveT = 0;
+    P.tfPop = 0.26; P.tfFx = 0.42;
     banner = 'رجعت ولد'; bannerT = 1.0;
   }
 
@@ -291,6 +399,7 @@ const SHIFT = (function () {
     shake = Math.min(11, shake + n * 0.4);
     if (kx) P.x += kx;
     floats.push({ x: P.x + (Math.random() - 0.5) * 10, y: P.y - 58 - Math.random() * 6, txt: '-' + Math.round(n), life: 0.7, c: '#EF4444' });
+    sparks.push({ x: P.x, y: P.y - 30, t: 0.22, life: 0.22, c: '#FCA5A5', rot: Math.random() * 3 });
     if (P.hp <= 0) { P.hp = 0; lose(); }
   }
 
@@ -348,10 +457,23 @@ const SHIFT = (function () {
 
     if (P) {
       const f = P.form;
-      const spd = 86 * (f ? f.spd : 1);
+      const spd = 86 * (f ? f.spd : 1) * (stopT > 0 ? 3 : 1);
       const pw = f ? f.h * 0.42 : 22;
       if (keys.left) { P.x -= spd * dt; P.face = -1; }
       if (keys.right) { P.x += spd * dt; P.face = 1; }
+
+      /* أنيميشن المشي: فريمين متبادلين + بوب + ميل في اتجاه الحركة + تراب عند كل خطوة */
+      P.moving = !!(keys.left || keys.right);
+      P.amp += ((P.moving ? 1 : 0) - P.amp) * Math.min(1, dt * 9);
+      if (P.moving) {
+        const prevStep = P.step;
+        P.step += dt * 11 * (f ? Math.max(0.7, f.spd) : 1);
+        if (Math.floor(prevStep / Math.PI) !== Math.floor(P.step / Math.PI)) {
+          for (let i = 0; i < 2; i++) parts.push({ x: P.x - P.face * 4 + (Math.random() - 0.5) * 8, y: GROUND - 1, vx: -P.face * (16 + Math.random() * 28), vy: -22 - Math.random() * 26, life: 0.3, c: '#D9E2F2' });
+        }
+      }
+      if (P.tfPop > 0) P.tfPop -= dt;
+      if (P.tfFx > 0) P.tfFx -= dt;
       if (P.dashT > 0) { P.dashT -= dt; P.x += P.dashDir * 260 * dt; }
       P.x = Math.max(14, Math.min(VW - 14, P.x));
 
@@ -362,6 +484,35 @@ const SHIFT = (function () {
         P.y = GROUND - 66 + (1 - Math.max(0, P.diveT) / 0.42) * 66;
       } else {
         P.y += (targetY - P.y) * Math.min(1, dt * 9);
+      }
+
+      /* القفزة: طلوع بقوة ثابتة وجاذبية ترجّعه، والهبوط بيفرقع تراب */
+      if (P.air > 0 || P.jv > 0) {
+        P.air += P.jv * dt;
+        P.jv -= 930 * dt;
+        if (P.air <= 0) {
+          P.air = 0; P.jv = 0; P.landT = 0.16;
+          for (let i = 0; i < 4; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 16, y: GROUND - 1, vx: (Math.random() - 0.5) * 76, vy: -16 - Math.random() * 24, life: 0.32, c: '#D9E2F2' });
+        }
+      }
+      if (P.landT > 0) P.landT -= dt;
+      if (P.whirlT > 0) {                /* الدوامة: تشفط الأول وبعدين تدفع */
+        const before = P.whirlT;
+        P.whirlT -= dt;
+        enemies.forEach(e => {
+          if (e.hp <= 0) return;
+          const d = e.x - P.x;
+          if (Math.abs(d) < 190) e.x -= Math.sign(d || 1) * Math.min(Math.abs(d), 90 * dt);
+        });
+        if (Math.random() < 0.7) parts.push({ x: P.x + (Math.random() - 0.5) * 160, y: GROUND - Math.random() * 60, vx: (Math.random() - 0.5) * 120, vy: -30, life: 0.4, c: '#7DD3FC' });
+        if (P.whirlT <= 0 && before > 0) {
+          shake = 10;
+          enemies.forEach(e => {
+            if (e.hp <= 0) return;
+            const d = e.x - P.x;
+            if (Math.abs(d) < 200) { hitEnemy(e, 18, { kb: 90, pw: 0 }); }
+          });
+        }
       }
 
       if (P.atkCd > 0) P.atkCd -= dt;
@@ -386,9 +537,9 @@ const SHIFT = (function () {
       /* الاصطدام */
       enemies.forEach(e => {
         if (e.touchCd > 0) e.touchCd -= dt;
-        if (e.hp <= 0 || e.freeze > 0) return;
+        if (e.hp <= 0 || e.freeze > 0 || e.confuse > 0) return;
         const reach = (e.w + pw) * 0.55;
-        const vgap = Math.abs(e.y - P.y);
+        const vgap = Math.abs(e.y - (P.y - P.air));
         const canReach = (f && f.ghost) ? false : (f && f.fly) ? (e.d.fly || e.type === 'boss' ? vgap < 60 : false) : vgap < 52;
         if (canReach && Math.abs(e.x - P.x) < reach && e.touchCd <= 0) {
           e.touchCd = 0.85;
@@ -401,6 +552,30 @@ const SHIFT = (function () {
     enemies.forEach(e => {
       if (e.flash > 0) e.flash -= dt;
       if (e.burn > 0) e.burn -= dt;
+      if (e.hp <= 0) { e.deadT -= dt; return; }
+      if (stopT > 0) return;
+      if (e.slowT > 0) e.slowT -= dt;
+      e.spd = e.baseSpd * (e.slowT > 0 ? 0.45 : 1);
+      if (e.swarmT > 0) { e.swarmT -= dt; dotEnemy(e, 9 * dt); }
+      if (e.confuse > 0) {              /* مخبّط: بيهجم على أقرب عدو تاني */
+        e.confuse -= dt;
+        let other = null, bd = 1e9;
+        enemies.forEach(o => { if (o !== e && o.hp > 0) { const d2 = Math.abs(o.x - e.x); if (d2 < bd) { bd = d2; other = o; } } });
+        if (other) {
+          const d2 = other.x - e.x;
+          e.face = d2 >= 0 ? 1 : -1;
+          if (Math.abs(d2) > 26) e.x += Math.sign(d2) * e.spd * dt;
+          else { e.atkCd -= dt; if (e.atkCd <= 0) { e.atkCd = 0.6; hitEnemy(other, 11, { pw: 0 }); } }
+        }
+        return;
+      }
+      if (e.throwT > 0) e.throwT -= dt;
+      const prevStep = e.step;
+      e.step += dt * (STEPR[e.type] || 9) * (e.freeze > 0 ? 0 : 1);
+      if ((e.type === 'brute' || e.type === 'boss') && e.freeze <= 0 && Math.floor(prevStep / Math.PI) !== Math.floor(e.step / Math.PI)) {
+        shake = Math.min(6, shake + 1.4);
+        for (let i = 0; i < 2; i++) parts.push({ x: e.x + (Math.random() - 0.5) * e.w, y: GROUND - 2, vx: (Math.random() - 0.5) * 46, vy: -26 - Math.random() * 26, life: 0.3, c: '#D7E0F0' });
+      }
       if (e.freeze > 0) { e.freeze -= dt; return; }
       if (!P) return;
       const dx = P.x - e.x, adx = Math.abs(dx);
@@ -414,6 +589,7 @@ const SHIFT = (function () {
         e.atkCd -= dt;
         if (e.atkCd <= 0 && adx < want + 90) {
           e.atkCd = e.type === 'sorcerer' ? 2.1 : 2.5;
+          e.throwT = 0.3;
           if (e.type === 'sorcerer') castOrb(e); else throwBomb(e);
         }
       } else if (e.type === 'flyer') {
@@ -445,26 +621,41 @@ const SHIFT = (function () {
 
     /* الرصاص */
     shots.forEach(s => {
+      if (stopT > 0 && s.kind !== 'wave') return;
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       s.life -= dt;
       if (s.g) { s.vy += s.g * dt; if (s.y >= GROUND - 4) { s.life = 0; boom(s); } }
       if (P && s.life > 0) {
-        const hitY = Math.abs(s.y - (P.y - 26)) < 30;
+        const hitY = Math.abs(s.y - (P.y - P.air - 26)) < 30;
         if (Math.abs(s.x - P.x) < 16 && hitY) {
           if (!(P.form && P.form.ghost)) { hurtPlayer(s.dmg, 0); s.life = 0; boom(s); }
         }
       }
       if (s.x < -30 || s.x > VW + 30) s.life = 0;
     });
+    shots.forEach(s => {
+      if (s.kind === 'wave') {
+        enemies.forEach(e => {
+          if (e.hp > 0 && Math.abs(e.x - s.x) < 30 && Math.abs(e.y - s.y) < 70) {
+            if (!e.waveHit || e.waveHit < 0.25) { e.waveHit = 0.6; hitEnemy(e, s.dmg * 0.45, { pw: 0, kb: 12 }); }
+          }
+        });
+        if (s.x < -40 || s.x > VW + 40) s.life = 0;
+        if (Math.random() < 0.9) parts.push({ x: s.x, y: s.y + (Math.random() - 0.5) * 40, vx: (Math.random() - 0.5) * 40, vy: -40 - Math.random() * 60, life: 0.4, c: '#FDBA74' });
+      }
+    });
     shots = shots.filter(s => s.life > 0);
     enemies = enemies.filter(e => {
       if (e.hp > 0) return true;
-      if (e.type === 'boss') { /* الزعيم */
-        for (let i = 0; i < 26; i++) parts.push({ x: e.x, y: e.y - 30, vx: (Math.random() - 0.5) * 260, vy: (Math.random() - 0.6) * 260, life: 0.9, c: '#F87171' });
-        shake = 14;
+      if (e.deadT > 0.33) {           /* أول فريم بعد الموت: انفجار مرة واحدة */
+        if (e.type === 'boss') {
+          for (let i = 0; i < 26; i++) parts.push({ x: e.x, y: e.y - 30, vx: (Math.random() - 0.5) * 260, vy: (Math.random() - 0.6) * 260, life: 0.9, c: '#F87171' });
+          shake = 14;
+        }
+        sparks.push({ x: e.x, y: e.y - e.h * 0.5, t: 0.3, life: 0.3, c: '#93C5FD', rot: Math.random() * 3 });
       }
-      return false;
+      return e.deadT > 0;             /* سيب الجثة تعمل أنيميشن السقوط */
     });
 
     /* التموين بالموجات */
@@ -496,12 +687,17 @@ const SHIFT = (function () {
       }
     }
 
+    if (stopT > 0) stopT -= dt;
+    if (confuseT > 0) confuseT -= dt;
+    if (flashT > 0) flashT -= dt;
     if (bannerT > 0) bannerT -= dt;
     if (shake > 0) shake = Math.max(0, shake - dt * 26);
     parts.forEach(pt => { pt.life -= dt; pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 300 * dt; });
     parts = parts.filter(pt => pt.life > 0);
     floats.forEach(fl => { fl.life -= dt; fl.y -= 26 * dt; });
     floats = floats.filter(fl => fl.life > 0);
+    sparks.forEach(sp => { sp.t -= dt; });
+    sparks = sparks.filter(sp => sp.t > 0);
     if (floats.length > 14) floats = floats.slice(-14);
   }
 
@@ -551,6 +747,21 @@ const SHIFT = (function () {
     }
   }
 
+  function tinted(key) {
+    if (TINT[key]) return TINT[key];
+    const im = IMG[key];
+    if (!im || !im.complete || !im.naturalWidth) return null;
+    const c = document.createElement('canvas');
+    c.width = im.naturalWidth; c.height = im.naturalHeight;
+    const cx = c.getContext('2d');
+    cx.drawImage(im, 0, 0);
+    cx.globalCompositeOperation = 'source-in';
+    cx.fillStyle = '#FFFFFF';
+    cx.fillRect(0, 0, c.width, c.height);
+    TINT[key] = c;
+    return c;
+  }
+
   function drawSprite(key, x, y, h, face, alpha, extra) {
     const im = IMG[key];
     if (!im || !im.complete || !im.naturalWidth) {
@@ -562,12 +773,22 @@ const SHIFT = (function () {
       return;
     }
     const w = h * im.naturalWidth / im.naturalHeight;
+    const sx = extra && extra.sx != null ? extra.sx : 1;
+    const sy = extra && extra.sy != null ? extra.sy : 1;
     ctx.save();
     ctx.globalAlpha = alpha == null ? 1 : alpha;
-    ctx.translate(x, y);
+    ctx.translate(x, y + (extra && extra.dy ? extra.dy : 0));
     if (face < 0) ctx.scale(-1, 1);
     if (extra && extra.tilt) ctx.rotate(extra.tilt);
+    ctx.scale(sx, sy);
     ctx.drawImage(im, -w / 2, -h, w, h);
+    if (extra && extra.white > 0) {
+      const tt = tinted(key);
+      if (tt) {
+        ctx.globalAlpha = (alpha == null ? 1 : alpha) * Math.min(1, extra.white);
+        ctx.drawImage(tt, -w / 2, -h, w, h);
+      }
+    }
     ctx.restore();
   }
 
@@ -594,8 +815,44 @@ const SHIFT = (function () {
     enemies.forEach(e => {
       const isFly = e.d.fly;
       shadow(e.x, isFly ? GROUND : e.y, e.w * 0.5, isFly ? 0.08 : 0.14);
-      const a = e.freeze > 0 ? 0.85 : 1;
-      drawSprite(e.d.file, e.x, e.y, e.h, e.face, a);
+      const a = e.hp <= 0 ? Math.max(0, e.deadT / 0.34) : (e.freeze > 0 ? 0.85 : 1);
+      const ph = e.step;
+      let dy = 0, sx = 1, sy = 1, tilt = 0;
+      if (e.d.fly) {                       /* الطاير: يرفرف ويطلع وينزل */
+        sy = 1 + Math.sin(ph * 1.7) * 0.14;
+        dy = Math.sin(ph * 0.55) * 5;
+        tilt = Math.sin(ph * 0.9) * 0.1;
+      } else if (e.type === 'crawler') {   /* الزاحف: بيزحف بسرعة */
+        dy = -Math.abs(Math.sin(ph)) * 2.6;
+        tilt = Math.sin(ph) * 0.12;
+        sx = 1 + Math.sin(ph * 2) * 0.05;
+      } else if (e.type === 'brute' || e.type === 'boss') {  /* التقيل: دبدبة */
+        const st = Math.abs(Math.sin(ph));
+        dy = -st * 5.5;
+        sy = 1 + (st - 0.5) * 0.09;
+        sx = 1 - (st - 0.5) * 0.07;
+        tilt = Math.sin(ph) * 0.07;
+      } else {
+        dy = -Math.abs(Math.sin(ph)) * 3.2;
+        tilt = Math.sin(ph) * 0.08;
+      }
+      if ((e.type === 'sorcerer' || e.type === 'scientist') && e.hp > 0) {
+        if (e.atkCd < 0.45 && e.atkCd > 0) { const k = 1 - e.atkCd / 0.45; tilt -= e.face * 0.18 * k; dy -= 2.4 * k; }
+        if (e.throwT > 0) { const k = e.throwT / 0.3; tilt += e.face * 0.2 * k; dy -= 1.2 * k; }
+      }
+      if (e.hp <= 0) { tilt += e.face * (1 - e.deadT / 0.34) * 0.7; sy *= 0.85; }
+      drawSprite(e.d.file, e.x, e.y, e.h, e.face, a, { dy: dy, sx: sx, sy: sy, tilt: tilt, white: e.flash > 0 ? 0.42 : 0 });
+      if ((e.type === 'sorcerer' || e.type === 'scientist') && e.hp > 0 && e.atkCd < 0.5 && e.atkCd > 0) {
+        const ck = 1 - e.atkCd / 0.5;
+        const hx = e.x + e.face * e.w * 0.34, hy = e.y - e.h * 0.62;
+        ctx.save();
+        ctx.fillStyle = e.type === 'sorcerer' ? '#A855F7' : '#F97316';
+        ctx.globalAlpha = 0.85;
+        ctx.beginPath(); ctx.arc(hx, hy, 1.5 + ck * 5, 0, 6.3); ctx.fill();
+        ctx.globalAlpha = 0.28;
+        ctx.beginPath(); ctx.arc(hx, hy, 4 + ck * 9, 0, 6.3); ctx.fill();
+        ctx.restore();
+      }
       if (e.freeze > 0) {
         ctx.save();
         ctx.globalAlpha = 0.5;
@@ -641,13 +898,65 @@ const SHIFT = (function () {
     if (P) {
       const f = P.form;
       const key = f ? f.id : 'boy';
-      const h = f ? f.h : 54;
+      const h = f ? f.h * 1.04 : 56;
       const alpha = f && f.ghost ? 0.62 : 1;
-      shadow(P.x, GROUND, (f && f.small ? 10 : 16), f && f.fly ? 0.08 : 0.16);
-      if (P.invT > 0 && P.hurtT > 0 && Math.floor(tAcc * 20) % 2 === 0) {
-        /* وميض الإصابة */
+      shadow(P.x, GROUND, (f && f.small ? 10 : 16) * (1 - Math.min(0.45, P.air / 160)), f && f.fly ? 0.08 : 0.16);
+      const A = P.amp || 0, ph = P.step;
+      let pdy = 0, psx = 1, psy = 1, ptilt = 0, lx = 0;
+      pdy += -Math.abs(Math.sin(ph)) * 6 * A + Math.sin(tAcc * 2.2) * 1.1 * (1 - A);
+      ptilt += P.face * Math.sin(ph) * 0.1 * A;
+      const psq = Math.cos(ph * 2) * 0.09 * A;   /* سكواتش عند لمس الأرض، استطالة في نص الخطوة */
+      psx *= 1 + psq; psy *= 1 - psq;
+      if (P.atkT > 0) {                    /* الضربة: لانج + استطالة + ميل */
+        const k = Math.sin(Math.min(1, 1 - P.atkT / 0.16) * Math.PI);
+        lx = P.face * k * 14;
+        psx *= 1 + k * 0.22; psy *= 1 - k * 0.16;
+        ptilt += P.face * k * 0.2;
+        pdy -= k * 2;
       }
-      drawSprite(key, P.x, P.y, h, P.face, alpha, { tilt: P.atkT > 0 ? P.face * 0.12 : 0 });
+      if (P.tfPop > 0) {                   /* التحوّل: سكواتش ويرتد */
+        const k = 1 - P.tfPop / 0.34;
+        const s = 1 - 0.32 * Math.exp(-k * 7) * Math.cos(k * 13);
+        psy *= s; psx *= (2 - s) * 0.99;
+      }
+      if (P.air > 0) {                     /* في الهوا: استطالة في الطلوع، انضغاط بسيط في النزول */
+        const rise = Math.max(0, Math.min(1, P.jv / 340));
+        psy *= 1 + rise * 0.11; psx *= 1 - rise * 0.08;
+        pdy -= rise * 3;
+      }
+      if (P.landT > 0) {                   /* لحظة الهبوط: سكواتش */
+        const k = P.landT / 0.16;
+        psy *= 1 - 0.17 * k; psx *= 1 + 0.15 * k;
+      }
+      /* اختيار الفريم المرسوم لو موجود، وإلا الصورة الأساسية بالأنيميشن الإجرائي */
+      const hasF = (k2) => { const im2 = IMG[k2]; return !!(im2 && im2.complete && im2.naturalWidth); };
+      const pickF = (suf) => hasF(key + '-' + suf) ? key + '-' + suf : '';
+      let fkey = '';
+      if (P.hurtT > 0) fkey = pickF('hurt');
+      else if (P.atkT > 0) fkey = pickF('atk');
+      else if (P.tfPop > 0) fkey = pickF('tf');
+      else if (P.air > 0) fkey = pickF(P.jv > 90 ? 'j1' : (P.jv > -90 ? 'j2' : 'j3'));
+      else if (P.landT > 0) fkey = pickF('j3');
+      else if (P.moving || A > 0.2) fkey = pickF(Math.sin(P.step) >= 0 ? 'w1' : 'w2');
+      if (fkey) { pdy = 0; psx = 1; psy = 1; ptilt = 0; lx = 0; }
+      const hurtW = P.hurtT > 0 ? Math.min(0.7, P.hurtT * 3) : 0;
+      drawSprite(fkey || key, P.x + lx, P.y - P.air, h, P.face, alpha, { dy: pdy, sx: psx, sy: psy, tilt: ptilt, white: hurtW });
+      if (P.atkT > 0) {                    /* خطوط سرعة ورا الضربة */
+        const k = Math.sin(Math.min(1, 1 - P.atkT / 0.16) * Math.PI);
+        ctx.save();
+        ctx.globalAlpha = 0.55 * k;
+        ctx.strokeStyle = f ? formColor(f.id) : '#93C5FD';
+        ctx.lineCap = 'round';
+        for (let i = 0; i < 3; i++) {
+          const yy = P.y - P.air - h * (0.34 + i * 0.18);
+          ctx.lineWidth = 3 - i * 0.6;
+          ctx.beginPath();
+          ctx.moveTo(P.x + P.face * (11 + i * 2), yy);
+          ctx.lineTo(P.x + P.face * (28 + k * 26 + i * 4), yy - 1);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
       if (f && f.id === 'fire') {
         const ar = f.aura, ay = P.y - h * 0.45;
         ctx.save();
@@ -696,6 +1005,56 @@ const SHIFT = (function () {
       }
     }
 
+    /* وميض التحوّل: فلاش + دواير بتكبر */
+    if (P && P.tfFx > 0) {
+      const k = 1 - Math.max(0, P.tfFx) / 0.8;
+      const hh = P.form ? P.form.h : 54;
+      const cx = P.x, cy = P.y - hh * 0.5, rr = hh * 1.5;
+      ctx.save();
+      const fl = Math.max(0, 1 - k * 2.4);
+      if (fl > 0) {
+        const rg = ctx.createRadialGradient(cx, cy, 2, cx, cy, rr);
+        rg.addColorStop(0, 'rgba(255,255,255,' + (0.92 * fl) + ')');
+        rg.addColorStop(0.55, 'rgba(196,181,253,' + (0.5 * fl) + ')');
+        rg.addColorStop(1, 'rgba(139,92,246,0)');
+        ctx.fillStyle = rg;
+        ctx.beginPath(); ctx.arc(cx, cy, rr, 0, 6.3); ctx.fill();
+      }
+      for (let i = 0; i < 3; i++) {
+        const kk = Math.max(0, Math.min(1, k * 1.6 - i * 0.18));
+        if (kk <= 0) continue;
+        ctx.globalAlpha = (1 - kk) * 0.8;
+        ctx.strokeStyle = i === 1 ? '#8B5CF6' : '#C4B5FD';
+        ctx.lineWidth = 3.2 - i * 0.8;
+        ctx.beginPath(); ctx.arc(cx, cy, 10 + kk * rr * 0.95, 0, 6.3); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    /* شرر الضرب */
+    sparks.forEach(sp => {
+      const k = 1 - sp.t / sp.life;
+      ctx.save();
+      ctx.translate(sp.x, sp.y);
+      ctx.globalAlpha = Math.max(0, 1 - k);
+      ctx.strokeStyle = sp.c; ctx.lineWidth = 2.8; ctx.lineCap = 'round';
+      const r0 = 4 + k * 11, r1 = 13 + k * 24;
+      for (let i = 0; i < 8; i++) {
+        const a2 = i * Math.PI / 4 + sp.rot;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a2) * r0, Math.sin(a2) * r0);
+        ctx.lineTo(Math.cos(a2) * r1, Math.sin(a2) * r1);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = Math.max(0, 0.85 * (1 - k * 1.7));
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath(); ctx.arc(0, 0, 8 * (1 - k * 0.45), 0, 6.3); ctx.fill();
+      ctx.globalAlpha = Math.max(0, 0.45 * (1 - k));
+      ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, 10 + k * 26, 0, 6.3); ctx.stroke();
+      ctx.restore();
+    });
+
     /* الرصاص */
     shots.forEach(s => {
       ctx.save();
@@ -709,6 +1068,15 @@ const SHIFT = (function () {
         ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.3); ctx.fill();
         ctx.globalAlpha = 0.3; ctx.fillStyle = '#FCA5A5';
         ctx.beginPath(); ctx.arc(s.x, s.y, s.r + 4, 0, 6.3); ctx.fill();
+      } else if (s.kind === 'wave') {
+        const g2 = ctx.createLinearGradient(s.x - 20, 0, s.x + 20, 0);
+        g2.addColorStop(0, 'rgba(251,146,60,0.15)');
+        g2.addColorStop(0.5, '#F97316');
+        g2.addColorStop(1, 'rgba(251,146,60,0.15)');
+        ctx.fillStyle = g2;
+        ctx.beginPath(); ctx.ellipse(s.x, s.y + 4, 26, 34, 0, 0, 6.3); ctx.fill();
+        ctx.globalAlpha = 0.5; ctx.fillStyle = '#FDE68A';
+        ctx.beginPath(); ctx.ellipse(s.x, s.y + 8, 14, 22, 0, 0, 6.3); ctx.fill();
       } else {
         ctx.fillStyle = '#A855F7';
         ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.3); ctx.fill();
@@ -771,6 +1139,14 @@ const SHIFT = (function () {
       ctx.restore();
     }
 
+    if (flashT > 0) {                     /* وميض لحظة القوة */
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.42, flashT * 1.6);
+      ctx.fillStyle = flashC;
+      ctx.fillRect(0, 0, VW, VH);
+      ctx.restore();
+    }
+
     ctx.restore();
     paintHud();
   }
@@ -794,6 +1170,9 @@ const SHIFT = (function () {
     }
     const mTxt = q('shMTxt');
     if (mTxt) mTxt.textContent = P.form ? ('شكل: ' + P.form.name) : (P.meter >= 100 ? 'جاهز!' : Math.round(P.meter) + '%');
+    const pwEl = q('shPwFill'), pwBtn = q('shPw');
+    if (pwEl) pwEl.style.width = Math.max(0, Math.min(100, P.pw)) + '%';
+    if (pwBtn) pwBtn.classList.toggle('ready', P.pw >= 100);
     const tf = q('shTf');
     if (tf) {
       tf.classList.toggle('ready', !P.form && P.meter >= 100);
@@ -829,6 +1208,8 @@ const SHIFT = (function () {
     };
     hold('shLeft', () => { keys.left = true; }, () => { keys.left = false; });
     hold('shRight', () => { keys.right = true; }, () => { keys.right = false; });
+    hold('shJump', () => doJump(), null);
+    hold('shPw', () => doPower(), null);
     hold('shHit', () => doHit(), null);
     hold('shTf', () => doTransform(), null);
     const ob = q('shOvBtn');
@@ -843,8 +1224,10 @@ const SHIFT = (function () {
     if (k === 'ArrowLeft' || k === 'a') { e.preventDefault(); keys.left = down; return; }
     if (k === 'ArrowRight' || k === 'd') { e.preventDefault(); keys.right = down; return; }
     if (!down) return;
-    if (k === 'z' || k === 'j' || k === ' ') { e.preventDefault(); doHit(); return; }
+    if (k === 'ArrowUp' || k === 'w' || k === ' ') { e.preventDefault(); doJump(); return; }
+    if (k === 'z' || k === 'j') { e.preventDefault(); doHit(); return; }
     if (k === 'x' || k === 'k') { e.preventDefault(); doTransform(); return; }
+    if (k === 'c' || k === 'q') { e.preventDefault(); doPower(); return; }
   }
   const onKeyDown = (e) => onKey(e, true);
   const onKeyUp = (e) => onKey(e, false);
@@ -893,6 +1276,12 @@ const SHIFT = (function () {
       fill: () => { if (P) P.meter = 100; },
       hit: () => doHit(),
       tf: () => doTransform(),
+      jump: () => doJump(),
+      power: () => doPower(),
+      play: () => { mode = 'play'; },
+      fillPw: () => { if (P) P.pw = 100; },
+      get pw() { return P ? P.pw : 0; },
+      get air() { return P ? P.air : 0; },
       setForm: (i) => { sel = i; unlocked = Math.max(unlocked, i + 1); },
       setWave: (i) => { startWave(i); mode = 'play'; },
       spawn: (t, side) => { enemies.push(mkEnemy(t, side || -1)); },
