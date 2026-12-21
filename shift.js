@@ -44,7 +44,7 @@ const SHIFT = (function () {
   let wave = 0, mode = 'idle', spawnQ = [], spawnT = 0, clearT = 0, banner = '', bannerT = 0;
   let unlocked = 2, sel = 0, score = 0, shake = 0, raf = 0, last = 0, acc = 0, tAcc = 0;
   let diff = readDiff();
-  let elecCracks = [], meteorCd = 0, boltCd = 0, crackT = 0, waterT = 0, swarmT = 0, bolts = [], cracks = [], meteors = [], shockT = 0, iceT = 0, minions = [], rocks = [], clones = [];
+  let elecCracks = [], fireCracks = [], meteorCd = 0, boltCd = 0, crackT = 0, waterT = 0, swarmT = 0, bolts = [], cracks = [], meteors = [], shockT = 0, iceT = 0, minions = [], rocks = [], clones = [];
   let stopT = 0, confuseT = 0, flashT = 0, flashC = '#FDE68A';   /* قدرات: إيقاف زمن، تخبيط بعض، وميض */
   const keys = { left: false, right: false };
   const IMG = {};
@@ -296,6 +296,12 @@ const SHIFT = (function () {
     }},
     fire: { name: 'حقل نار ونيازك', run: () => {
       P.fireT = 10; flashT = 0.5; flashC = '#F97316';
+      fireCracks = [];
+      for (let i = 0; i < 10; i++) {
+        let cx = (i / 9) * VW, cy = 0, pts = [[cx, cy]];
+        for (let k = 0; k < 4; k++) { cx += (Math.random() - 0.5) * 50; cy += (Math.random() - 0.5) * 16; pts.push([cx, cy]); }
+        fireCracks.push(pts);
+      }
       for (let i = 0; i < 18; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 120, y: GROUND - Math.random() * 30, vx: (Math.random() - 0.5) * 120, vy: -50 - Math.random() * 90, life: 0.6, c: '#FB923C' });
     }},
     ice: { name: 'تجميد مضاعف', run: () => {
@@ -1350,15 +1356,40 @@ const SHIFT = (function () {
       ctx.restore();
     }
 
-    if (P && P.fireT > 0) {                /* حقل النار حوالين اللاعب */
+    if (P && P.fireT > 0) {                /* أرض متشققة نار + حقل نار */
       const k = Math.min(1, P.fireT / 0.5);
       ctx.save();
-      ctx.globalAlpha = 0.3 * k + 0.08 * Math.sin(tAcc * 10);
+      ctx.globalAlpha = 0.2 * k + 0.06 * Math.sin(tAcc * 10);
       ctx.fillStyle = '#F97316';
-      ctx.beginPath(); ctx.ellipse(P.x, GROUND - 8, 178, 34, 0, 0, 6.3); ctx.fill();
-      ctx.globalAlpha = 0.22 * k;
+      ctx.fillRect(0, GROUND - 66, VW, 76);
+      ctx.globalAlpha = 0.85 * k;
+      ctx.strokeStyle = '#FB923C'; ctx.lineWidth = 4; ctx.lineJoin = 'round';
+      ctx.shadowColor = '#F97316'; ctx.shadowBlur = 14;
+      fireCracks.forEach(pts => {
+        ctx.beginPath(); ctx.moveTo(pts[0][0], GROUND - 2 + pts[0][1]);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], GROUND - 2 + pts[i][1]);
+        ctx.stroke();
+        ctx.strokeStyle = '#FDE047'; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.strokeStyle = '#FB923C'; ctx.lineWidth = 4;
+      });
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = 0.32 * k + 0.1 * Math.abs(Math.sin(tAcc * 10));
+      ctx.fillStyle = '#F97316';
+      ctx.beginPath(); ctx.ellipse(P.x, GROUND - 8, 190, 36, 0, 0, 6.3); ctx.fill();
+      ctx.globalAlpha = 0.26 * k;
       ctx.fillStyle = '#FDE047';
-      ctx.beginPath(); ctx.ellipse(P.x, GROUND - 10, 110, 22, 0, 0, 6.3); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(P.x, GROUND - 10, 120, 24, 0, 0, 6.3); ctx.fill();
+      for (let i = 0; i < 14; i++) {
+        const fx = (i / 13) * VW;
+        const hh2 = 16 + Math.abs(Math.sin(tAcc * 7 + i)) * 22;
+        ctx.globalAlpha = 0.7;
+        ctx.fillStyle = i % 2 ? '#F97316' : '#FDE047';
+        ctx.beginPath();
+        ctx.moveTo(fx - 8, GROUND);
+        ctx.quadraticCurveTo(fx - 3, GROUND - hh2 * 0.7, fx + Math.sin(tAcc * 9 + i) * 6, GROUND - hh2);
+        ctx.quadraticCurveTo(fx + 5, GROUND - hh2 * 0.6, fx + 8, GROUND);
+        ctx.closePath(); ctx.fill();
+      }
       ctx.restore();
     }
     if (P && P.elecT > 0) {                /* الحقل الكهربي على كل الأرض */
