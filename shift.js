@@ -185,6 +185,7 @@ const SHIFT = (function () {
 
   /* ---------- بدء اللعب ---------- */
   function startGame() {
+    resetFx();
     unlocked = readUnlocked();
     if (sel >= unlocked) sel = 0;
     P = {
@@ -361,6 +362,14 @@ const SHIFT = (function () {
     }}
   };
 
+  function resetFx() {
+    crackT = 0; shockT = 0; waterT = 0; iceT = 0; swarmT = 0;
+    meteors = []; rocks = []; clones = []; minions = []; bolts = []; cracks = [];
+    fireCracks = []; elecCracks = []; iceSpikes = [];
+    if (P) { P.fireT = 0; P.elecT = 0; P.tornT = 0; P.holeT = 0; }
+    stopT = 0; confuseT = 0;
+  }
+
   function doPower() {
     if (mode !== 'play' || !P || P.hurtT > 0) return;
     if (P.pw < 100) return;
@@ -371,6 +380,7 @@ const SHIFT = (function () {
       return;
     }
     P.pw = 0;
+    resetFx();
     pw.run();
     banner = 'قوة: ' + pw.name; bannerT = 1.6;
   }
@@ -1819,7 +1829,7 @@ const SHIFT = (function () {
       setForm: (i) => { sel = i; unlocked = Math.max(unlocked, i + 1); },
       setWave: (i) => { startWave(i); mode = 'play'; },
       spawn: (t, side) => { enemies.push(mkEnemy(t, side || -1)); },
-      clear: () => { enemies = []; shots = []; spawnQ = []; minions = []; clones = []; rocks = []; },
+      clear: () => { enemies = []; shots = []; spawnQ = []; resetFx(); },
       setHp: (v) => { if (P) P.hp = v; },
       hurt: (n) => { if (P) P.invT = 0; hurtPlayer(n || 20, 0); },
       killAll: () => { enemies.forEach(e => { e.hp = 0; }); },
