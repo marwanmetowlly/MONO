@@ -1,0 +1,447 @@
+'use strict';
+/* ---------- ذاكرة MONO على Firebase (تسجيل دخول جوجل + فايرستور) ----------
+   الفكرة: نفس حساب جوجل على أي جهاز أو متصفح = نفس المستخدم (uid) = نفس المستند،
+   فمفيش تاني «نسختين» ولا سؤال «أي حساب درايف».
+   - localStorage هو الكاش المحلي دايمًا: التطبيق شغال ويحفظ عادي من غير نت.
+   - لو فايربيز مش متاح (مفيش نت / لسه مسجلش دخول / الـSDK مفتحش): مفيش أي كسر،
+     بنكمل من الجهاز وبنسجّل «آخر مزامنة فشلت».
+   - قبل أي كتابة فوق النسخة السحابية بنعمل نسخة احتياطية سحابية (آخر نسختين).
+   - القواعد: كل مستخدم على مستنده هو بس (users/{uid}).
+   - المستند بيتقسم لِ chunks لو كبر عن حد فايرستور (1MB). */
+
+const FB_CFG = {
+  apiKey: 'AIzaSyDXPeZp19ZQVGt0epLbVd6YbpK2cIo3QZI',
+  authDomain: 'mono-144f8.firebaseapp.com',
+  projectId: 'mono-144f8',
+  storageBucket: 'mono-144f8.firebasestorage.app',
+  messagingSenderId: '1005599326622',
+  appId: '1:1005599326622:web:294c91b1c40d0cdb05968f'
+};
+const FB_SDK = 'https://www.gstatic.com/firebasejs/10.12.5/';
+const FB_STORE = 'mono_fb_v1';
+const FB_OFF_FLAG = 'mono_fb_off';
+const FB_DEBOUNCE = 4000;
+const FB_AUTO_EVERY = 3 * 60 * 1000;
+const FB_CHUNK = 700000;          /* حد آمن تحت 1MB للمستند الواحد */
+const FB_BAK_KEEP = 2;
+
+const FB_ERR = {
+  auth: 'محتاج تدوس «الدخول بجوجل» الأول.',
+  offline: 'مفيش نت — بياناتك على الجهاز وهنحاول تاني.',
+  sdk: 'مكتبة فايربيز مفتحتش (نت ضعيف؟) — البيانات على الجهاز زي ما هي.'
+};
+
+let fbApp = null, fbAuth = null, fbDb = null, fbM = null, fbUser = null;
+let fbBusy = false, fbTimer = null, fbAutoTimer = null, fbApplying = false;
+let fbFails = 0, fbNextTry = 0, fbReady = null;
+
+/* ---------- الحالة ---------- */
+function fbLoadState() {
+  try {
+    const s = JSON.parse(localStorage.getItem(FB_STORE) || 'null');
+    return s && typeof s === 'object' ? s : { on: false, last: null, uid: null, email: null };
+  } catch (e) { return { on: false, last: null, uid: null, email: null }; }
+}
+function fbSaveState(patch) {
+  const s = Object.assign(fbLoadState(), patch || {});
+  try { localStorage.setItem(FB_STORE, JSON.stringify(s)); } catch (e) {}
+  return s;
+}
+function fbOn() { return !!fbLoadState().on; }
+function fbOffByUser() { try { return localStorage.getItem(FB_OFF_FLAG) === '1'; } catch (e) { return false; } }
+function fbSetOff(v) { try { v ? localStorage.setItem(FB_OFF_FLAG, '1') : localStorage.removeItem(FB_OFF_FLAG); } catch (e) {} }
+function fbDevice() { try { return memDevice(); } catch (e) { return { label: 'جهاز' }; } }
+function fbStamp(ts) {
+  if (!ts) return '';
+  try { return new Date(ts).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' }); }
+  catch (e) { return new Date(ts).toISOString().slice(0, 16); }
+}
+function fbSubstance(state) {
+  const s = state || {};
+  const n = k => (Array.isArray(s[k]) ? s[k].length : 0);
+  return n('agents') + n('tasks');
+}
+
+/* ---------- تحميل الـSDK ---------- */
+async function fbLoad() {
+  if (fbDb) return true;
+  if (fbReady) return fbReady;
+  fbReady = (async () => {
+    try {
+      const [a, au, db] = await Promise.all([
+        import(FB_SDK + 'firebase-app.js'),
+        import(FB_SDK + 'firebase-auth.js'),
+        import(FB_SDK + 'firebase-firestore.js')
+      ]);
+      fbM = { app: a, auth: au, db: db };
+      fbApp = a.initializeApp(FB_CFG);
+      fbAuth = au.getAuth(fbApp);
+      try {
+        fbDb = db.initializeFirestore(fbApp, {
+          localCache: db.persistentLocalCache({ tabManager: db.persistentMultipleTabManager() })
+        });
+      } catch (e) {
+        fbDb = db.getFirestore(fbApp);
+      }
+      au.onAuthStateChanged(fbAuth, u => {
+        const was = fbUser;
+        fbUser = u || null;
+        if (u) fbSaveState({ uid: u.uid, email: u.email || '' });
+        fbRenderStatus();
+        if (u && !was && fbOn()) fbSync({ quiet: true });
+      });
+      try { await au.getRedirectResult(fbAuth); } catch (e) {}
+      try { if (fbAuth.authStateReady) await fbAuth.authStateReady(); } catch (e) {}
+      fbUser = fbAuth.currentUser || null;
+      return true;
+    } catch (e) {
+      fbReady = null;
+      throw new Error(FB_ERR.sdk);
+    }
+  })();
+  return fbReady;
+}
+
+async function fbUid() {
+  await fbLoad();
+  if (!fbUser) {
+    try { if (fbAuth.authStateReady) await fbAuth.authStateReady(); } catch (e) {}
+    fbUser = (fbAuth && fbAuth.currentUser) || null;
+  }
+  return fbUser ? fbUser.uid : null;
+}
+
+/* ---------- الدخول والخروج ---------- */
+async function fbSignIn() {
+  await fbLoad();
+  const provider = new fbM.auth.GoogleAuthProvider();
+  try { provider.setCustomParameters({ prompt: 'select_account' }); } catch (e) {}
+  try {
+    await fbM.auth.signInWithPopup(fbAuth, provider);
+  } catch (e) {
+    const code = String((e && e.code) || '');
+    if (/popup|blocked|cancell?ed|operation-not-supported|web-storage-unsupported/i.test(code)) {
+      /* المتصفح قافل النوافذ (شائع على الموبايل) — بنروح لطريقة التحويل */
+      await fbM.auth.signInWithRedirect(fbAuth, provider);
+      return;
+    }
+    throw e;
+  }
+  fbUser = fbAuth.currentUser || null;
+  if (fbUser) {
+    fbSetOff(false);
+    fbSaveState({ on: true, uid: fbUser.uid, email: fbUser.email || '' });
+    fbRenderStatus();
+    toast('اتسجلت بجوجل: ' + (fbUser.email || ''));
+    fbAutoStart();
+    await fbSync({ quiet: true, forceOn: true });
+  }
+}
+
+async function fbSignOut() {
+  try {
+    await fbLoad();
+    await fbM.auth.signOut(fbAuth);
+  } catch (e) {}
+  fbUser = null;
+  fbSaveState({ on: false });
+  fbSetOff(true);
+  clearTimeout(fbTimer);
+  if (fbAutoTimer) { clearInterval(fbAutoTimer); fbAutoTimer = null; }
+  fbRenderStatus();
+  toast('خرجت من فايربيز — البيانات على الجهاز زي ما هي');
+}
+
+/* ---------- الكتابة والقراءة (مع تقسيم) ---------- */
+function fbPathMeta(uid) { return 'users/' + uid; }
+function fbPathBak(uid, stamp) { return 'users/' + uid + '/backups/' + stamp; }
+
+async function fbWriteJson(basePath, json) {
+  const { doc, setDoc, collection, getDocs, deleteDoc } = fbM.db;
+  const n = Math.max(1, Math.ceil(json.length / FB_CHUNK));
+  for (let i = 0; i < n; i++) {
+    await setDoc(doc(fbDb, basePath + '/chunks/' + i), { i: i, t: json.slice(i * FB_CHUNK, (i + 1) * FB_CHUNK) });
+  }
+  /* تنضيف أي chunks قديمة زيادة بعد ما الملف صغر */
+  try {
+    const snap = await getDocs(collection(fbDb, basePath + '/chunks'));
+    for (const d of snap.docs) {
+      if (Number(d.id) >= n) { try { await deleteDoc(d.ref); } catch (e) {} }
+    }
+  } catch (e) {}
+  return n;
+}
+
+async function fbReadJson(basePath, meta) {
+  const { doc, getDoc } = fbM.db;
+  const n = Number((meta && meta.n) || 1);
+  let out = '';
+  for (let i = 0; i < n; i++) {
+    const s = await getDoc(doc(fbDb, basePath + '/chunks/' + i));
+    if (!s.exists()) return null;
+    out += String((s.data() || {}).t || '');
+  }
+  try { return JSON.parse(out); } catch (e) { return null; }
+}
+
+async function fbReadMeta(uid) {
+  const { doc, getDoc } = fbM.db;
+  const s = await getDoc(doc(fbDb, fbPathMeta(uid)));
+  return s.exists() ? (s.data() || null) : null;
+}
+
+async function fbWriteMeta(uid, meta) {
+  const { doc, setDoc } = fbM.db;
+  await setDoc(doc(fbDb, fbPathMeta(uid)), meta);
+}
+
+function fbPayload() {
+  return { v: 1, app: 'MONO', updatedAt: Number(S.updatedAt || Date.now()), device: fbDevice(), state: S };
+}
+
+async function fbPushLocal(uid) {
+  const payload = fbPayload();
+  const json = JSON.stringify(payload);
+  const n = await fbWriteJson(fbPathMeta(uid), json);
+  await fbWriteMeta(uid, {
+    v: 1, app: 'MONO', n: n, len: json.length,
+    updatedAt: Number(payload.updatedAt || Date.now()),
+    device: String((payload.device && payload.device.label) || ''),
+    substance: fbSubstance(payload.state),
+    at: Date.now()
+  });
+  return true;
+}
+
+async function fbBackupRemote(uid) {
+  try {
+    const meta = await fbReadMeta(uid);
+    if (!meta) return;
+    const payload = await fbReadJson(fbPathMeta(uid), meta);
+    if (!payload) return;
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const json = JSON.stringify(payload);
+    const n = await fbWriteJson(fbPathBak(uid, stamp), json);
+    await fbWriteMeta(uid + '/backups/' + stamp, { v: 1, n: n, len: json.length, updatedAt: Number(payload.updatedAt || 0), at: Date.now() });
+    /* نسيب آخر نسختين بس */
+    try {
+      const { collection, getDocs, deleteDoc } = fbM.db;
+      const snap = await getDocs(collection(fbDb, 'users/' + uid + '/backups'));
+      const docs = snap.docs.slice().sort((a, b) => Number((b.data() || {}).at || 0) - Number((a.data() || {}).at || 0));
+      for (const d of docs.slice(FB_BAK_KEEP)) { try { await deleteDoc(d.ref); } catch (e) {} }
+    } catch (e) {}
+  } catch (e) { /* النسخة الاحتياطية مش حرجة */ }
+}
+
+/* نسخة محلية قبل أي استبدال (احتياط أخير لو حصل خطأ) */
+function fbLocalBackup() {
+  try {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const key = 'mono_fb_localbak_' + stamp;
+    localStorage.setItem(key, JSON.stringify(S));
+    const keys = Object.keys(localStorage).filter(k => k.indexOf('mono_fb_localbak_') === 0).sort();
+    keys.slice(0, Math.max(0, keys.length - 2)).forEach(k => localStorage.removeItem(k));
+  } catch (e) {}
+}
+
+function fbApplyRemote(payload) {
+  if (!payload || !payload.state) return false;
+  fbLocalBackup();
+  fbApplying = true;
+  try {
+    S = (typeof migrate === 'function') ? migrate(Object.assign((typeof fresh === 'function' ? fresh() : {}), payload.state))
+                                        : Object.assign({}, payload.state);
+    S.updatedAt = Number(payload.updatedAt || Date.now());
+    try { const c = Object.assign({}, S); delete c.tab; save.__cmp = JSON.stringify(c); } catch (e) {}
+    save();
+  } finally { fbApplying = false; }
+  try { render(); } catch (e) {}
+  return true;
+}
+
+function fbRecord(ok, extra) {
+  const st = fbLoadState();
+  st.last = Object.assign({ at: Date.now(), ok: !!ok, from: fbDevice().label }, extra || {});
+  fbSaveState({ last: st.last });
+  fbRenderStatus();
+}
+
+/* ---------- المزامنة ---------- */
+async function fbSync(opts) {
+  const o = opts || {};
+  if (!fbOn() && !o.forceOn) return;
+  if (fbBusy) return;
+  fbBusy = true;
+  try {
+    const uid = await fbUid();
+    if (!uid) throw new Error(FB_ERR.auth);
+    const st = fbLoadState();
+    const firstSync = !st.last;
+    const meta = await fbReadMeta(uid);
+    const localAt = Number(S.updatedAt || 0);
+    const remoteAt = Number((meta && meta.updatedAt) || 0);
+    const localSub = fbSubstance(S);
+    const remoteSub = Number((meta && meta.substance) || 0);
+    let merged = false;
+
+    /* 1) السحابة أحدث (أو أول مزامنة على الجهاز) → بنطبّقها محليًا */
+    if (meta && (firstSync || remoteAt > localAt + 1000)) {
+      const payload = await fbReadJson(fbPathMeta(uid), meta);
+      if (payload && payload.state) {
+        merged = fbApplyRemote(payload);
+      }
+    }
+
+    /* 2) الرفع: لو مفيش نسخة سحابة أصلًا ودي فيها شغل، أو المحلي أحدث فعلاً */
+    let needPush = false;
+    if (!meta) needPush = localSub > 0;
+    else if (!merged && localAt > remoteAt && (localSub > 0 || remoteSub === 0)) needPush = true;
+    if (needPush) {
+      if (meta) await fbBackupRemote(uid);
+      await fbPushLocal(uid);
+    }
+
+    if (fbFails > 0) { try { logEvt('مزامنة فايربيز', 'رجعت تشتغل بعد ' + fbFails + ' محاولة فاشلة', true); } catch (e) {} }
+    fbFails = 0; fbNextTry = 0;
+    fbRecord(true, { from: merged && meta && meta.device ? String(meta.device) : fbDevice().label, merged: merged, pushed: needPush });
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    if (o.quiet) {
+      fbFails++;
+      fbNextTry = Date.now() + Math.min(60000 * Math.pow(2, fbFails - 1), 600000);
+      if (fbFails === 1) { try { logEvt('مزامنة فايربيز', 'فشلت — هحاول تاني بهدوء: ' + msg, false); } catch (e2) {} }
+    }
+    fbRecord(false, { err: msg });
+  } finally {
+    fbBusy = false;
+  }
+}
+
+function fbTouched() {
+  if (!fbOn() || fbApplying) return;
+  clearTimeout(fbTimer);
+  fbTimer = setTimeout(() => { fbSync({ quiet: true }); }, FB_DEBOUNCE);
+}
+
+function fbAutoStart() {
+  if (fbAutoTimer) return;
+  fbAutoTimer = setInterval(() => {
+    if (document.hidden) return;
+    if (!fbOn() || fbOffByUser()) return;
+    if (fbFails && Date.now() < fbNextTry) return;
+    fbSync({ quiet: true });
+  }, FB_AUTO_EVERY);
+}
+
+async function fbBoot() {
+  if (fbOffByUser()) return;
+  let uid = null;
+  try { uid = await fbUid(); } catch (e) { return; }
+  if (!uid) return;
+  if (!fbOn()) {
+    fbSaveState({ on: true, uid: uid, email: (fbUser && fbUser.email) || '' });
+    fbRenderStatus();
+    if (typeof render === 'function' && S.tab === 'settings') render();
+  }
+  fbAutoStart();
+  fbSync({ quiet: true });
+}
+
+/* ---------- استيراد نسخة احتياطية (ملف JSON من أي جهاز) ---------- */
+async function fbImportFile(file) {
+  if (!file) return;
+  let o = null;
+  try { o = JSON.parse(await file.text()); } catch (e) { toast('الملف مش JSON صالح'); return; }
+  const state = (o && o.state && typeof o.state === 'object') ? o.state : o;
+  if (!state || typeof state !== 'object' || (!state.projects && !state.agents && !state.tasks)) {
+    toast('الملف مش نسخة MONO');
+    return;
+  }
+  const n = k => (Array.isArray(state[k]) ? state[k].length : 0);
+  const msg = 'هيتم استبدال بيانات الجهاز بالنسخة دي:\n' +
+    n('agents') + ' وكيل · ' + n('projects') + ' مشروع · ' + n('tasks') + ' مهمة\n' +
+    'نسخة الجهاز الحالية بتتحفظ قبل الاستبدال. نكمل؟';
+  if (!confirm(msg)) return;
+  fbLocalBackup();
+  fbApplying = true;
+  try {
+    S = (typeof migrate === 'function') ? migrate(Object.assign((typeof fresh === 'function' ? fresh() : {}), state))
+                                        : Object.assign({}, state);
+    S.updatedAt = Date.now();
+    try { const c = Object.assign({}, S); delete c.tab; save.__cmp = JSON.stringify(c); } catch (e) {}
+    save();
+  } finally { fbApplying = false; }
+  try { render(); } catch (e) {}
+  try { logEvt('استيراد نسخة', 'اتحمّلت نسخة احتياطية: ' + n('agents') + ' وكيل، ' + n('tasks') + ' مهمة', true); } catch (e) {}
+  toast('اتحمّلت النسخة — جاري الرفع لفايربيز');
+  await fbSync({ quiet: false, forceOn: true });
+}
+
+/* ---------- الكارت ---------- */
+function fbStatusLine() {
+  const st = fbLoadState();
+  const signed = !!fbUser;
+  if (!fbOn()) return signed ? 'مسجل دخول: ' + (fbUser.email || '') + ' — المزامنة مقفولة.' : 'مش مسجل دخول — البيانات على الجهاز بس.';
+  if (!signed) return 'المزامنة متوقفة لحد ما تسجل دخول بجوجل.';
+  const l = st.last;
+  const who = ' — ' + (fbUser.email || '');
+  if (!l) return 'مسجل دخول' + who + ' — لسه ماحصلش تزامن.';
+  if (l.ok) return 'آخر مزامنة: ' + fbStamp(l.at) + (l.from ? ' — من ' + l.from : '') + who;
+  return 'آخر مزامنة فشلت: ' + fbStamp(l.at) + ' — ' + String(l.err || '') + ' (البيانات محفوظة على الجهاز)';
+}
+
+function fbRenderStatus() {
+  const el = document.getElementById('fbStatus');
+  if (!el) return;
+  const st = fbLoadState();
+  const bad = st.on && st.last && st.last.ok === false;
+  el.className = 't-status t-status-' + (st.on ? (bad ? 'error' : 'ok') : 'info');
+  el.innerHTML = '<p>' + esc(fbStatusLine()) + '</p>';
+}
+
+function fbCard() {
+  const st = fbLoadState();
+  const signed = !!fbUser;
+  const on = !!st.on && signed;
+  return `<div class="card g-card">
+    <div class="row between"><h3>مزامنة فايربيز (جوجل)</h3><span class="g-dot${on ? ' on' : ''}"></span></div>
+    <p class="muted">نفس حساب جوجل على أي جهاز أو متصفح بيدخلك على نفس المستند — مفيش تاني «نسخة تليفون» و«نسخة لابتوب». البيانات محفوظة على الجهاز كمان، فالتطبيق بيفضل شغال لو النت قطع أو خرجت من الحساب.</p>
+    <div class="row" style="margin-top:10px">
+      ${signed
+        ? `<button data-fact="fbNow">مزامنة الآن</button><button class="danger" data-fact="fbOut">خروج من فايربيز</button>`
+        : `<button class="primary" data-fact="fbIn">الدخول بجوجل</button>`}
+      <button data-fact="fbImp">استيراد نسخة احتياطية</button>
+    </div>
+    <input id="fbImpFile" type="file" accept="application/json" style="display:none">
+    <div id="fbStatus" class="t-status t-status-${on ? (st.last && st.last.ok === false ? 'error' : 'ok') : 'info'}"><p>${esc(fbStatusLine())}</p></div>
+    <p class="muted" style="margin:8px 0 0">المستند: <b dir="ltr">users/&lt;حسابك&gt;</b> في فايرستور — كل حساب بيشوف مستنده هو بس. قبل أي كتابة فوق النسخة السحابية بتتحفظ نسخة احتياطية (آخر نسختين).</p>
+  </div>`;
+}
+
+/* ---------- الأحداث ---------- */
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-fact]');
+  if (!el) return;
+  const act = el.dataset.fact;
+  if (act === 'fbIn') fbSignIn().catch(err => toast('الدخول ماحصلش: ' + ((err && err.message) || '')));
+  else if (act === 'fbOut') fbSignOut();
+  else if (act === 'fbNow') fbSync({ quiet: false, forceOn: true });
+  else if (act === 'fbImp') { const f = document.getElementById('fbImpFile'); if (f) f.click(); }
+});
+
+document.addEventListener('change', e => {
+  if (e.target && e.target.id === 'fbImpFile' && e.target.files && e.target.files[0]) {
+    fbImportFile(e.target.files[0]).catch(err => toast('الاستيراد فشل: ' + ((err && err.message) || '')));
+  }
+});
+
+window.addEventListener('load', () => { setTimeout(() => { fbBoot(); }, 1600); });
+
+let fbLastVisible = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (!fbOn() || fbOffByUser()) return;
+  if (Date.now() - fbLastVisible < 60000) return;
+  fbLastVisible = Date.now();
+  fbSync({ quiet: true });
+});
