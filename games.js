@@ -482,7 +482,7 @@ window.MonoPF = (function () {
     const s = STAGES.find(x => x.id === id);
     if (!s) return;
     title.textContent = `${s.n} / 6 — ${s.name}`;
-    frame.src = 'pf/' + s.id + '/index.html?v=128';
+    frame.src = 'pf/' + s.id + '/index.html?v=129';
     ov.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
     if (window.setActiveGame) window.setActiveGame('pf');
@@ -493,6 +493,8 @@ window.MonoPF = (function () {
     ov.classList.add('hidden');
     frame.src = 'about:blank';
     document.body.style.overflow = '';
+    /* لو كان فيه تحديث مستني: نعمله دلوقتي بعد ما اللعبة اتقفلت */
+    if (window.__pendingReload) { window.__pendingReload = false; setTimeout(function () { location.reload(); }, 500); }
   }
 
   function onClick(e) {

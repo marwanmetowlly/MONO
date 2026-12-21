@@ -2384,6 +2384,16 @@ if ('speechSynthesis' in window) {
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   const hadController = !!navigator.serviceWorker.controller;
+  /* مينفعش نعمل reload واحنا جوه لعبة شغالة — بنأجّله لما الأوفرلاي يتقفل */
+  window.__monoPlaying = function () {
+    var o = document.getElementById('pfOv');
+    return !!(o && !o.classList.contains('hidden'));
+  };
+  window.__monoReload = function () {
+    if (window.__monoPlaying && window.__monoPlaying()) { window.__pendingReload = true; return false; }
+    location.reload();
+    return true;
+  };
   /* أول مرة بس: لو SW جديد خد التحكم بعد ما الصفحة كانت شغالة بـSW قديم، اعمل reload مرة واحدة */
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController) return;
@@ -2391,7 +2401,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       if (sessionStorage.getItem('mono_sw_reloaded')) return;
       sessionStorage.setItem('mono_sw_reloaded', '1');
     } catch (e) {}
-    location.reload();
+    window.__monoReload();
   });
   navigator.serviceWorker.register('sw.js').then(reg => {
     /* كل ما المستخدم يرجع للتطبيق، اسأل عن نسخة جديدة */
