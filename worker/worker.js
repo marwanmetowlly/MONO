@@ -248,12 +248,12 @@ const CHAL_STATS = (chatId) => 'chalstats:' + chatId;
 const CHAL_SEEN = (chatId) => 'chalseen:' + chatId;
 const CHAL_SECONDS = 30;
 const CHAL_MS = CHAL_SECONDS * 1000;
-const CHAL_MAX_LV = 12;
+const CHAL_MAX_LV = 20;
 
 /* المستوى في التحدي اليومي = صعوبة الوقت: كل مستوى بيقص ثانية من الوقت */
 function chalSecondsFor(lvl) {
   const n = Math.max(1, Math.min(CHAL_MAX_LV, Number(lvl) || 1));
-  return Math.max(8, CHAL_SECONDS - (n - 1));
+  return Math.max(8, CHAL_SECONDS - Math.floor(((n - 1) * 22) / (CHAL_MAX_LV - 1)));
 }
 const CHAL_POINTS = 10;
 const CHAL_WINDOW = 15;          // مفيش تكرار قبل ما يعدّي 15 سؤال
@@ -556,7 +556,7 @@ function xoBotMove(board, lvl) {
   if (!free.length) return -1;
   /* المستوى بيحدد نسبة إن البوت يلعب الصح: مستوى 1 ~30% لحد مستوى 12 = 100% */
   const lv = Math.max(1, Math.min(XO_MAX_LV, Number(lvl) || 1));
-  const skill = Math.min(1, 0.3 + 0.064 * (lv - 1));
+  const skill = Math.min(1, 0.25 + (0.75 * (lv - 1)) / (XO_MAX_LV - 1));
   if (Math.random() > skill) return free[Math.floor(Math.random() * free.length)];
   const scored = [];
   for (const i of free) {
@@ -773,13 +773,13 @@ const GK_STATS = (c) => 'gkstats:' + c;
 const MEM_STATE = (c) => 'mem:' + c;
 const MEM_STATS = (c) => 'memstats:' + c;
 const MEM_PAIRS = 6;
-const MEM_MAX_LV = 12;
-const XO_MAX_LV = 12;
+const MEM_MAX_LV = 20;
+const XO_MAX_LV = 20;
 
 /* عدد الأزواج حسب المستوى: 3 أزواج في المستوى 1 وبتزيد كل مستويين لحد 8 */
 function memPairsFor(lvl) {
   const n = Math.max(1, Math.min(MEM_MAX_LV, Number(lvl) || 1));
-  return Math.min(8, 3 + Math.floor((n - 1) / 2));
+  return Math.min(10, 3 + Math.floor((n - 1) / 2));
 }
 
 /* كيبورد نهاية المستوى — مشترك بين كل الألعاب اللي فيها مستويات */
@@ -804,7 +804,7 @@ async function lvRoute(env, chatId, cb, kind, prefix, maxLv, starter) {
   await quizSetLv(env, chatId, kind, next);
   await starter(env, chatId);
 }
-const MEM_FACES = ['🎯', '🚀', '🍕', '🎸', '🐙', '🌵', '🧊', '🦊'];
+const MEM_FACES = ['🎯', '🚀', '🍕', '🎸', '🐙', '🌵', '🧊', '🦊', '🌊', '🍩', '🦉', '🎲'];
 
 /* صور البراندات مستضافة في ريبو MONO على GitHub Pages (تشغيل أوفلاين مش مطلوب هنا — البوت بيبعتها كصورة) */
 const BRAND_IMG_BASE = 'https://marwanmetowlly.github.io/MONO/brands/';
@@ -920,7 +920,7 @@ const QUIZZES = {
 
 /* ---- لعبة الكويز (براند / إيموجي): نفس الميكانيكا ---- */
 /* ---- مستويات ألعاب الأسئلة (١٢ مستوى) ---- */
-const QUIZ_MAX_LV = 12;
+const QUIZ_MAX_LV = 20;
 const quizLvKey = (kind, c) => 'lvl:' + kind + ':' + c;
 
 /* عدد أسئلة الجولة بيكبر مع المستوى */
@@ -979,14 +979,8 @@ async function quizAsk(env, chatId, kind, st) {
   const kb = { inline_keyboard: order.map((oi, pos) => ([{ text: CHAL_LETTERS[pos] + ') ' + it.o[oi], callback_data: conf.cb + ':' + qid + ':' + pos }])) };
   const lvLine = 'المستوى ' + st.lvl + ' من ' + QUIZ_MAX_LV + ' · سؤال ' + (st.roundIdx + 1) + ' من ' + st.roundTotal;
   const qText = conf.title + ' — ' + lvLine + '\n\n' + it.q + '\n\nاختار الإجابة الصح.' + quizStatsSuffix(stt);
-  const sent = await (it.img
-    ? tg(env, 'sendPhoto', {
-        chat_id: chatId,
-        photo: BRAND_IMG_BASE + it.img,
-        caption: qText,
-        reply_markup: kb
-      }).catch(() => tg(env, 'sendMessage', { chat_id: chatId, text: qText, reply_markup: kb }).catch(() => null))
-    : tg(env, 'sendMessage', { chat_id: chatId, text: qText, reply_markup: kb }).catch(() => null));
+  /* اللوجو مش مع السؤال — بيتبعت مع التلميح بعد الإجابة عشان ميبقاش هو الحل */
+  const sent = await tg(env, 'sendMessage', { chat_id: chatId, text: qText, reply_markup: kb }).catch(() => null);
   if (sent && sent.message_id) st.msgId = sent.message_id;
   try { await env.MONO_KV.put(conf.state(chatId), JSON.stringify(st), { expirationTtl: 86400 }); } catch (e) {}
 }
@@ -1049,7 +1043,15 @@ async function onQuizAnswer(env, chatId, cb, kind) {
       kbOut = quizLevelKeyboard(kind, Number(st.lvl || 1));
     }
     const msgId = st.msgId || (cb.message && cb.message.message_id);
-    if (msgId) {
+    if (it.img) {
+      /* البراند: نشيل أزرار السؤال، وبعدين نبعت اللوجو مع الشرح (التلميح) والأزرار */
+      if (msgId) await tg(env, 'editMessageReplyMarkup', { chat_id: chatId, message_id: msgId, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+      const cap = body.length > 1000 ? body.slice(0, 1000) + '…' : body;
+      const sent = await tg(env, 'sendPhoto', {
+        chat_id: chatId, photo: BRAND_IMG_BASE + it.img, caption: cap, reply_markup: kbOut
+      }).catch(() => null);
+      if (!sent) await tg(env, 'sendMessage', { chat_id: chatId, text: body, reply_markup: kbOut }).catch(() => {});
+    } else if (msgId) {
       const done = await tg(env, 'editMessageText', { chat_id: chatId, message_id: msgId, text: body, reply_markup: kbOut }).catch(() => null);
       if (!done) await tg(env, 'sendMessage', { chat_id: chatId, text: body, reply_markup: kbOut }).catch(() => {});
     } else {
