@@ -948,7 +948,7 @@ function quizNextKeyboard(kind) {
 function quizLevelKeyboard(kind, lvl) {
   const rows = [];
   if (lvl < QUIZ_MAX_LV) rows.push([{ text: 'التالي — المستوى ' + (lvl + 1) + ' ➡️', callback_data: 'lv:' + kind + ':next' }]);
-  else rows.push([{ text: '🏆 خلصت الـ١٢ مستوى — العب من الأول', callback_data: 'lv:' + kind + ':again' }]);
+  else rows.push([{ text: '🔄 العب من الأول — المستوى 1', callback_data: 'lv:' + kind + ':next' }]);
   const row2 = [];
   if (lvl > 1) row2.push({ text: '⬅️ المرحلة السابقة', callback_data: 'lv:' + kind + ':prev' });
   row2.push({ text: '🔁 إعادة', callback_data: 'lv:' + kind + ':again' });
@@ -1608,7 +1608,7 @@ async function onProjectButton(env, chatId, cb) {
       const conf = QUIZZES[kind];
       if (!conf) return;
       let lvl = await quizLv(env, chatId, kind);
-      if (action === 'next') lvl = Math.min(QUIZ_MAX_LV, lvl + 1);
+      if (action === 'next') lvl = lvl >= QUIZ_MAX_LV ? 1 : lvl + 1;
       else if (action === 'prev') lvl = Math.max(1, lvl - 1);
       await quizSetLv(env, chatId, kind, lvl);
       const st = { lvl, roundIdx: 0, roundTotal: quizRoundSize(kind, lvl), roundCorrect: 0, answered: false, at: Date.now(), qid: -1, order: [] };
