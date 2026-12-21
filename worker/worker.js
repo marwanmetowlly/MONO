@@ -145,6 +145,12 @@ export default {
         if (url.pathname === '/auth/callback') return await authCallback(url, env, ctx);
         if (url.pathname === '/ticktick/start') return await ticktickStart(url, env);
         if (url.pathname === '/ticktick/callback') return await ticktickCallback(url, env);
+        /* أدوات صوت داخلية (بسكرت الويبهوك): قايمة الأصوات + نموذج صوت + الرصيد */
+        if (url.pathname === '/tts/voices') return await ttsRoute(url, env, 'voices');
+        if (url.pathname === '/tts/sample') return await ttsRoute(url, env, 'sample');
+        if (url.pathname === '/tts/usage') return await ttsRoute(url, env, 'usage');
+        if (url.pathname === '/tts/gemini') return await ttsGemini(url, env);
+        if (url.pathname === '/tts/edge') return await ttsEdge(url, env);
         return text('MONO bot شغال. الويبهوك على /telegram.');
       }
       if (request.method !== 'POST') return text('Method not allowed', 405);
@@ -155,6 +161,203 @@ export default {
     }
   }
 };
+
+
+/* ---------- TTS: قايمة الأصوات + نموذج + الرصيد (سكرت الويبهوك بس) ----------
+   أدوات داخلية للاختبار والنماذج: المفتاح بيفضل على السيرفر، والرد هنا صوت أو JSON بس. */
+async function ttsRoute(url, env, kind) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  const key = envStr(env, 'ELEVEN_API_KEY');
+  if (!key) return text('no eleven key', 500);
+  const h = { 'xi-api-key': key };
+  if (kind === 'voices') {
+    const r = await fetch('https://api.elevenlabs.io/v1/voices', { headers: h });
+    const j = await r.json().catch(() => null);
+    if (!j || !Array.isArray(j.voices)) return text('voices error', 502);
+    const list = j.voices.map(v => ({
+      id: v.voice_id, name: v.name,
+      labels: v.labels || {},
+      langs: Array.isArray(v.verified_languages) ? v.verified_languages.map(x => x.language) : [],
+      preview: v.preview_url || ''
+    }));
+    return new Response(JSON.stringify({ count: list.length, voices: list }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8' } });
+  }
+  if (kind === 'usage') {
+    const r = await fetch('https://api.elevenlabs.io/v1/user/subscription', { headers: h });
+    const j = await r.json().catch(() => null);
+    if (!j) return text('usage error', 502);
+    return new Response(JSON.stringify({
+      used: j.character_count, limit: j.character_limit,
+      left: (typeof j.character_limit === 'number' && typeof j.character_count === 'number') ? j.character_limit - j.character_count : null,
+      tier: j.tier || '', reset: j.next_character_count_reset_unix || null
+    }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8' } });
+  }
+  /* sample: /tts/sample?voice=ID&text=... */
+  const voice = url.searchParams.get('voice') || '';
+  if (!voice) return text('no voice', 400);
+  const body = url.searchParams.get('text') || 'أهلاً يا مروان، أنا معاك في المكالمة. قولي عايز نتكلم في إيه.';
+  const model = url.searchParams.get('model') || 'eleven_multilingual_v2';
+  const r = await fetch('https://api.elevenlabs.io/v1/text-to-speech/' + encodeURIComponent(voice) + '?output_format=mp3_44100_128', {
+    method: 'POST',
+    headers: Object.assign({ 'content-type': 'application/json' }, h),
+    body: JSON.stringify({ text: body, model_id: model, voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true } })
+  });
+  if (!r.ok) {
+    const t = await r.text().catch(() => '');
+    return text('eleven ' + r.status + ': ' + t.slice(0, 300), r.status === 401 ? 401 : 502);
+  }
+  const buf = await r.arrayBuffer();
+  return new Response(buf, { headers: { 'content-type': 'audio/mpeg', 'cache-control': 'no-store' } });
+}
+
+
+
+/* ---------- Edge TTS (أصوات مايكروسوفت — مجاني، من غير مفتاح) ----------
+   بروتوكول WebSocket على speech.platform.bing.com. بنولّد توكن Sec-MS-GEC محليًا
+   (SHA-256 لعدد التكات + التوكن الثابت)، وبنبعت config + SSML، وبنجمع الـMP3 من الفريمات.
+   محمي بسكرت الويبهوك زي باقي مسارات /tts. */
+const EDGE_TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
+const EDGE_VER = '1-130.0.2849.68';
+const EDGE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0';
+
+async function edgeGec() {
+  const t = Math.floor((Date.now() / 1000 + 11644473600) / 300) * 300;
+  const ticks = (BigInt(t) * 10000000n).toString();
+  const data = new TextEncoder().encode(ticks + EDGE_TOKEN);
+  const d = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(d)).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+
+function edgeEscape(t) {
+  return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+async function ttsEdge(url, env) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  const voice = url.searchParams.get('voice') || 'ar-EG-SalmaNeural';
+  const rate = url.searchParams.get('rate') || '+10%';
+  const pitch = url.searchParams.get('pitch') || '+0Hz';
+  const body = (url.searchParams.get('text') || 'أهلاً يا مروان، أنا معاك في المكالمة.').slice(0, 900);
+
+  const gec = await edgeGec();
+  const connId = crypto.randomUUID().replace(/-/g, '');
+  const wsUrl = 'wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1'
+    + '?TrustedClientToken=' + EDGE_TOKEN
+    + '&ConnectionId=' + connId
+    + '&Sec-MS-GEC=' + gec
+    + '&Sec-MS-GEC-Version=' + EDGE_VER;
+
+  let ws = null;
+  const httpUrl = wsUrl.replace(/^wss:/, 'https:');
+  try {
+    const res = await fetch(httpUrl, {
+      headers: {
+        Upgrade: 'websocket',
+        'User-Agent': EDGE_UA,
+        Origin: 'chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold'
+      }
+    });
+    ws = res.webSocket;
+    if (!ws) return text('edge: no websocket (' + res.status + ')', 502);
+    ws.accept();
+  } catch (e) {
+    return text('edge connect: ' + ((e && e.message) || e), 502);
+  }
+
+
+  const chunks = [];
+  const done = new Promise(resolve => {
+    let finished = false;
+    const finish = (err) => { if (finished) return; finished = true; try { ws.close(); } catch (e) {} resolve(err || null); };
+    const timer = setTimeout(() => finish('timeout'), 20000);
+    ws.addEventListener('message', ev => {
+      const d = ev.data;
+      if (typeof d === 'string') {
+        if (d.indexOf('Path:turn.end') !== -1) { clearTimeout(timer); finish(null); }
+        return;
+      }
+      const u8 = new Uint8Array(d);
+      if (u8.length < 2) return;
+      const hlen = (u8[0] << 8) | u8[1];
+      const head = new TextDecoder().decode(u8.subarray(2, 2 + hlen));
+      if (head.indexOf('Path:audio') === -1) return;
+      chunks.push(u8.subarray(2 + hlen));
+    });
+    ws.addEventListener('close', () => { clearTimeout(timer); finish('closed'); });
+    ws.addEventListener('error', () => { clearTimeout(timer); finish('ws error'); });
+  });
+
+  const ts = new Date().toISOString();
+  const cfg = 'X-Timestamp:' + ts + '\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n'
+    + JSON.stringify({ context: { synthesis: { audio: { metadataoptions: { sentenceBoundaryEnabled: 'false', wordBoundaryEnabled: 'false' }, outputFormat: 'audio-24khz-48kbitrate-mono-mp3' } } } });
+  const ssml = 'X-RequestId:' + crypto.randomUUID().replace(/-/g, '') + '\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:' + ts + 'Z\r\nPath:ssml\r\n\r\n'
+    + '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="ar-EG"><voice name="' + edgeEscape(voice) + '"><prosody pitch="' + edgeEscape(pitch) + '" rate="' + edgeEscape(rate) + '" volume="+0%">'
+    + edgeEscape(body) + '</prosody></voice></speak>';
+  try { ws.send(cfg); ws.send(ssml); } catch (e) { return text('edge send: ' + ((e && e.message) || e), 502); }
+
+  const err = await done;
+  if (!chunks.length) return text('edge: ' + (err || 'no audio'), 502);
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) { out.set(c, off); off += c.length; }
+  return new Response(out, { headers: { 'content-type': 'audio/mpeg', 'cache-control': 'no-store', 'x-tts-voice': voice, 'x-tts-engine': 'edge' } });
+}
+
+/* ---------- Gemini TTS (صوت المكالمة) ----------
+   بيرجّع WAV جاهز للمتصفح: Gemini بيرجّع PCM خام (24kHz، 16-bit، مونو) وبنحطله هيدر WAV هنا.
+   المفتاح على السيرفر بس. محمي بسكرت الويبهوك. */
+const GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
+const GEMINI_TTS_VOICES = ['Kore', 'Puck', 'Charon', 'Aoede', 'Fenrir', 'Leda', 'Orus', 'Zephyr'];
+
+
+async function ttsGemini(url, env) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  const key = envStr(env, 'GEMINI_API_KEY');
+  if (!key) return text('no gemini key', 500);
+  const voice = url.searchParams.get('voice') || 'Kore';
+  const model = url.searchParams.get('model') || GEMINI_TTS_MODEL;
+  const raw = url.searchParams.get('text') || 'أهلاً يا مروان، أنا معاك في المكالمة.';
+  /* Gemini بيرد على الأسئلة بدل ما يقراها — بنطلب منه يقرا النص حرفيًا */
+  const body = (url.searchParams.get('raw') === '1') ? raw : ('Read this text aloud in a natural, warm voice, exactly as written, in its own language: ' + raw);
+  const payload = {
+    contents: [{ parts: [{ text: body }] }],
+    generationConfig: {
+      responseModalities: ['AUDIO'],
+      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } }
+    }
+  };
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+    body: JSON.stringify(payload)
+  });
+  const j = await r.json().catch(() => null);
+  if (!r.ok) {
+    const msg = (j && j.error && (j.error.message || j.error.status)) || ('HTTP ' + r.status);
+    return new Response(JSON.stringify({ ok: false, status: r.status, error: String(msg).slice(0, 300) }), {
+      status: r.status === 429 ? 429 : 502, headers: { 'content-type': 'application/json; charset=utf-8' }
+    });
+  }
+  const c = j && j.candidates && j.candidates[0];
+  const part = c && c.content && c.content.parts && c.content.parts.find(p => p.inlineData || p.inline_data);
+  const inl = part && (part.inlineData || part.inline_data);
+  if (!inl || !inl.data) {
+    return new Response(JSON.stringify({ ok: false, error: 'no audio in response', raw: JSON.stringify(j).slice(0, 300) }), {
+      status: 502, headers: { 'content-type': 'application/json; charset=utf-8' }
+    });
+  }
+  const mime = inl.mimeType || inl.mime_type || 'audio/L16;rate=24000';
+  const rate = Number((mime.match(/rate=(\d+)/) || [])[1] || 24000);
+  const bin = atob(inl.data);
+  const pcm = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) pcm[i] = bin.charCodeAt(i);
+  const wav = pcmToWav(pcm, rate, 1, 16);
+  return new Response(wav, { headers: { 'content-type': 'audio/wav', 'cache-control': 'no-store', 'x-tts-voice': voice, 'x-tts-rate': String(rate) } });
+}
 
 /* ---------- ربط جوجل من تطبيق MONO (GitHub Pages) ----------
    التطبيق بيعمل flow الكود + PKCE، وهنا بس بنبدّل الكود ونجدد التوكن
@@ -5999,3 +6202,5 @@ async function appRoute(request, env, url) {
   out.set('Cache-Control', 'no-store');
   return new Response(upstream.body, { status: upstream.status, headers: out });
 }
+
+--21c9768543bc06cf3136ab2ef90b20b5fda358e2f34566145d5731556514--
