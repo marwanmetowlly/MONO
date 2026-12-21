@@ -270,17 +270,6 @@ const SHIFT = (function () {
   const POWERS = {
     rock: { name: 'زلزال', run: () => {
       shake = 18; flashT = 0.5; flashC = '#94A3B8'; crackT = 1.8; shockT = 1.3;
-      rocks = [];
-      for (let i = 0; i < 11; i++) {
-        const dir = i % 2 ? 1 : -1;
-        const rp = [];
-        const sides = 6;
-        for (let k = 0; k < sides; k++) {
-          const a4 = k / sides * 6.283, rr = 8 + Math.random() * 7;
-          rp.push([Math.cos(a4) * rr, Math.sin(a4) * rr]);
-        }
-        rocks.push({ x: P.x + (Math.random() - 0.5) * 40, y: GROUND - 12, vx: dir * (70 + Math.random() * 210), vy: -(210 + Math.random() * 220), rot: Math.random() * 6.3, vr: (Math.random() - 0.5) * 9, size: 0.7 + Math.random() * 0.7, pts: rp, t: 1.6 });
-      }
       cracks = [];
       for (let s2 = -1; s2 <= 1; s2 += 2) for (let j = 0; j < 3; j++) {
         let cx = 0, cy = 0, pts = [[0, 0]];
@@ -296,7 +285,7 @@ const SHIFT = (function () {
       for (let i = 0; i < 18; i++) parts.push({ x: P.x, y: P.y - 30, vx: (Math.random() - 0.5) * 220, vy: (Math.random() - 0.5) * 200, life: 0.6, c: '#67E8F9' });
     }},
     fire: { name: 'حقل نار ونيازك', run: () => {
-      P.fireT = 10; flashT = 0.5; flashC = '#F97316';
+      P.fireT = 3; flashT = 0.5; flashC = '#F97316';
       fireCracks = [];
       for (let i = 0; i < 10; i++) {
         let cx = (i / 9) * VW, cy = 0, pts = [[cx, cy]];
@@ -319,7 +308,7 @@ const SHIFT = (function () {
       for (let i = 0; i < 24; i++) parts.push({ x: P.x, y: P.y - 26, vx: (Math.random() - 0.5) * 260, vy: (Math.random() - 0.5) * 200, life: 0.7, c: '#60A5FA' });
     }},
     fly: { name: 'أعاصير', run: () => {
-      shake = 14; flashT = 0.5; flashC = '#22D3EE'; P.tornT = 4.8; P.tornTick = 0.3;
+      shake = 14; flashT = 0.5; flashC = '#22D3EE'; P.tornT = 4.0; P.tornTick = 0.3;
       enemies.forEach(e => { hitEnemy(e, 60, { kb: 40, pw: 0 }); });
       for (let t = 0; t < 3; t++) {
         const tx = 60 + t * 120;
@@ -327,9 +316,10 @@ const SHIFT = (function () {
       }
     }},
     water: { name: 'تسونامي', run: () => {
-      flashT = 0.5; flashC = '#0EA5E9'; shake = 12; waterT = 2.6;
-      [-1, 1].forEach(dd => shots.push({ kind: 'wave', x: P.x + dd * 26, y: GROUND - 30, vx: dd * 175, vy: 0, r: 70, dmg: 90, life: 3.0, wave: true, big: true }));
-      enemies.forEach(e => { if (e.y > GROUND - 46) hitEnemy(e, 55, { kb: 60, pw: 0 }); });
+      flashT = 0.5; flashC = '#0EA5E9'; shake = 12; waterT = 2.0;
+      const wdir = P.face || 1;
+      shots.push({ kind: 'wave', x: P.x + wdir * 26, y: GROUND - 30, vx: wdir * 430, vy: 0, r: 70, dmg: 999, life: 2.0, wave: true, big: true });
+      enemies.forEach(e => { if (e.hp > 0) hitEnemy(e, 999, { kb: 60, pw: 0 }); });
       for (let i = 0; i < 26; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 200, y: GROUND - Math.random() * 50, vx: P.face * (60 + Math.random() * 200), vy: -50 - Math.random() * 120, life: 0.8, c: '#93C5FD' });
     }},
     electric: { name: 'حقل كهربي وبرق', run: () => {
@@ -353,10 +343,12 @@ const SHIFT = (function () {
     }},
     plant: { name: 'جذور واستنساخ', run: () => {
       flashT = 0.5; flashC = '#22C55E';
-      clones = [
-        { x: P.x - 84, face: 1, t: 10, step: 0, cd: 0.3 },
-        { x: P.x + 84, face: -1, t: 10, step: 0.6, cd: 0.5 }
-      ];
+      const alive0 = enemies.filter(e => e.hp > 0);
+      clones = (alive0.length ? alive0.slice(0, 8) : [null]).map((e, i) => ({
+        x: e ? e.x + (i % 2 ? 62 : -62) : P.x + 84,
+        face: e ? (e.x > P.x ? -1 : 1) : -1,
+        t: 10, step: i * 0.5, cd: 0.25 + i * 0.08
+      }));
       enemies.forEach(e => { e.root = 10; e.dotT = 10; e.dotDps = 11; hitEnemy(e, 8, { pw: 0 }); });
       for (let i = 0; i < 26; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 220, y: GROUND - 2, vx: (Math.random() - 0.5) * 50, vy: -40 - Math.random() * 80, life: 0.7, c: '#4ADE80' });
     }}
