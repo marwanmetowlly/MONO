@@ -283,7 +283,7 @@ const SHIFT = (function () {
       cracks = [];
       for (let s2 = -1; s2 <= 1; s2 += 2) for (let j = 0; j < 3; j++) {
         let cx = 0, cy = 0, pts = [[0, 0]];
-        for (let i = 0; i < 5; i++) { cx += s2 * (16 + Math.random() * 10) + (j - 1) * 10; cy += (Math.random() - 0.5) * 9; pts.push([cx, cy]); }
+        for (let i = 0; i < 5; i++) { cx += s2 * (16 + Math.random() * 12) + (j - 1) * 6; cy += (Math.random() - 0.5) * 22; pts.push([cx, cy]); }
         cracks.push(pts);
       }
       enemies.forEach(e => { if (e.y > GROUND - 46) { hitEnemy(e, 999, { kb: 20, pw: 0 }); } });
@@ -1365,11 +1365,12 @@ const SHIFT = (function () {
       const k = Math.min(1, crackT / 0.5);
       const g = Math.min(1, (1.8 - crackT) / 0.45);
       ctx.save(); ctx.globalAlpha = 0.95 * k; ctx.strokeStyle = '#1E293B';
-      ctx.lineWidth = 8; ctx.lineCap = 'round';
+      ctx.lineWidth = 5; ctx.lineCap = 'round';
       cracks.forEach(pts => {
         ctx.beginPath(); ctx.moveTo(P.x + pts[0][0] * g, GROUND - 2 + pts[0][1] * g);
         for (let i = 1; i < pts.length; i++) ctx.lineTo(P.x + pts[i][0] * g, GROUND - 2 + pts[i][1] * g);
-        ctx.stroke();
+        ctx.strokeStyle = '#1E293B'; ctx.lineWidth = 5; ctx.stroke();
+        ctx.strokeStyle = '#64748B'; ctx.lineWidth = 1.6; ctx.stroke();
       });
       ctx.restore();
     }
