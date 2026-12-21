@@ -44,7 +44,7 @@ const SHIFT = (function () {
   let wave = 0, mode = 'idle', spawnQ = [], spawnT = 0, clearT = 0, banner = '', bannerT = 0;
   let unlocked = 2, sel = 0, score = 0, shake = 0, raf = 0, last = 0, acc = 0, tAcc = 0;
   let diff = readDiff();
-  let meteorCd = 0, boltCd = 0, crackT = 0, waterT = 0, swarmT = 0, bolts = [], cracks = [], meteors = [], shockT = 0, iceT = 0, minions = [];
+  let meteorCd = 0, boltCd = 0, crackT = 0, waterT = 0, swarmT = 0, bolts = [], cracks = [], meteors = [], shockT = 0, iceT = 0, minions = [], rocks = [];
   let stopT = 0, confuseT = 0, flashT = 0, flashC = '#FDE68A';   /* قدرات: إيقاف زمن، تخبيط بعض، وميض */
   const keys = { left: false, right: false };
   const IMG = {};
@@ -269,6 +269,17 @@ const SHIFT = (function () {
   const POWERS = {
     rock: { name: 'زلزال', run: () => {
       shake = 18; flashT = 0.5; flashC = '#94A3B8'; crackT = 1.8; shockT = 1.3;
+      rocks = [];
+      for (let i = 0; i < 11; i++) {
+        const dir = i % 2 ? 1 : -1;
+        const rp = [];
+        const sides = 6;
+        for (let k = 0; k < sides; k++) {
+          const a4 = k / sides * 6.283, rr = 8 + Math.random() * 7;
+          rp.push([Math.cos(a4) * rr, Math.sin(a4) * rr]);
+        }
+        rocks.push({ x: P.x + (Math.random() - 0.5) * 40, y: GROUND - 12, vx: dir * (70 + Math.random() * 210), vy: -(210 + Math.random() * 220), rot: Math.random() * 6.3, vr: (Math.random() - 0.5) * 9, size: 0.7 + Math.random() * 0.7, pts: rp, t: 1.6 });
+      }
       cracks = [];
       for (let s2 = -1; s2 <= 1; s2 += 2) for (let j = 0; j < 3; j++) {
         let cx = 0, cy = 0, pts = [[0, 0]];
@@ -608,6 +619,13 @@ const SHIFT = (function () {
           if (m.fly) m.y = GROUND - 66 + Math.sin(m.step * 3) * 6;
         });
         minions = minions.filter(m => m.t > 0);
+      }
+      if (rocks.length) {
+        rocks.forEach(r => {
+          r.t -= dt; r.x += r.vx * dt; r.y += r.vy * dt; r.vy += 1150 * dt; r.rot += r.vr * dt;
+          if (r.y > GROUND - 6) { r.y = GROUND - 6; r.vy *= -0.32; r.vx *= 0.6; r.vr *= 0.5; }
+        });
+        rocks = rocks.filter(r => r.t > 0);
       }
       if (crackT > 0) crackT -= dt;
       if (shockT > 0) shockT -= dt;
@@ -1325,11 +1343,29 @@ const SHIFT = (function () {
       ctx.beginPath(); ctx.ellipse(P.x, GROUND - 8, 182, 36, 0, 0, 6.3); ctx.fill();
       ctx.restore();
     }
+    if (rocks.length) {                     /* حجارة متطايرة */
+      rocks.forEach(r => {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, r.t / 0.5);
+        ctx.translate(r.x, r.y); ctx.rotate(r.rot); ctx.scale(r.size, r.size);
+        ctx.beginPath(); ctx.moveTo(r.pts[0][0], r.pts[0][1]);
+        for (let i = 1; i < r.pts.length; i++) ctx.lineTo(r.pts[i][0], r.pts[i][1]);
+        ctx.closePath();
+        ctx.fillStyle = '#94A3B8'; ctx.fill();
+        ctx.strokeStyle = '#334155'; ctx.lineWidth = 2.2; ctx.stroke();
+        ctx.globalAlpha *= 0.55; ctx.fillStyle = '#E2E8F0';
+        ctx.beginPath(); ctx.moveTo(r.pts[1][0] * 0.5, r.pts[1][1] * 0.5);
+        ctx.lineTo(r.pts[2][0] * 0.55, r.pts[2][1] * 0.55);
+        ctx.lineTo(r.pts[3][0] * 0.45, r.pts[3][1] * 0.45);
+        ctx.closePath(); ctx.fill();
+        ctx.restore();
+      });
+    }
     if (crackT > 0 && cracks.length) {      /* شقوق الزلزال بتتفتح */
       const k = Math.min(1, crackT / 0.5);
       const g = Math.min(1, (1.8 - crackT) / 0.45);
       ctx.save(); ctx.globalAlpha = 0.95 * k; ctx.strokeStyle = '#1E293B';
-      ctx.lineWidth = 4.5; ctx.lineCap = 'round';
+      ctx.lineWidth = 8; ctx.lineCap = 'round';
       cracks.forEach(pts => {
         ctx.beginPath(); ctx.moveTo(P.x + pts[0][0] * g, GROUND - 2 + pts[0][1] * g);
         for (let i = 1; i < pts.length; i++) ctx.lineTo(P.x + pts[i][0] * g, GROUND - 2 + pts[i][1] * g);
