@@ -13,6 +13,7 @@ const SN = (function () {
   let mode = 'idle';                 /* idle | play | pause | over */
   let snake = [], before = [], dir = { x: 1, y: 0 }, queue = [];
   let food = { x: 0, y: 0 }, score = 0, eaten = 0, best = 0;
+  let lvTarget = 3, pendingNext = false;
   let stepMs = BASE_STEP, targetStep = BASE_STEP, acc = 0, last = 0, raf = 0, dead = 0, pop = 0, t0 = 0;
   let swipe = null;
 
@@ -192,7 +193,9 @@ const SN = (function () {
     before = snake.map(s => ({ x: s.x, y: s.y }));
     dir = { x: 1, y: 0 };
     queue = [];
-    score = 0; eaten = 0; stepMs = BASE_STEP; targetStep = BASE_STEP; acc = 0; dead = 0; pop = 0;
+    const cfg = (window.MonoLV ? window.MonoLV.cfg('snake') : { target: 99, step: BASE_STEP, n: 1 });
+    lvTarget = cfg.target;
+    score = 0; eaten = 0; stepMs = cfg.step; targetStep = cfg.step; acc = 0; dead = 0; pop = 0;
     spawnFood();
     paint();
   }
@@ -201,7 +204,7 @@ const SN = (function () {
     const s = q('snScore'), b = q('snBest'), l = q('snLevel');
     if (s) s.textContent = String(score);
     if (b) b.textContent = String(Math.max(best, score));
-    if (l) l.textContent = String(1 + Math.floor(eaten / 5));
+    if (l) l.textContent = String((window.MonoLV ? window.MonoLV.idx('snake') + 1 : 1)) + '/' + (window.MonoLV ? window.MonoLV.MAX : 1) + ' · ' + eaten + '/' + lvTarget;
   }
 
   function overlay(show, title, sub, btn) {
@@ -228,13 +231,36 @@ const SN = (function () {
     else if (mode === 'pause') { mode = 'play'; overlay(false); last = performance.now(); loop(last); }
   }
 
+  /* خلصت المستوى: نعرض شاشة النهاية وزرار «المستوى اللي بعده» */
+  function levelWin() {
+    mode = 'over';
+    dead = 0;
+    if (score > best) { best = score; writeBest(best); }
+    paint();
+    const lv = window.MonoLV ? window.MonoLV.cfg('snake') : { n: 1, last: true };
+    pendingNext = true;
+    overlay(true, lv.last ? '🏆 خلصت كل المستويات!' : 'خلصت المستوى ' + lv.n,
+      lv.last ? 'النقاط: ' + score + ' · كده خلصت الـ١٢ مستوى' : 'المستوى ' + (lv.n + 1) + ' هيكون أسرع — النقاط: ' + score,
+      lv.last ? 'من الأول' : 'المستوى اللي بعده ›');
+    draw(1);
+  }
+
+  function advance() {
+    if (!window.MonoLV) return;
+    const lv = window.MonoLV.cfg('snake');
+    if (lv.last) window.MonoLV.reset('snake');
+    else window.MonoLV.next('snake');
+    pendingNext = false;
+  }
+
   function gameOver() {
     mode = 'over';
     dead = 1;
     const record = score > best;
     if (record) { best = score; writeBest(best); }
     paint();
-    overlay(true, record ? '🏆 رقم قياسي جديد!' : 'خلصت اللعبة', 'النقاط: ' + score + ' · أعلى نتيجة: ' + best, 'إعادة');
+    const lv = window.MonoLV ? window.MonoLV.cfg('snake') : { n: 1 };
+    overlay(true, record ? '🏆 رقم قياسي جديد!' : 'خسرت', 'المستوى ' + lv.n + ' · النقاط: ' + score + ' · أعلى نتيجة: ' + best, 'جرّب المستوى تاني');
     draw(1);
   }
 
@@ -255,9 +281,10 @@ const SN = (function () {
     snake.unshift(head);
     if (head.x === food.x && head.y === food.y) {
       score += 10; eaten++; pop = 1;
-      targetStep = Math.max(MIN_STEP, BASE_STEP - eaten * 3.2);
+      targetStep = Math.max(MIN_STEP, stepMs - eaten * 3.2);
       spawnFood();
       paint();
+      if (eaten >= lvTarget) { levelWin(); return; }
     } else {
       snake.pop();
     }
@@ -333,7 +360,12 @@ const SN = (function () {
       };
     });
     const btn = q('snBtn');
-    if (btn) btn.onclick = () => { if (window.setActiveGame) window.setActiveGame('snake'); if (mode === 'pause') togglePause(); else start(); };
+    if (btn) btn.onclick = () => {
+      if (window.setActiveGame) window.setActiveGame('snake');
+      if (mode === 'pause') { togglePause(); return; }
+      if (pendingNext) advance();
+      start();
+    };
   }
 
   /* ---------- دورة الحياة ---------- */
@@ -489,7 +521,7 @@ window.MonoPF = (function () {
     if (!s) return;
     curId = id;
     title.textContent = `${s.n} / 6 — ${s.name}`;
-    frame.src = 'pf/' + s.id + '/index.html?v=132';
+    frame.src = 'pf/' + s.id + '/index.html?v=133';
     ov.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
     hideNext();
@@ -530,7 +562,7 @@ window.MonoPF = (function () {
     curId = nxt.id;
     title.textContent = `${nxt.n} / 6 — ${nxt.name}`;
     hideNext();
-    frame.src = 'pf/' + nxt.id + '/index.html?v=132';
+    frame.src = 'pf/' + nxt.id + '/index.html?v=133';
   }
 
   function close() {

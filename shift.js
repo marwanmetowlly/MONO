@@ -36,7 +36,14 @@ const SHIFT = (function () {
     { label: 'الموجة 2', list: [['crawler', 4], ['flyer', 3]] },
     { label: 'الموجة 3', list: [['crawler', 3], ['flyer', 2], ['brute', 2]] },
     { label: 'الموجة 4', list: [['crawler', 2], ['brute', 1], ['sorcerer', 1], ['scientist', 1], ['flyer', 2]] },
-    { label: 'الموجة 5 — الزعيم', list: [['boss', 1], ['crawler', 2], ['flyer', 1]], boss: true }
+    { label: 'الموجة 5 — الزعيم', list: [['boss', 1], ['crawler', 2], ['flyer', 1]], boss: true },
+    { label: 'الموجة 6', list: [['crawler', 4], ['flyer', 3], ['brute', 1]] },
+    { label: 'الموجة 7', list: [['crawler', 3], ['brute', 2], ['scientist', 1], ['flyer', 2]] },
+    { label: 'الموجة 8 — زعيم', list: [['boss', 1], ['brute', 2], ['flyer', 2]], boss: true },
+    { label: 'الموجة 9', list: [['crawler', 4], ['sorcerer', 2], ['flyer', 2]] },
+    { label: 'الموجة 10', list: [['brute', 3], ['scientist', 2], ['flyer', 2]] },
+    { label: 'الموجة 11', list: [['crawler', 4], ['brute', 2], ['sorcerer', 2], ['flyer', 3]] },
+    { label: 'الموجة 12 — الزعيم الأخير', list: [['boss', 1], ['brute', 2], ['sorcerer', 1], ['flyer', 2]], boss: true }
   ];
 
   let canvas = null, ctx = null, scale = 1;
@@ -475,8 +482,15 @@ const SHIFT = (function () {
   function win() {
     mode = 'win';
     floats = []; parts = [];
-    showOverlay('كسبت!', 'خلصت الخمس موجات والزعيم — نقاطك ' + score, 'تاني');
+    showOverlay('🏆 كسبت!', 'خلصت الـ١٢ مستوى والزعيم الأخير — نقاطك ' + score, 'من الأول');
   }
+  /* خلصت الموجة: شاشة نهاية + «المستوى اللي بعده» */
+  function levelClear() {
+    mode = 'over';
+    const n = wave + 1;
+    showOverlay('خلصت المستوى ' + n, 'الموجة اللي بعدها أصعب — نقاطك ' + score, 'المستوى اللي بعده ›');
+  }
+
   function showOverlay(t, s, btn) {
     const ov = q('shOv'); if (!ov) return;
     ov.classList.remove('hidden');
@@ -840,7 +854,7 @@ const SHIFT = (function () {
       clearT -= dt;
       if (clearT <= 0) {
         if (wave >= WAVES.length - 1) win();
-        else { mode = 'play'; startWave(wave + 1); }
+        else levelClear();
       }
     }
 
@@ -1750,7 +1764,12 @@ const SHIFT = (function () {
     });
     paintDiff();
     const ob = q('shOvBtn');
-    if (ob) ob.onclick = () => { if (window.setActiveGame) window.setActiveGame('shift'); hideOverlay(); startGame(); };
+    if (ob) ob.onclick = () => {
+      if (window.setActiveGame) window.setActiveGame('shift');
+      hideOverlay();
+      if (mode === 'over' && wave < WAVES.length - 1) { mode = 'play'; startWave(wave + 1); return; }
+      startGame();
+    };
     paintForms();
   }
 

@@ -1,6 +1,6 @@
-const CACHE = 'mono-v132'; // غيّر الرقم مع كل تحديث للملفات
-const VERSION = '132';     // نفس رقم CACHE — لازم يتطابق مع version.json و __IV في index.html
-const FILES = ['./', './index.html', './style.css', './app.js', './google.js', './srv.js', './trello.js', './eleven.js', './pixabay.js', './github.js', './notion.js', './memory.js', './gemini.js', './vo.js', './call.js', './persona.js', './games.js', './sokoban.js', './chess.js', './platformer.js', './runner.js', './fight.js', './shift.js', './update.js', './version.json', './fighters.json', './manifest.json', './icon.svg',
+const CACHE = 'mono-v133'; // غيّر الرقم مع كل تحديث للملفات
+const VERSION = '133';     // نفس رقم CACHE — لازم يتطابق مع version.json و __IV في index.html
+const FILES = ['./', './index.html', './style.css', './app.js', './google.js', './srv.js', './trello.js', './eleven.js', './pixabay.js', './github.js', './notion.js', './memory.js', './gemini.js', './vo.js', './call.js', './persona.js', './games.js', './levels.js', './sokoban.js', './chess.js', './platformer.js', './runner.js', './fight.js', './shift.js', './update.js', './version.json', './fighters.json', './manifest.json', './icon.svg',
   './fonts/cairo-arabic.woff2', './fonts/cairo-latin.woff2',
   './fonts/tajawal-arabic-400.woff2', './fonts/tajawal-arabic-700.woff2',
   './fonts/tajawal-latin-400.woff2', './fonts/tajawal-latin-700.woff2',

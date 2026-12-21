@@ -23,6 +23,7 @@ const RUN = (function () {
   let p = null, keys = { jump: false }, jumpHeld = false;
   let acc = 0, last = 0, raf = 0, shake = 0, deadT = 0, landPuff = 0;
   let hudCache = {};
+  let lvGoal = 700, pendingNext = false;
 
   /* ---------- الحفظ ---------- */
   function readBest() { try { return Math.max(0, parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0); } catch (e) { return 0; } }
@@ -30,7 +31,9 @@ const RUN = (function () {
 
   /* ---------- الحالة ---------- */
   function reset() {
-    dist = 0; spd = SPD0; runT = 0; score = 0; coins = 0; obs = []; coinsArr = []; parts = [];
+    const cfg = (window.MonoLV ? window.MonoLV.cfg('runner') : { goal: 1e9, spd: SPD0 });
+    lvGoal = cfg.goal;
+    dist = 0; spd = cfg.spd; runT = 0; score = 0; coins = 0; obs = []; coinsArr = []; parts = [];
     nextSpawnX = VW + 140; spawned = 0; shake = 0; deadT = 0; landPuff = 0;
     p = { x: PX, y: GROUND - PH, vy: 0, onGround: true, coyote: 0, buffer: 0, anim: 0, sq: 1, sqv: 0 };
     mode = 'play';
@@ -152,6 +155,27 @@ const RUN = (function () {
 
     score = Math.floor(dist / 10) + coins * 5;
     paintHud();
+    if (dist >= lvGoal) return levelWin();
+  }
+
+  /* خلصت المستوى: شاشة نهاية + «المستوى اللي بعده» */
+  function levelWin() {
+    if (mode !== 'play') return;
+    mode = 'dead'; deadT = 0;
+    if (score > best) { best = score; writeBest(best); }
+    paintHud();
+    const lv = window.MonoLV ? window.MonoLV.cfg('runner') : { n: 1, last: true };
+    pendingNext = true;
+    overlay(true, lv.last ? '🏆 خلصت كل المستويات!' : 'خلصت المستوى ' + lv.n,
+      lv.last ? 'وصلت لآخر مستوى — النقاط ' + score : 'المستوى ' + (lv.n + 1) + ' أسرع وأطول — النقاط ' + score,
+      lv.last ? 'من الأول' : 'المستوى اللي بعده ›');
+  }
+
+  function advance() {
+    if (!window.MonoLV) return;
+    const lv = window.MonoLV.cfg('runner');
+    if (lv.last) window.MonoLV.reset('runner'); else window.MonoLV.next('runner');
+    pendingNext = false;
   }
 
   function die() {
@@ -159,7 +183,8 @@ const RUN = (function () {
     mode = 'dead'; deadT = 0; shake = 1;
     if (score > best) { best = score; writeBest(best); }
     paintHud();
-    overlay(true, 'خلصت اللعبة', 'نقاطك ' + score + ' · أفضل نتيجة ' + best, 'تاني');
+    const lv = window.MonoLV ? window.MonoLV.cfg('runner') : { n: 1 };
+    overlay(true, 'خسرت', 'المستوى ' + lv.n + ' · نقاطك ' + score + ' · وصلت ' + Math.floor(dist / 10) + ' من ' + Math.round(lvGoal / 10) + ' م', 'جرّب تاني');
   }
 
   function puff(x, y, n) {
@@ -370,7 +395,11 @@ const RUN = (function () {
     const bv = Math.max(best, score);
     if (sc && hudCache.sc !== score) { sc.textContent = String(score); hudCache.sc = score; }
     if (bs && hudCache.bs !== bv) { bs.textContent = String(bv); hudCache.bs = bv; }
-    if (mt && hudCache.mt !== m) { mt.textContent = m + ' م'; hudCache.mt = m; }
+    if (mt) {
+      const lv = window.MonoLV ? window.MonoLV.idx('runner') + 1 : 1;
+      const txt = m + ' م / ' + Math.round(lvGoal / 10) + ' · م' + lv;
+      if (hudCache.mt !== txt) { mt.textContent = txt; hudCache.mt = txt; }
+    }
   }
 
   function overlay(show, title, sub, btn) {
@@ -503,7 +532,11 @@ const RUN = (function () {
     paintHud();
     bind();
     const ob = q('rnOvBtn');
-    if (ob) ob.onclick = () => { if (window.setActiveGame) window.setActiveGame('runner'); reset(); overlay(false); };
+    if (ob) ob.onclick = () => {
+      if (window.setActiveGame) window.setActiveGame('runner');
+      if (pendingNext) advance();
+      reset(); overlay(false);
+    };
     overlay(true, 'العدّاء', 'نطة واحدة · السرعة بتزيد كل ما تجري · أفضل نتيجة ' + best, 'ابدأ');
     last = performance.now();
     loop();

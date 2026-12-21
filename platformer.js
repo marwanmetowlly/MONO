@@ -10,6 +10,7 @@ const PLAT = (function () {
   const BEST_KEY = 'mono_plat_best_v1';
   const PROG_KEY = 'mono_plat_prog_v1';
 
+
   const LEVELS = [
     /* المستوى 1 */ [
       '........................................................................',
@@ -63,6 +64,47 @@ const PLAT = (function () {
       '##########...##########...##########...##########...##########...##########...##########'
     ]
   ]
+
+  /* ٩ مستويات زيادة (٤ → ١٢): نفس المقاس، صعوبة بتزيد (حفر أكتر + أعداء أكتر + منصات أعلى) */
+  (function buildMoreLevels() {
+    const W = 80, H = 15;
+    for (let n = 3; n < 12; n++) {
+      const g = [];
+      for (let r = 0; r < H; r++) g.push(new Array(W).fill('.'));
+      /* الأرض + حفر بعرض ٢-٣ مربعات */
+      const pits = 1 + Math.floor(n / 2);
+      const pitAt = [];
+      for (let k = 0; k < pits; k++) {
+        const px = 12 + Math.floor((W - 24) * (k + 0.5) / pits);
+        pitAt.push(px);
+      }
+      for (let r = H - 2; r < H; r++) {
+        for (let x = 0; x < W; x++) {
+          const inPit = pitAt.some(px => x >= px && x < px + (n > 6 ? 3 : 2));
+          g[r][x] = inPit ? '.' : '#';
+        }
+      }
+      /* اللاعب + العلم */
+      g[H - 3][2] = 'P';
+      g[H - 3][W - 3] = 'F';
+      /* منصات فوق الأرض + عملات فوقها */
+      const plats = 2 + Math.floor(n / 3);
+      for (let k = 0; k < plats; k++) {
+        const px = 8 + Math.floor((W - 20) * (k + 0.5) / plats);
+        const py = H - 5 - (k % 2);
+        const len = 4;
+        for (let x = px; x < px + len && x < W - 1; x++) g[py][x] = '=';
+        for (let x = px; x < px + len && x < W - 1; x += 2) if (py - 1 >= 0) g[py - 1][x] = 'o';
+      }
+      /* أعداء على الأرض */
+      const foes = 2 + Math.floor(n / 2);
+      for (let k = 0; k < foes; k++) {
+        const fx = 10 + Math.floor((W - 20) * (k + 0.5) / foes);
+        if (g[H - 3][fx] === '.') g[H - 3][fx] = 'e';
+      }
+      LEVELS.push(g.map(row => row.join('')));
+    }
+  })();
 
   const q = (id) => document.getElementById(id);
 

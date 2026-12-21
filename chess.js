@@ -296,6 +296,7 @@ const CHESS = (function () {
 
   /* ---------- حالة الواجهة ---------- */
   let sel = -1, targets = [], thinking = false, over = '', posHist = [], diff = 2, lastMove = null, flash = 0, aiPrev = null;
+  let pendingNext = false;
   const q = (id) => document.getElementById(id);
   const DIFFS = [{ k: 1, n: 'سهل' }, { k: 2, n: 'متوسط' }, { k: 3, n: 'صعب' }];
 
@@ -402,7 +403,14 @@ const CHESS = (function () {
       ov.classList.toggle('hidden', !show);
       if (show) {
         q('chOvT').textContent = over === 'win' ? 'كش مات — كسبت' : over === 'lose' ? 'كش مات — خسرت' : 'تعادل';
-        q('chOvS').textContent = over === 'win' ? 'غلبت الكمبيوتر في ' + ply + ' حركة' : over === 'lose' ? 'الكمبيوتر غلبك — جرّب تاني' : 'مفيش حركات متاحة';
+        const lv = window.MonoLV ? window.MonoLV.cfg('chess') : { n: 1, last: true };
+        if (over === 'win' && window.MonoLV) pendingNext = true;
+        q('chOvT').textContent = over === 'win'
+          ? (lv.last ? '🏆 خلصت كل المستويات!' : 'كش مات — خلصت المستوى ' + lv.n)
+          : (over === 'lose' ? 'كش مات — خسرت (المستوى ' + lv.n + ')' : 'تعادل');
+        q('chOvS').textContent = over === 'win'
+          ? (lv.last ? 'غلبت الكمبيوتر في ' + ply + ' حركة — كده خلصت الـ١٢ مستوى' : 'غلبت الكمبيوتر في ' + ply + ' حركة · المستوى اللي بعده أصعب')
+          : (over === 'lose' ? 'الكمبيوتر غلبك — جرّب المستوى تاني' : 'مفيش حركات متاحة');
       }
     }
     const t = q('chTurn');
@@ -490,7 +498,16 @@ const CHESS = (function () {
     const u = q('chUndo'), r = q('chNew'), ovb = q('chOvBtn');
     if (u) u.onclick = () => { if (window.setActiveGame) window.setActiveGame('chess'); undo(); };
     if (r) r.onclick = () => { if (window.setActiveGame) window.setActiveGame('chess'); newGame(); };
-    if (ovb) ovb.onclick = () => { newGame(); };
+    if (ovb) ovb.onclick = () => {
+      if (pendingNext && window.MonoLV) {
+        const lv = window.MonoLV.cfg('chess');
+        if (lv.last) window.MonoLV.reset('chess'); else window.MonoLV.next('chess');
+        const nd = window.MonoLV.cfg('chess').diff;
+        diff = Math.min(3, Math.max(1, nd)); paint();
+        pendingNext = false;
+      }
+      newGame();
+    };
     document.querySelectorAll('[data-ch]').forEach(el => {
       el.onclick = () => {
         diff = parseInt(el.dataset.ch, 10);

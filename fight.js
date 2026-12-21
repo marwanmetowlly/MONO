@@ -168,6 +168,8 @@ const FIGHT = (function () {
       jy: 0, jvy: 0, squat: 0, landT: 0, jumpQ: false, duck: false };
   }
 
+  let pendingNext = false;
+
   function startMatch(ci) {
     selIdx = ci;
     writeChar(ci);
@@ -242,11 +244,29 @@ const FIGHT = (function () {
   function endRound(res) {
     if (mode !== 'play') return;
     mode = 'over'; result = res; endT = 0;
+    const lv = window.MonoLV ? window.MonoLV.cfg('fight') : { n: 1, last: true };
+    if (res === 'win' && window.MonoLV) {
+      pendingNext = true;
+      overlay(true, lv.last ? '🏆 خلصت كل المستويات!' : 'خلصت المستوى ' + lv.n,
+        lv.last ? 'كسبت آخر خصم — صحتك ' + Math.ceil(P.hp) : 'الخصم اللي بعده أصعب — صحتك ' + Math.ceil(P.hp),
+        lv.last ? 'من الأول' : 'المستوى اللي بعده ›');
+      return;
+    }
+    pendingNext = false;
     const title = res === 'win' ? 'كسبت!' : res === 'lose' ? 'خسرت' : 'تعادل';
     const sub = res === 'win' ? P.ch.name + ' كسب · صحتك ' + Math.ceil(P.hp) + ' من ' + P.maxHp
-      : res === 'lose' ? 'الكمبيوتر (' + A.ch.name + ') كسب · فاضل له ' + Math.ceil(A.hp)
+      : res === 'lose' ? 'الكمبيوتر (' + A.ch.name + ') كسب · فاضل له ' + Math.ceil(A.hp) + ' · المستوى ' + lv.n
       : 'الوقت خلص وصحتكم زي بعض';
-    overlay(true, title, sub, 'تاني');
+    overlay(true, title, sub, 'جرّب المستوى تاني');
+  }
+
+  function advanceLevel() {
+    if (!window.MonoLV) return;
+    const lv = window.MonoLV.cfg('fight');
+    if (lv.last) window.MonoLV.reset('fight'); else window.MonoLV.next('fight');
+    const nd = window.MonoLV.cfg('fight').diff;
+    diff = nd; writeDiff(diff); paintBadge();
+    pendingNext = false;
   }
 
   function puff(x, y, n, c) {
@@ -1199,7 +1219,11 @@ const FIGHT = (function () {
       el.onclick = () => { diff = Number(el.dataset.ft); writeDiff(diff); paintBadge(); };
     });
     const ob = q('ftOvBtn');
-    if (ob) ob.onclick = () => { if (window.setActiveGame) window.setActiveGame('fight'); startMatch(selIdx); };
+    if (ob) ob.onclick = () => {
+      if (window.setActiveGame) window.setActiveGame('fight');
+      if (pendingNext) advanceLevel();
+      startMatch(selIdx);
+    };
     /* دوس على الحلبة = نطة */
     const cv = q('ftCanvas');
     if (cv && !cv.__jumpBound) {
