@@ -44,7 +44,7 @@ const SHIFT = (function () {
   let wave = 0, mode = 'idle', spawnQ = [], spawnT = 0, clearT = 0, banner = '', bannerT = 0;
   let unlocked = 2, sel = 0, score = 0, shake = 0, raf = 0, last = 0, acc = 0, tAcc = 0;
   let diff = readDiff();
-  let meteorCd = 0, boltCd = 0, crackT = 0, waterT = 0, swarmT = 0, bolts = [], cracks = [], meteors = [], shockT = 0, iceT = 0, minions = [], rocks = [], clones = [];
+  let elecCracks = [], meteorCd = 0, boltCd = 0, crackT = 0, waterT = 0, swarmT = 0, bolts = [], cracks = [], meteors = [], shockT = 0, iceT = 0, minions = [], rocks = [], clones = [];
   let stopT = 0, confuseT = 0, flashT = 0, flashC = '#FDE68A';   /* قدرات: إيقاف زمن، تخبيط بعض، وميض */
   const keys = { left: false, right: false };
   const IMG = {};
@@ -323,6 +323,12 @@ const SHIFT = (function () {
     }},
     electric: { name: 'حقل كهربي وبرق', run: () => {
       P.elecT = 10; flashT = 0.5; flashC = '#EAB308'; shake = 8;
+      elecCracks = [];
+      for (let i = 0; i < 9; i++) {
+        let cx = (i / 8) * VW, cy = 0, pts = [[cx, cy]];
+        for (let k = 0; k < 4; k++) { cx += (Math.random() - 0.5) * 46; cy += (Math.random() - 0.5) * 14; pts.push([cx, cy]); }
+        elecCracks.push(pts);
+      }
       for (let i = 0; i < 20; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 140, y: GROUND - Math.random() * 60, vx: (Math.random() - 0.5) * 100, vy: -40 - Math.random() * 90, life: 0.5, c: '#FDE047' });
     }},
     insect: { name: 'سرب ووحوش حشرات', run: () => {
@@ -1347,14 +1353,26 @@ const SHIFT = (function () {
       ctx.beginPath(); ctx.ellipse(P.x, GROUND - 10, 110, 22, 0, 0, 6.3); ctx.fill();
       ctx.restore();
     }
-    if (P && P.elecT > 0) {                /* الحقل الكهربي */
+    if (P && P.elecT > 0) {                /* الحقل الكهربي على كل الأرض */
       ctx.save();
-      ctx.globalAlpha = 0.18 + 0.1 * Math.abs(Math.sin(tAcc * 12));
-      ctx.strokeStyle = '#EAB308'; ctx.lineWidth = 3.5;
-      ctx.beginPath(); ctx.ellipse(P.x, GROUND - 8, 182, 36, 0, 0, 6.3); ctx.stroke();
-      ctx.globalAlpha = 0.12 + 0.08 * Math.abs(Math.sin(tAcc * 12));
-      ctx.fillStyle = '#FDE047';
-      ctx.beginPath(); ctx.ellipse(P.x, GROUND - 8, 182, 36, 0, 0, 6.3); ctx.fill();
+      ctx.globalAlpha = 0.16 + 0.08 * Math.abs(Math.sin(tAcc * 10));
+      ctx.fillStyle = '#FACC15';
+      ctx.fillRect(0, GROUND - 74, VW, 84);
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = '#FDE047'; ctx.lineWidth = 3.5; ctx.lineJoin = 'round';
+      ctx.shadowColor = '#FACC15'; ctx.shadowBlur = 12;
+      elecCracks.forEach(pts => {
+        ctx.beginPath(); ctx.moveTo(pts[0][0], GROUND - 2 + pts[0][1]);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], GROUND - 2 + pts[i][1]);
+        ctx.stroke();
+      });
+      ctx.shadowBlur = 0;
+      for (let i = 0; i < 3; i++) {
+        const kk = ((tAcc * 0.7 + i * 0.33) % 1);
+        ctx.globalAlpha = 0.6 * (1 - kk);
+        ctx.strokeStyle = '#FDE047'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.ellipse(P.x, GROUND - 6, 40 + kk * VW * 0.6, 12 + kk * 30, 0, 0, 6.3); ctx.stroke();
+      }
       ctx.restore();
     }
     if (rocks.length) {                     /* حجارة متطايرة */
