@@ -743,19 +743,22 @@ const MEM_STATS = (c) => 'memstats:' + c;
 const MEM_PAIRS = 6;
 const MEM_FACES = ['🎯', '🚀', '🍕', '🎸', '🐙', '🌵', '🧊', '🦊'];
 
+/* صور البراندات مستضافة في ريبو MONO على GitHub Pages (تشغيل أوفلاين مش مطلوب هنا — البوت بيبعتها كصورة) */
+const BRAND_IMG_BASE = 'https://marwanmetowlly.github.io/MONO/brands/';
+
 const BRAND_QS = [
-  { q: 'مين البراند اللي شعاره «Just Do It»؟', o: ['Nike', 'Adidas', 'Puma', 'Reebok'], a: 0, w: 'Nike — الشعار طلع سنة 1988 من وكالة Wieden+Kennedy وبقى أشهر شعار رياضي في العالم.' },
-  { q: 'مين البراند اللي شعاره «Think Different»؟', o: ['Samsung', 'Apple', 'Sony', 'Microsoft'], a: 1, w: 'Apple — حملة 1997 اللي رجّعت الشركة للسوق بعد ما كانت قريبة من الإفلاس.' },
-  { q: 'مين البراند اللي شعاره «I\'m lovin\' it»؟', o: ['Burger King', 'KFC', 'McDonald\'s', 'Pizza Hut'], a: 2, w: 'McDonald\'s — الشعار بدأ سنة 2003 وكان أول حملة عالمية موحّدة لكل الفروع.' },
-  { q: 'مين البراند اللي شعاره «Because You\'re Worth It»؟', o: ['L\'Oréal', 'Nivea', 'Dove', 'Maybelline'], a: 0, w: 'L\'Oréal — الجملة كتبتها Ilon Specht سنة 1971 وكانت من أوائل إعلانات التجميل اللي بتكلم الست مباشرة.' },
-  { q: 'مين البراند اللي شعاره «Impossible Is Nothing»؟', o: ['Nike', 'Adidas', 'Under Armour', 'Asics'], a: 1, w: 'Adidas — الحملة بدأت 2004 وربطت البراند بفكرة تحدّي المستحيل.' },
-  { q: 'مين البراند اللي شعاره «Finger Lickin\' Good»؟', o: ['KFC', 'Domino\'s', 'Subway', 'Hardee\'s'], a: 0, w: 'KFC — الجملة عمرها أكتر من ٦٠ سنة ولسه مستخدمة لحد دلوقتي.' },
-  { q: 'مين البراند اللي شعاره «Connecting People»؟', o: ['Motorola', 'Siemens', 'Nokia', 'Ericsson'], a: 2, w: 'Nokia — شعار التسعينات اللي بقى مرادف للموبايل في جيل كامل.' },
-  { q: 'مين البراند اللي شعاره «A Diamond Is Forever»؟', o: ['Tiffany', 'De Beers', 'Cartier', 'Pandora'], a: 1, w: 'De Beers — كتبتها Frances Gerety سنة 1947 وخلّت الدايموند هدية الزواج الأساسية.' },
-  { q: 'مين البراند اللي شعاره «There are some things money can\'t buy»؟', o: ['Visa', 'Mastercard', 'American Express', 'PayPal'], a: 1, w: 'Mastercard — حملة «Priceless» بدأت 1997 وفضلت شغالة سنين طويلة.' },
-  { q: 'مين البراند اللي شعاره «Red Bull gives you wings»؟', o: ['Monster', 'Red Bull', 'Gatorade', 'Powerade'], a: 1, w: 'Red Bull — الشعار مرتبط باستراتيجية المحتوى والرعايات مش بالإعلان المباشر.' },
-  { q: 'مين البراند اللي شعاره «The Ultimate Driving Machine»؟', o: ['Mercedes', 'Audi', 'BMW', 'Lexus'], a: 2, w: 'BMW — الشعار ظهر في السبعينات وبيعتمد على فكرة إن العربية متعة سواقة مش رفاهية بس.' },
-  { q: 'مين البراند اللي شعاره «Vorsprung durch Technik»؟', o: ['Audi', 'Volkswagen', 'Porsche', 'Opel'], a: 0, w: 'Audi — بالألماني معناها «التقدّم بالتكنولوجيا»، واستخدمتها أودي من السبعينات.' }
+  { q: 'مين البراند اللي شعاره «Just Do It»؟', img: 'nike.png', o: ['Nike', 'Adidas', 'Puma', 'Reebok'], a: 0, w: 'Nike — الشعار طلع سنة 1988 من وكالة Wieden+Kennedy وبقى أشهر شعار رياضي في العالم.' },
+  { q: 'مين البراند اللي شعاره «Think Different»؟', img: 'apple.png', o: ['Samsung', 'Apple', 'Sony', 'Microsoft'], a: 1, w: 'Apple — حملة 1997 اللي رجّعت الشركة للسوق بعد ما كانت قريبة من الإفلاس.' },
+  { q: 'مين البراند اللي شعاره «I\'m lovin\' it»؟', img: 'mcdonalds.png', o: ['Burger King', 'KFC', 'McDonald\'s', 'Pizza Hut'], a: 2, w: 'McDonald\'s — الشعار بدأ سنة 2003 وكان أول حملة عالمية موحّدة لكل الفروع.' },
+  { q: 'مين البراند اللي شعاره «Taste the Feeling»؟', img: 'cocacola.png', o: ['Pepsi', 'Coca-Cola', 'Sprite', 'Fanta'], a: 1, w: 'Coca-Cola — حملة 2016 اللي وحّدت كل براندات الشركة تحت شعار واحد.' },
+  { q: 'مين البراند اللي شعاره «Impossible Is Nothing»؟', img: 'adidas.png', o: ['Nike', 'Adidas', 'Under Armour', 'Asics'], a: 1, w: 'Adidas — الحملة بدأت 2004 وربطت البراند بفكرة تحدّي المستحيل.' },
+  { q: 'مين البراند اللي شعاره «Finger Lickin\' Good»؟', img: 'kfc.png', o: ['KFC', 'Domino\'s', 'Subway', 'Hardee\'s'], a: 0, w: 'KFC — الجملة عمرها أكتر من ٦٠ سنة ولسه مستخدمة لحد دلوقتي.' },
+  { q: 'مين البراند اللي شعاره «Do What You Can\'t»؟', img: 'samsung.png', o: ['Sony', 'LG', 'Samsung', 'Huawei'], a: 2, w: 'Samsung — حملة 2016 اللي ركزت على كسر حدود الممكن في التكنولوجيا.' },
+  { q: 'مين البراند اللي شعاره «The Best or Nothing»؟', img: 'mercedes.png', o: ['BMW', 'Audi', 'Mercedes-Benz', 'Lexus'], a: 2, w: 'Mercedes-Benz — الشعار اتقال سنة 2010 وبيعبر عن فلسفة الشركة في الجودة.' },
+  { q: 'مين البراند اللي شعاره «There are some things money can\'t buy»؟', img: 'mastercard.png', o: ['Visa', 'Mastercard', 'American Express', 'PayPal'], a: 1, w: 'Mastercard — حملة «Priceless» بدأت 1997 وفضلت شغالة سنين طويلة.' },
+  { q: 'مين البراند اللي شعاره «See What\'s Next»؟', img: 'netflix.png', o: ['Disney+', 'Netflix', 'Prime Video', 'HBO Max'], a: 1, w: 'Netflix — الشعار بيبيع فكرة إن فيه حاجة جديدة دايمًا جاية.' },
+  { q: 'مين البراند اللي شعاره «The Ultimate Driving Machine»؟', img: 'bmw.png', o: ['Mercedes', 'Audi', 'BMW', 'Lexus'], a: 2, w: 'BMW — الشعار ظهر في السبعينات وبيعتمد على فكرة إن العربية متعة سواقة مش رفاهية بس.' },
+  { q: 'مين البراند اللي شعاره «Vorsprung durch Technik»؟', img: 'audi.png', o: ['Audi', 'Volkswagen', 'Porsche', 'Opel'], a: 0, w: 'Audi — بالألماني معناها «التقدّم بالتكنولوجيا»، واستخدمتها أودي من السبعينات.' }
 ];
 
 const EMOJI_QS = [
@@ -867,11 +870,15 @@ async function quizStart(env, chatId, kind) {
   const it = conf.bank[qid];
   const stt = await quizStats(env, chatId, kind);
   const kb = { inline_keyboard: order.map((oi, pos) => ([{ text: CHAL_LETTERS[pos] + ') ' + it.o[oi], callback_data: conf.cb + ':' + qid + ':' + pos }])) };
-  const sent = await tg(env, 'sendMessage', {
-    chat_id: chatId,
-    text: conf.title + '\n\n' + it.q + '\n\nاختار الإجابة الصح.' + quizStatsSuffix(stt),
-    reply_markup: kb
-  }).catch(() => null);
+  const qText = conf.title + '\n\n' + it.q + '\n\nاختار الإجابة الصح.' + quizStatsSuffix(stt);
+  const sent = await (it.img
+    ? tg(env, 'sendPhoto', {
+        chat_id: chatId,
+        photo: BRAND_IMG_BASE + it.img,
+        caption: qText,
+        reply_markup: kb
+      }).catch(() => tg(env, 'sendMessage', { chat_id: chatId, text: qText, reply_markup: kb }).catch(() => null))
+    : tg(env, 'sendMessage', { chat_id: chatId, text: qText, reply_markup: kb }).catch(() => null));
   if (sent && sent.message_id) {
     st.msgId = sent.message_id;
     try { await env.MONO_KV.put(conf.state(chatId), JSON.stringify(st), { expirationTtl: 86400 }); } catch (e) {}
