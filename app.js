@@ -64,7 +64,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '140';
+const APP_V = '141';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -439,6 +439,8 @@ function avHTML(a, size) {
 }
 
 /* ---------- أصوات الجهاز ---------- */
+/* ElevenLabs مقفول (قرار مروان ٢١ ديسمبر ٢٠٢٦): مش بيظهر في قايمة أصوات الوكلاء ومش بيتستخدم في المكالمة. */
+const EL_OFF = true;
 let ttsSeq = 0, ttsId = '';
 let _voices = [];
 
@@ -504,7 +506,7 @@ function voiceRows(sel) {
   const pre = (typeof GM_VOICES !== 'undefined' ? GM_VOICES : []);
   const preG = (typeof gmPreGender === 'function' ? gmPreGender() : {});
   const elOn = (typeof eReady === 'function' && typeof eVoiceList === 'function') ? eReady() : false;
-  const elVoices = elOn ? (eVoiceList() || []) : [];
+  const elVoices = (EL_OFF || !elOn) ? [] : (eVoiceList() || []);
   const devG = n => (/\bfemale\b/i.test(n) ? 'أنثى' : (/\bmale\b/i.test(n) ? 'ذكر' : ''));
   const row = (value, name, meta, on) => `<button type="button" class="vrow${on ? ' on' : ''}" data-act="pickVoice" data-v="${esc(value)}">` +
     `<span class="vtxt"><span class="vname">${esc(name)}</span>${meta ? `<span class="vmeta">${esc(meta)}</span>` : ''}</span>` +
@@ -638,9 +640,9 @@ function ttsChunks(text, max) {
 
 /* بيقرا نص بصوت وكيل معيّن، وبينده onDone لما يخلص أو يتوقف */
 function say(text, a, onDone) {
-  const vsel = String((a && a.voice) || '');
+  let vsel = String((a && a.voice) || '');
   if (vsel.indexOf('gm:') === 0) return gmSay(text, a, onDone);
-  if (vsel.indexOf('el:') === 0) return elSay(text, a, onDone);
+  if (vsel.indexOf('el:') === 0) { if (EL_OFF) vsel = ''; else return elSay(text, a, onDone); }
   if (!('speechSynthesis' in window)) { toast('الصوت مش متاح على الجهاز ده'); if (onDone) onDone(); return; }
   const parts = ttsChunks(text);
   if (!parts.length) { if (onDone) onDone(); return; }
@@ -651,7 +653,9 @@ function say(text, a, onDone) {
   const callLang = String(window.__callLang || '');
   const callVoice = callLang ? (list.find(x => String(x.lang || '').toLowerCase().indexOf(callLang.slice(0, 2).toLowerCase()) === 0 && x.localService) ||
     list.find(x => String(x.lang || '').toLowerCase().indexOf(callLang.slice(0, 2).toLowerCase()) === 0) || null) : null;
-  const v = callVoice || chosen || egVoice || list.find(x => /^ar/i.test(x.lang)) || list[0] || null;
+  /* اختيار صوت المكالمة بالاسم (v141): لو محدد، هو الأول قبل أي حاجة */
+  const forced = window.__callVoiceURI ? (list.find(x => x.voiceURI === window.__callVoiceURI) || null) : null;
+  const v = forced || callVoice || chosen || egVoice || list.find(x => /^ar/i.test(x.lang)) || list[0] || null;
   const arabic = /[\u0600-\u06FF]/.test(String(text || ''));
   const pitch = (a && a.pitch) ? Number(a.pitch) : 1;
   const my = ttsSeq;
@@ -661,7 +665,8 @@ function say(text, a, onDone) {
     if (i >= parts.length) { if (onDone) onDone(); return; }
     const u = new SpeechSynthesisUtterance(parts[i++]);
     try {
-      if (callVoice) { u.voice = callVoice; u.lang = callVoice.lang; }
+      if (forced) { u.voice = forced; u.lang = forced.lang; }
+      else if (callVoice) { u.voice = callVoice; u.lang = callVoice.lang; }
       else if (chosen) { u.voice = chosen; u.lang = chosen.lang; }
       else if (v && /^ar/i.test(v.lang)) { u.voice = v; u.lang = v.lang; }
       else u.lang = arabic ? 'ar' : (v ? v.lang : 'ar-EG');

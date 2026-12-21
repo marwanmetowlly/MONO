@@ -606,3 +606,37 @@ button{touch-action:manipulation}
 .vc-lang-code{font-size:11.5px;color:var(--muted);direction:ltr}
 .vc-lang-on{color:var(--blue);font-weight:700}
 .vc-note{font-size:12px;margin:10px 2px 0;line-height:1.6}
+
+/* ---------- v141: إعداد الصوت قبل المكالمة ---------- */
+.vc-setup{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;gap:10px;
+  background:var(--bg);padding:14px 14px calc(14px + env(safe-area-inset-bottom));overflow:auto}
+.vc-setup.hidden{display:none}
+.vc-setup-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:0 0 auto}
+.vc-setup-head b{font-size:16.5px}
+.vc-setup-lang{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;flex:0 0 auto;
+  padding:11px 13px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);
+  font-family:inherit;font-size:14px;cursor:pointer}
+.vc-setup-lang-l{font-size:11.5px;color:var(--muted)}
+.vc-sec{display:flex;flex-direction:column;gap:7px;flex:0 0 auto}
+.vc-lab{font-size:11.5px;color:var(--muted);font-weight:600}
+.vc-chips{display:flex;flex-wrap:wrap;gap:7px}
+.vc-chip{padding:8px 13px;border:1px solid var(--line);border-radius:99px;background:var(--card);
+  color:var(--ink);font-family:inherit;font-size:13px;cursor:pointer}
+.vc-chip.on{border-color:var(--blue);background:rgba(47,107,255,.10);color:var(--blue);font-weight:700}
+.vc-vlist{flex:1 1 auto;min-height:120px;overflow:auto;border:1px solid var(--line);border-radius:14px;
+  padding:6px;display:flex;flex-direction:column;gap:4px;-webkit-overflow-scrolling:touch}
+.vc-vrow{display:flex;align-items:center;gap:10px;width:100%;text-align:start;padding:10px 11px;
+  border:1px solid transparent;border-radius:11px;background:transparent;color:var(--ink);
+  font-family:inherit;cursor:pointer}
+.vc-vrow.on{border-color:var(--blue);background:rgba(47,107,255,.08)}
+.vc-vtxt{display:flex;flex-direction:column;line-height:1.3;min-width:0;flex:1}
+.vc-vname{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vc-vmeta{font-size:11.5px;color:var(--muted)}
+.vc-vchk{color:var(--blue);font-weight:700;opacity:0}
+.vc-vrow.on .vc-vchk{opacity:1}
+.vc-vempty{padding:14px 10px;font-size:12.5px;color:var(--muted);line-height:1.7}
+.vc-setup-actions{display:flex;flex-direction:column;gap:8px;flex:0 0 auto}
+.vc-sample{padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);
+  font-family:inherit;font-size:14px;cursor:pointer}
+.vc-sample:disabled{opacity:.6}
+.vc-go{padding:14px;font-size:15px;border-radius:14px}

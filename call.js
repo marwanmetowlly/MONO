@@ -1,5 +1,5 @@
 'use strict';
-/* MONO — مكالمة صوتية مستمرة مع وكيل (نسخة ١٣٩).
+/* MONO — مكالمة صوتية مستمرة مع وكيل (نسخة ١٤١: إعداد الصوت قبل المكالمة + مزوّدين قابلين للتبديل).
    تفتح المكالمة → الوكيل بيسلم بصوته → بيتسمع تلقائيًا → تسكت → يبعت النص → يرد بصوت → يرجع يسمع لوحده.
    مفيش ElevenLabs ولا رصيد: التعرف على الكلام من المتصفح (Web Speech) والصوت من أصوات الجهاز (speechSynthesis). */
 
@@ -20,6 +20,246 @@ const CALL_MIC = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="t
 const CALL_MUTE = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" focusable="false"><path fill="currentColor" d="M3.3 4.7 4.7 3.3l16 16-1.4 1.4-4.1-4.1A7 7 0 0 1 13 17.92V21h-2v-3.08A7 7 0 0 1 5 11h2a5 5 0 0 0 7.6 4.3l-1.5-1.5A3 3 0 0 1 9 11V9.8L3.3 4.7zM15 6v5.2L9.9 6.1A3 3 0 0 1 15 6z"/></svg>';
 const CALL_END = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.956.956 0 0 1-.29-.7c0-.28.11-.53.29-.71C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .27-.11.52-.29.7l-2.48 2.48a.996.996 0 0 1-1.41 0 11.6 11.6 0 0 0-2.66-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg>';
 
+/* ---------- الصوت قبل المكالمة (v141) ----------
+   كل مزوّد صوت عنصر واحد في CALL_PROVIDERS، والترتيب هو ترتيب التجربة:
+   أول مزوّد متاح → اللي بعده → صوت الجهاز في الآخر دايماً.
+   أي مزوّد جديد = عنصر واحد هنا وبس (on = متاح؟ / voices = قايمة الأصوات / say = بيرجّع Promise<true|false>). */
+const CALL_PROV_KEY = 'mono_call_prov';
+const CALL_GENDER_KEY = 'mono_call_gender';
+const CALL_VOICE_KEY = 'mono_call_v_';
+const CALL_HF_KEY = 'mono_hf_tts';        // {url, voices:[{id,name,gender,meta}]} — بيتظبط لما مزوّد HF يبقى جاهز
+const CALL_SAMPLE = 'أهلاً يا مروان، أنا معاك في المكالمة. قولي هنشتغل على إيه النهارده؟';
+const CALL_GENDERS = [['all', 'الكل'], ['male', 'راجل'], ['female', 'بنت']];
+/* جنس أصوات Gemini الجاهزة — من صفحة جوجل نفسها، وبيتغلّب عليه اللي بييجي من مكتبة الأصوات */
+const GM_F = ['Achernar', 'Aoede', 'Autonoe', 'Callirrhoe', 'Despina', 'Erinome', 'Gacrux', 'Kore', 'Laomedeia', 'Leda', 'Pulcherrima', 'Sulafat', 'Vindemiatrix', 'Zephyr'];
+const GM_M = ['Achird', 'Algenib', 'Algieba', 'Alnilam', 'Charon', 'Enceladus', 'Fenrir', 'Iapetus', 'Orus', 'Puck', 'Rasalgethi', 'Sadachbia', 'Sadaltager', 'Schedar', 'Umbriel', 'Zubenelgenubi'];
+
+const CALL_PROVIDERS = [
+  /* def:true = المرشّح الافتراضي لو متاح (الأولوية الأولى في الاختيار، والترتيب فوق هو ترتيب الاحتياط) */
+  { id: 'hf', name: 'صوت سريع', def: true, on: () => !!callHfConf(), voices: callHfVoices, say: callHfSay },
+  { id: 'gemini', name: 'Gemini', def: false, on: () => (typeof srvLinked === 'function' && srvLinked()), voices: callGmVoices, say: callGmSay },
+  { id: 'device', name: 'صوت الجهاز', def: true, on: () => true, voices: callDevVoices, say: callDevSay }
+];
+
+function callHfConf() {
+  try { const c = JSON.parse(localStorage.getItem(CALL_HF_KEY) || 'null'); if (c && c.url) return c; } catch (e) {}
+  return null;
+}
+function callHfVoices() {
+  const c = callHfConf();
+  return ((c && c.voices) || []).map(v => ({
+    id: String(v.id || v.name || ''), name: String(v.name || v.id || ''),
+    gender: gmLabelGender(v.gender), meta: String(v.meta || '')
+  })).filter(v => v.id);
+}
+async function callHfSay(text, voice) {
+  const c = callHfConf();
+  if (!c || !c.url) return false;
+  try {
+    const r = await fetch(c.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: String(text || ''), voice: voice || '' }) });
+    if (!r.ok) return false;
+    const blob = await r.blob();
+    if (!blob || !blob.size) return false;
+    return await gmPlay(blob);
+  } catch (e) { return false; }
+}
+function gmLabelGender(g) {
+  const v = String(g || '').toLowerCase();
+  if (v === 'male' || v === 'راجل' || v === 'ذكر') return 'راجل';
+  if (v === 'female' || v === 'بنت' || v === 'أنثى') return 'بنت';
+  return '';
+}
+function callGmGender(name) {
+  const live = (typeof gmPreGender === 'function' ? (gmPreGender() || {}) : {}) || {};
+  const hit = gmLabelGender(live[name]);
+  if (hit) return hit;
+  if (GM_M.indexOf(name) !== -1) return 'راجل';
+  if (GM_F.indexOf(name) !== -1) return 'بنت';
+  return '';
+}
+function callGmVoices() {
+  const pre = (typeof GM_VOICES !== 'undefined' ? GM_VOICES : []);
+  return pre.map(v => ({ id: v[0], name: v[0], gender: callGmGender(v[0]), meta: v[1] }));
+}
+function callDevVoices() {
+  const all = (typeof loadVoices === 'function' ? loadVoices() : []) || [];
+  const p = String(callLang()).slice(0, 2).toLowerCase();
+  const hits = all.filter(v => String(v.lang || '').toLowerCase().indexOf(p) === 0);
+  const use = hits.length ? hits : all;
+  const g = n => (/\bfemale\b/i.test(n) ? 'بنت' : (/\bmale\b/i.test(n) ? 'راجل' : ''));
+  return use.map(v => ({ id: v.voiceURI, name: v.name, gender: g(v.name), meta: (typeof vLang === 'function' ? vLang(v.lang) : v.lang) || v.lang }));
+}
+function callProvId() {
+  const live = CALL_PROVIDERS.filter(p => p.on());
+  const saved = localStorage.getItem(CALL_PROV_KEY);
+  const hit = live.find(p => p.id === saved);
+  if (hit) return hit.id;
+  /* الافتراضي = أول مزوّد متاح معلّم def (صوت الجهاز فوري، أو مزوّد HF لو اشتغل) — مش أول عنصر في الترتيب */
+  const pref = live.find(p => p.def);
+  return (pref || live[live.length - 1] || CALL_PROVIDERS[CALL_PROVIDERS.length - 1]).id;
+}
+function callProvObj(id) { return CALL_PROVIDERS.find(p => p.id === (id || callProvId())) || CALL_PROVIDERS[CALL_PROVIDERS.length - 1]; }
+function callGender() { const g = localStorage.getItem(CALL_GENDER_KEY); return ['all', 'male', 'female'].indexOf(g) !== -1 ? g : 'all'; }
+function callVoicesOf(p) {
+  const g = callGender();
+  const all = (p.voices() || []);
+  if (g === 'all') return all;
+  return all.filter(v => v.gender === (g === 'male' ? 'راجل' : 'بنت'));
+}
+function callVoiceOf(p) {
+  p = p || callProvObj();
+  const saved = localStorage.getItem(CALL_VOICE_KEY + p.id) || '';
+  const all = p.voices() || [];
+  if (saved && all.some(v => v.id === saved)) return saved;
+  const shown = callVoicesOf(p);
+  return (shown[0] || all[0] || {}).id || '';
+}
+function callVoiceName(p, id) {
+  const v = ((p || callProvObj()).voices() || []).find(x => x.id === (id || callVoiceOf(p)));
+  return v ? v.name : '';
+}
+function callChain() {
+  const live = CALL_PROVIDERS.filter(p => p.on());
+  const first = live.find(p => p.id === callProvId()) || live[0];
+  /* اللي بعده في الترتيب، وصوت الجهاز في الآخر دايماً — ولو هو نفسه المختار، يبقى لوحده */
+  return [first].concat(live.filter(p => p !== first && p.id !== 'device'), live.filter(p => p !== first && p.id === 'device'));
+}
+
+/* كل مزوّد بيرجّع Promise<true|false> بعد ما الصوت يخلص (مش أول ما يبدأ) */
+function callDevSay(text, voice) {
+  return new Promise(res => {
+    if (!('speechSynthesis' in window)) return res(false);
+    const prev = window.__callVoiceURI;
+    window.__callVoiceURI = voice || '';
+    let fin = false;
+    const done = ok => { if (fin) return; fin = true; window.__callVoiceURI = prev; res(ok); };
+    try { say(text, { voice: voice || '' }, () => done(true)); } catch (e) { return done(false); }
+    setTimeout(() => done(true), 4000 + String(text || '').length * 170);   // أمان لو onend مش جاي
+  });
+}
+async function callGmSay(text, voice) {
+  if (typeof srvLinked === 'function' && !srvLinked()) return false;
+  const parts = (typeof ttsChunks === 'function' ? ttsChunks(text) : [String(text || '')]);
+  const models = (typeof gmAgentModels === 'function' ? (gmAgentModels() || []) : []);
+  for (const part of parts) {
+    let blob = null;
+    for (const m of models) {
+      try { blob = await gmTts(part, '', m, voice); break; }
+      catch (e) {
+        const st = Number((String((e && e.message) || '').match(/\((\d{3})\)/) || [])[1] || 0);
+        if (st === 429 || st === 400 || st === 403) break;   // حصة/طلب مرفوض: مش هنعيد على كل موديل
+      }
+    }
+    if (!blob) return false;
+    const played = await gmPlay(blob);
+    if (!played) return false;
+  }
+  return true;
+}
+
+/* بيتكلم بالصوت المختار، ولو وقع بينزل للمزوّد اللي بعده لحد صوت الجهاز */
+async function callSpeak(text) {
+  const chain = callChain();
+  for (let i = 0; i < chain.length; i++) {
+    const p = chain[i];
+    let ok = false;
+    try { ok = await p.say(text, callVoiceOf(p)); } catch (e) { ok = false; }
+    if (ok) return true;
+    if (i < chain.length - 1) callStatus('الصوت مش متاح — بجرّب ' + chain[i + 1].name + '…');
+  }
+  return false;
+}
+
+function callVoiceLabelPaint() {
+  const el = document.getElementById('vcVoice');
+  if (!el) return;
+  const p = callProvObj();
+  const n = callVoiceName(p);
+  el.textContent = '🔊 ' + (n ? n + ' · ' + p.name : p.name);
+}
+
+function callDevHasLang() {
+  const p = String(callLang()).slice(0, 2).toLowerCase();
+  return (((typeof loadVoices === 'function' ? loadVoices() : []) || [])).some(v => String(v.lang || '').toLowerCase().indexOf(p) === 0);
+}
+function callSetupNote(p) {
+  const all = (p.voices() || []);
+  if (p.id === 'gemini') return 'Gemini بياخد حوالي ٨ ثواني للرد وبيستهلك حصة يومية. لو الحصة خلصت بيرجع لصوت الجهاز لوحده.';
+  if (p.id === 'device') {
+    if (!all.length) return 'مفيش أي صوت على الجهاز — نزّل صوت من إعدادات الجهاز، أو اختار مزوّد تاني.';
+    if (!callDevHasLang()) return 'الجهاز مش منزّل صوت للغة «' + callLangObj().name + '» — الاستماع شغال، بس النطق هيطلع بصوت افتراضي. نزّل صوت من إعدادات الجهاز أو اختار مزوّد تاني.';
+    return 'أصوات جهازك فورية ومجانية، من غير إنترنت ولا حصة.';
+  }
+  return 'مزوّد سريع ومجاني. لو وقف، بنرجع للمزوّد اللي بعده ولصوت الجهاز في الآخر.';
+}
+
+function callSetupPaint() {
+  if (!CL) return;
+  const live = CALL_PROVIDERS.filter(p => p.on());
+  const cur = callProvId();
+  const pEl = document.getElementById('vcProv');
+  if (pEl) pEl.innerHTML = live.map(p => '<button class="vc-chip' + (p.id === cur ? ' on' : '') + '" data-cact="vprov" data-id="' + p.id + '">' + esc(p.name) + '</button>').join('');
+  const gEl = document.getElementById('vcGen');
+  if (gEl) gEl.innerHTML = CALL_GENDERS.map(x => '<button class="vc-chip' + (callGender() === x[0] ? ' on' : '') + '" data-cact="vgen" data-g="' + x[0] + '">' + x[1] + '</button>').join('');
+  const p = callProvObj(cur);
+  const sel = callVoiceOf(p);
+  const list = callVoicesOf(p);
+  const vEl = document.getElementById('vcVoices');
+  if (vEl) {
+    vEl.innerHTML = list.length ? list.map(v =>
+      '<button class="vc-vrow' + (v.id === sel ? ' on' : '') + '" data-cact="vvoice" data-id="' + esc(v.id) + '">' +
+        '<span class="vc-vtxt"><span class="vc-vname">' + esc(v.name) + '</span>' +
+        ((v.gender || v.meta) ? '<span class="vc-vmeta">' + esc([v.gender, v.meta].filter(Boolean).join(' · ')) + '</span>' : '') +
+        '</span><span class="vc-vchk" aria-hidden="true">✓</span></button>').join('')
+      : '<div class="vc-vempty">مفيش أصوات بجنس «' + (callGender() === 'male' ? 'راجل' : 'بنت') + '» على ' + esc(p.name) + '. جرّب «الكل».</div>';
+  }
+  const note = document.getElementById('vcSetupNote');
+  if (note) note.textContent = callSetupNote(p);
+  const lEl = document.getElementById('vcSetupLang');
+  if (lEl) lEl.textContent = callLangObj().name;
+  callVoiceLabelPaint();
+}
+
+async function callSampleVoice() {
+  if (!CL) return;
+  const p = callProvObj();
+  const v = callVoiceOf(p);
+  const btn = document.querySelector('[data-cact="vsample"]');
+  const note = document.getElementById('vcSetupNote');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ بجهّز النموذج…'; }
+  if (note) note.textContent = p.id === 'device' ? 'بسمّعك صوت الجهاز…' : 'بجهّز النموذج من ' + p.name + '…';
+  let ok = false;
+  try { ok = await p.say(CALL_SAMPLE, v); } catch (e) { ok = false; }
+  if (btn) { btn.disabled = false; btn.textContent = '🔊 اسمع نموذج'; }
+  if (note) note.textContent = ok
+    ? 'ده صوت ' + (callVoiceName(p, v) || p.name) + ' — عايزه؟ اضغط «ابدأ المكالمة».'
+    : p.name + ' مش متاح دلوقتي — جرّب تاني، أو اختار مزوّد تاني أو صوت الجهاز.';
+  setTimeout(() => { if (CL) callSetupPaint(); }, 4000);
+}
+
+function callStartCall() {
+  if (!CL) return;
+  const st = document.getElementById('vcSetup');
+  if (st) st.classList.add('hidden');
+  callVoiceLabelPaint();
+  const a = agent(CL.agentId);
+  const greet = (typeof greetOf === 'function') ? greetOf(a) : '';
+  const startListening = () => {
+    if (!CL || CL.muted) return;
+    if (!callSupported()) { callShowType(true); callSetState('muted', 'المتصفح ده مش بيحوّل الكلام لنص — اكتب رسالتك تحت والوكيل هيرد بصوته.'); return; }
+    callStart();
+  };
+  if (greet) {
+    callSetState('speaking', 'بيسلم عليك…');
+    setTimeout(() => {
+      if (!CL) return;
+      callSpeak(greet).then(() => { if (CL) setTimeout(startListening, 250); });
+    }, 320);
+  } else {
+    setTimeout(startListening, 250);
+  }
+}
+
 let CL = null;   // { agentId, msgs, state, rec, final, interim, err, empties, muted, started }
 
 function callSupported() { return !!(window.SpeechRecognition || window.webkitSpeechRecognition); }
@@ -34,6 +274,7 @@ function callLangSet(code) {
   window.__callLang = code;
   callLangPaint();
   if (!CL) return;
+  if (document.getElementById('vcSetup') && !document.getElementById('vcSetup').classList.contains('hidden')) callSetupPaint();
   const l = callLangObj(code);
   const has = callVoiceFor(code);
   callSetState(CL.muted ? 'muted' : 'listening', 'لغة المكالمة: ' + l.name + (has ? '' : ' — الجهاز مش منزّل صوت للغة دي، هيتكلم بصوت افتراضي'));
@@ -54,7 +295,23 @@ function callEl() {
 }
 
 function callHTML(a) {
-  return `<div class="vc-top">
+  return `<div class="vc-setup" id="vcSetup">
+    <div class="vc-setup-head">
+      <b>إعداد المكالمة</b>
+      <button class="vc-x" data-cact="close" aria-label="اقفل">✕</button>
+    </div>
+    <button class="vc-setup-lang" data-cact="lang"><span id="vcSetupLang">مصري</span><span class="vc-setup-lang-l">اللغة</span></button>
+    <div class="vc-sec"><span class="vc-lab">الصوت</span><div class="vc-chips" id="vcProv"></div></div>
+    <div class="vc-sec"><span class="vc-lab">الجنس</span><div class="vc-chips" id="vcGen"></div></div>
+    <div class="vc-vlist" id="vcVoices"></div>
+    <p class="vc-note" id="vcSetupNote"></p>
+    <div class="vc-setup-actions">
+      <button class="vc-sample" data-cact="vsample">🔊 اسمع نموذج</button>
+      <button class="primary vc-go" data-cact="vstart">ابدأ المكالمة</button>
+    </div>
+  </div>
+
+  <div class="vc-top">
     <div class="vc-who">
       ${avHTML(a, 34)}
       <div class="vc-who-txt">
@@ -112,31 +369,11 @@ function callOpen(agentId) {
   document.body.style.overflow = 'hidden';
   window.__callLang = callLang();
   callLangPaint();
-  callSetState('prep', 'بنجهّز المايك…');
-
-  if (!callSupported()) {
-    callShowType(true);
-    callSetState('muted', 'المتصفح ده مش بيحوّل الكلام لنص — اكتب رسالتك تحت والوكيل هيرد بصوته.');
-  }
-  if (!loadVoices().length) setTimeout(loadVoices, 400);
-
-  /* الوكيل بيسلّم بصوته، وبعدها المكالمة بتبدأ تسمع لوحدها */
-  const greet = (typeof greetOf === 'function') ? greetOf(a) : '';
-  const startListening = () => {
-    if (!CL || CL.muted) return;
-    if (!callSupported()) return;
-    callStart();
-  };
-  if (greet) {
-    callSetState('speaking', 'بيسلم عليك…');
-    setTimeout(() => {
-      if (!CL) return;
-      try { say(greet, a, () => { if (CL) setTimeout(startListening, 250); }); }
-      catch (e) { startListening(); }
-    }, 380);
-  } else {
-    setTimeout(startListening, 300);
-  }
+  callSetState('prep', 'اختار الصوت وابدأ المكالمة');
+  callSetupPaint();
+  if (!loadVoices().length) setTimeout(() => { loadVoices(); if (CL) callSetupPaint(); }, 400);
+  /* جنس أصوات Gemini بيتجاب من مكتبة جوجل — لو رجع، بنعيد رسم القايمة */
+  if (typeof gmLoadPrebuiltGenders === 'function') gmLoadPrebuiltGenders().then(() => { if (CL) callSetupPaint(); }).catch(() => {});
 }
 
 function callClose() {
@@ -320,7 +557,7 @@ function callSystem(a) {
   const p = proj();
   const lang = callLangObj(callLang());
   return (a.instructions || '') + '\n\nإنت دلوقتي في مكالمة صوتية مباشرة مع المستخدم. قواعد المكالمة:\n' +
-    '- ردودك بتتقرا بصوت عالي، فخلّيها قصيرة وطبيعية: جملة أو جملتين، وبحد أقصى ٤ جمل.\n' +
+    '- ردودك بتتقرا بصوت عالي، فخلّيها قصيرة وطبيعية: جملة أو جملتين، وبحد أقصى سطرين.\n' +
     '- مفيش ماركداون ولا عناوين ولا جداول ولا رموز — كلام عادي بس.\n' +
     '- لغة المكالمة المختارة: ' + lang.say + ' (' + lang.code + '). رد بنفس اللغة دي دايماً، حتى لو المستخدم كتب أو اتكلم بلغة تانية؛ ولو عربي اتكلم مصري بنبرة هادية.\n' +
     '- لو الطلب محتاج تفاصيل طويلة أو مخرج مكتوب، قول إنك تجهزه كمهمة في MONO بدل ما تقرا كل حاجة في المكالمة.\n' +
@@ -371,8 +608,10 @@ async function callSend(text) {
     callSetState('listening', 'بيسمعك… اتكلم عادي');
     if (callAuto() && !CL.muted && callSupported()) setTimeout(() => { if (CL && CL.state === 'listening' && !CL.muted) callStart(); }, 220);
   };
-  try { say(spoken, a, after); }
-  catch (e) { toast('الصوت مش متاح على الجهاز — الرد مكتوب قدامك'); after(); }
+  callSpeak(spoken).then(ok => {
+    if (!ok) toast('مفيش صوت متاح دلوقتي — الرد مكتوب قدامك');
+    after();
+  });
 }
 
 /* ---------- الكلام المتواصل (تجهيز/إيقاف) ---------- */
@@ -409,6 +648,11 @@ document.addEventListener('click', e => {
   if (act === 'lang') { const sh = document.getElementById('vcSheet'); if (sh) { callLangPaint(); sh.classList.remove('hidden'); } return; }
   if (act === 'langclose') { const sh = document.getElementById('vcSheet'); if (sh) sh.classList.add('hidden'); return; }
   if (act === 'langset') { callLangSet(el.dataset.code); const sh = document.getElementById('vcSheet'); if (sh) sh.classList.add('hidden'); return; }
+  if (act === 'vprov') { localStorage.setItem(CALL_PROV_KEY, el.dataset.id); callSetupPaint(); return; }
+  if (act === 'vgen') { localStorage.setItem(CALL_GENDER_KEY, el.dataset.g); callSetupPaint(); return; }
+  if (act === 'vvoice') { localStorage.setItem(CALL_VOICE_KEY + callProvId(), el.dataset.id); callSetupPaint(); return; }
+  if (act === 'vsample') return callSampleVoice();
+  if (act === 'vstart') return callStartCall();
   if (act === 'save') return callSave();
   if (act === 'send') {
     const i = document.getElementById('callInput');
