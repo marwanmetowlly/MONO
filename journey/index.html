@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>حول العالم في ٨٠ يوم</title>
+<style>
+@font-face{font-family:'Cairo';font-style:normal;font-weight:400 700;font-display:swap;src:url('../fonts/cairo-arabic.woff2') format('woff2')}
+</style>
+<link rel="stylesheet" href="main.css?v=3">
+</head>
+<body>
+<div class="jr">
+
+  <header class="jr-top">
+    <div class="jr-title"><span class="jr-globe">🌍</span><span>حول العالم في ٨٠ يوم</span></div>
+    <button id="sndBtn" class="jr-snd" aria-label="الصوت" title="الصوت">🔊</button>
+  </header>
+
+  <!-- ============ شاشة اللعب ============ -->
+  <section id="scrPlay" class="scr">
+    <div class="jr-hud">
+      <div class="hud-i"><span>المحطة</span><b id="hCity">القاهرة</b><i id="hStation">١ من ١٠</i></div>
+      <div class="hud-i"><span>الأيام</span><b id="hDay">١</b><i>من ٨٠</i></div>
+      <div class="hud-i"><span>الحركات</span><b id="hMoves">١٨</b><i>باقية</i></div>
+    </div>
+    <div class="jr-days"><i id="dayBar"></i></div>
+
+    <div class="jr-goal">
+      <div class="goal-h"><span>هدف المستوى</span><b id="goalHint">اجمع الأدوات دي قبل ما الحركات تخلص</b></div>
+      <div class="goal-list" id="goalList"></div>
+    </div>
+
+    <div class="jr-board-wrap">
+      <div class="board" id="board"></div>
+      <div class="jr-msg hidden" id="boardMsg"><div class="jr-msg-in" id="boardMsgIn"></div></div>
+    </div>
+
+    <div class="jr-score">
+      <div class="sc-i"><span>النقاط</span><b id="hScore">٠</b></div>
+      <div class="sc-i"><span>المضاعف</span><b id="hMult" style="direction:ltr">×١</b></div>
+      <div class="sc-i"><span>أكبر مطابقة</span><b id="hBest">٠</b></div>
+    </div>
+
+    <p class="jr-hint">دوس على قطعتين جنب بعض تبدلهم · ٣ وأكتر في صف واحد بيختفوا</p>
+
+    <div class="jr-station" id="stationBox"></div>
+  </section>
+
+  <!-- ============ كارت المدينة ============ -->
+  <section id="scrCard" class="scr hidden">
+    <div class="jr-card" id="cityCard"></div>
+    <div class="jr-actions"><button class="jr-btn" id="nextBtn">المحطة اللي بعدها ›</button></div>
+  </section>
+
+  <!-- ============ نهاية الرحلة ============ -->
+  <section id="scrEnd" class="scr hidden">
+    <div class="jr-end" id="endBox"></div>
+    <div class="jr-actions"><button class="jr-btn" id="againBtn">العب من الأول</button></div>
+  </section>
+
+  <!-- ============ الخريطة (السفر) ============ -->
+  <section id="scrMap" class="scr hidden">
+    <div class="jr-map" id="mapBox">
+      <svg id="map" viewBox="-180 -80 360 138" preserveAspectRatio="xMidYMid meet" aria-label="خريطة الرحلة">
+        <defs>
+          <radialGradient id="sea" cx="50%" cy="40%" r="75%">
+            <stop offset="0" stop-color="#1D3B5C"/>
+            <stop offset="1" stop-color="#0B1B2E"/>
+          </radialGradient>
+          <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+            <feGaussianBlur stdDeviation="1.4" result="b"/>
+            <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+        <rect x="-180" y="-80" width="360" height="138" fill="url(#sea)"/>
+        <g id="grid" stroke="rgba(232,192,106,.10)" stroke-width=".22" fill="none"></g>
+        <path id="land" fill="#D8C298" stroke="#8A6A34" stroke-width=".28" stroke-linejoin="round"></path>
+        <path id="routeDone" fill="none" stroke="#E8C06A" stroke-width=".9" stroke-linecap="round" stroke-linejoin="round"></path>
+        <path id="route" fill="none" stroke="#B8862F" stroke-width=".55" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2.4 2.2" opacity=".85"></path>
+        <g id="dots"></g>
+        <g id="compass" transform="translate(-166,-62)" opacity=".85">
+          <circle r="11" fill="none" stroke="#B8862F" stroke-width=".35" opacity=".7"/>
+          <circle r="7.2" fill="none" stroke="#B8862F" stroke-width=".25" opacity=".5"/>
+          <path d="M0,-10 L2.6,0 L0,10 L-2.6,0 Z" fill="#E8C06A" opacity=".9"/>
+          <path d="M-10,0 L0,2.2 L10,0 L0,-2.2 Z" fill="#8A6A34" opacity=".75"/>
+          <circle r="1.1" fill="#F7EAD0"/>
+        </g>
+      </svg>
+      <div class="jr-map-chip" id="mapChip">المحطة الجاية: إسطنبول</div>
+    </div>
+    <div class="jr-travel" id="travelBox"></div>
+    <div class="jr-actions"><button class="jr-btn" id="goBtn">يلا بينا ›</button></div>
+  </section>
+
+  <div class="jr-route" id="routeStrip"></div>
+  <div class="jr-credit">صور المعالم من ويكيميديا كومنز · ترخيص حر</div>
+  <div class="jr-toast hidden" id="toast"></div>
+
+  <div class="lm-ov hidden" id="lmOv">
+    <div class="lm-sheet">
+      <img id="lmImg" alt="">
+      <div class="lm-body">
+        <h3 id="lmName"></h3>
+        <p id="lmMore"></p>
+        <div class="lm-meta" id="lmMeta"></div>
+        <a id="lmLink" class="lm-link" target="_blank" rel="noopener">اقرأ أكتر على ويكيبيديا ↗</a>
+      </div>
+      <button class="lm-x" id="lmClose" aria-label="قفل">✕</button>
+    </div>
+  </div>
+</div>
+<script src="landmarks.js?v=1"></script>
+<script src="land.js?v=1"></script>
+<script src="main.js?v=3"></script>
+</body>
+</html>

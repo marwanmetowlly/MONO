@@ -416,6 +416,63 @@ const SN = (function () {
 
 window.MonoSnake = SN;
 
+
+/* ---------- حول العالم في ٨٠ يوم: رحلة تعليمية ---------- */
+window.MonoJourney = (function () {
+  const CITIES = ['القاهرة','إسطنبول','أثينا','روما','باريس','لندن','نيويورك','طوكيو','أغرا','دبي'];
+  let ov = null, frame = null;
+
+  function cardHTML() {
+    const chips = CITIES.map((n, i) => `<span class="jr2-c">${i + 1} ${n}</span>`).join('');
+    return `
+    <div class="card jr2-card" data-game="journey">
+      <div class="row between" style="margin-bottom:8px">
+        <h3 style="margin:0">🌍 حول العالم في ٨٠ يوم</h3>
+        <span class="badge s-done">جديد</span>
+      </div>
+      <p class="muted" style="margin:0 0 9px">لعبة مطابقة: بدّل القطع واجمع أدوات السفر في كل محطة، وبعد كل مستوى كارت بمعالم المدينة بصورها الحقيقية. ١٠ محطات في ٨٠ يوم.</p>
+      <div class="jr2-strip">${chips}</div>
+      <button class="primary jr2-play" data-jr="play" style="margin-top:11px">ابدأ الرحلة</button>
+    </div>`;
+  }
+
+  function build() {
+    if (ov) return;
+    ov = document.createElement('div');
+    ov.className = 'pf-ov hidden';
+    ov.innerHTML = `<div class="pf-bar"><b>حول العالم في ٨٠ يوم</b>
+        <button id="jrClose" class="pf-x" aria-label="إغلاق" style="margin-inline-start:auto">✕</button></div>
+      <iframe id="jrFrame" class="pf-frame" title="حول العالم في ٨٠ يوم"></iframe>`;
+    document.body.appendChild(ov);
+    frame = ov.querySelector('#jrFrame');
+    ov.querySelector('#jrClose').addEventListener('click', close);
+  }
+
+  function open() {
+    build();
+    frame.src = 'journey/index.html?v=3';
+    ov.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+  }
+  function close() {
+    if (!ov) return;
+    ov.classList.add('hidden');
+    frame.src = 'about:blank';
+    document.body.style.overflow = '';
+  }
+
+  function onClick(e) {
+    const b = e.target.closest && e.target.closest('[data-jr]');
+    if (!b) return;
+    e.preventDefault();
+    open();
+  }
+  function afterRender(tab) { if (tab !== 'games') close(); }
+
+  document.addEventListener('click', onClick);
+  return { cardHTML, open, close, afterRender };
+})();
+
 /* ---------- صفحة الألعاب: بتجمع كروت الألعاب ---------- */
 window.MonoGames = {
   pageHTML() {
@@ -426,12 +483,14 @@ window.MonoGames = {
     const ft = window.MonoFight ? window.MonoFight.cardHTML() : '';
     const sf = window.MonoShift ? window.MonoShift.cardHTML() : '';
     const pf = window.MonoPF ? window.MonoPF.cardHTML() : '';
+    const jr = window.MonoJourney ? window.MonoJourney.cardHTML() : '';
     return `
     <div class="row between" style="margin-bottom:10px">
       <h2 style="margin:0">🎮 الألعاب</h2>
       <span class="badge s-done">جديد</span>
     </div>
     ${SN.cardHTML()}
+    ${jr}
     ${sk}
     ${ch}
     ${pl}
@@ -454,6 +513,7 @@ window.MonoGames = {
     if (window.MonoFight) window.MonoFight.afterRender(tab);
     if (window.MonoShift) window.MonoShift.afterRender(tab);
     if (window.MonoPF) { window.MonoPF.afterRender(tab); if (tab === 'games') window.MonoPF.afterRenderGames(); }
+    if (window.MonoJourney) window.MonoJourney.afterRender(tab);
   }
 };
 

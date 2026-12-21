@@ -530,3 +530,9 @@ button{touch-action:manipulation}
 /* زرار «المرحلة اللي بعدها» في شريط الكادر */
 .pf-next{margin-inline-start:auto;background:#2F6BFF;color:#fff;border:0;border-radius:12px;padding:8px 14px;font:700 13px/1 Cairo,Roboto,sans-serif;cursor:pointer}
 .pf-next.hidden{display:none}
+
+/* ---------- كارت «حول العالم في ٨٠ يوم» ---------- */
+.jr2-card{border-color:#B89456}
+.jr2-strip{display:flex;flex-wrap:wrap;gap:5px}
+.jr2-c{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--bg);border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.jr2-play{width:100%}

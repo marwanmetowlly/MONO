@@ -1,5 +1,5 @@
-const CACHE = 'mono-v136'; // غيّر الرقم مع كل تحديث للملفات
-const VERSION = '136';     // نفس رقم CACHE — لازم يتطابق مع version.json و __IV في index.html
+const CACHE = 'mono-v137'; // غيّر الرقم مع كل تحديث للملفات
+const VERSION = '137';     // نفس رقم CACHE — لازم يتطابق مع version.json و __IV في index.html
 const FILES = ['./', './index.html', './style.css', './app.js', './google.js', './srv.js', './trello.js', './eleven.js', './pixabay.js', './github.js', './notion.js', './memory.js', './gemini.js', './vo.js', './call.js', './persona.js', './games.js', './levels.js', './sokoban.js', './chess.js', './platformer.js', './runner.js', './fight.js', './shift.js', './update.js', './version.json', './fighters.json', './manifest.json', './icon.svg',
   './fonts/cairo-arabic.woff2', './fonts/cairo-latin.woff2',
   './fonts/tajawal-arabic-400.woff2', './fonts/tajawal-arabic-700.woff2',
@@ -12,7 +12,8 @@ const FILES = ['./', './index.html', './style.css', './app.js', './google.js', '
   './chars/nur.jpg', './chars/lama.jpg', './chars/sakhr.jpg', './chars/zell.jpg', './chars/cobra.jpg', './chars/saqr.jpg', './chars/wahsh.jpg', './chars/asad.jpg', './chars/faraon.jpg', './chars/aqrab.jpg',
   './chars/nur-sprite.png', './chars/lama-sprite.png', './chars/sakhr-sprite.png', './chars/zell-sprite.png', './chars/cobra-sprite.png', './chars/saqr-sprite.png', './chars/wahsh-sprite.png', './chars/asad-sprite.png', './chars/faraon-sprite.png', './chars/aqrab-sprite.png',
   './chars/nur-idle.png', './chars/nur-walk.png', './chars/nur-punch.png', './chars/nur-hurt.png', './chars/nur-super.png', './chars/lama-idle.png', './chars/lama-walk.png', './chars/lama-punch.png', './chars/lama-hurt.png', './chars/lama-super.png', './chars/sakhr-idle.png', './chars/sakhr-walk.png', './chars/sakhr-punch.png', './chars/sakhr-hurt.png', './chars/sakhr-super.png', './chars/zell-idle.png', './chars/zell-walk.png', './chars/zell-punch.png', './chars/zell-hurt.png', './chars/zell-super.png', './chars/cobra-idle.png', './chars/cobra-walk.png', './chars/cobra-punch.png', './chars/cobra-hurt.png', './chars/cobra-super.png', './chars/saqr-idle.png', './chars/saqr-walk.png', './chars/saqr-punch.png', './chars/saqr-hurt.png', './chars/saqr-super.png', './chars/wahsh-idle.png', './chars/wahsh-walk.png', './chars/wahsh-punch.png', './chars/wahsh-hurt.png', './chars/wahsh-super.png', './chars/asad-idle.png', './chars/asad-walk.png', './chars/asad-punch.png', './chars/asad-hurt.png', './chars/asad-super.png', './chars/faraon-idle.png', './chars/faraon-walk.png', './chars/faraon-punch.png', './chars/faraon-hurt.png', './chars/faraon-super.png', './chars/aqrab-idle.png', './chars/aqrab-walk.png', './chars/aqrab-punch.png', './chars/aqrab-hurt.png', './chars/aqrab-super.png',
-  './pf/s1/index.html', './pf/s1/main.css', './pf/s2/index.html', './pf/s2/main.css', './pf/s3/index.html', './pf/s3/main.css', './pf/s4/index.html', './pf/s4/main.css', './pf/s5/index.html', './pf/s5/main.css', './pf/s6/index.html', './pf/s6/main.css'];
+  './pf/s1/index.html', './pf/s1/main.css', './pf/s2/index.html', './pf/s2/main.css', './pf/s3/index.html', './pf/s3/main.css', './pf/s4/index.html', './pf/s4/main.css', './pf/s5/index.html', './pf/s5/main.css', './pf/s6/index.html', './pf/s6/main.css',
+  './journey/index.html', './journey/main.css', './journey/main.js', './journey/land.js', './journey/landmarks.js'];
 
 self.addEventListener('install', e => {
   /* كل ملف لوحده: لو ملف واحد فشل (شبكة/404) الـSW الجديد لسه يتركب ويتفعّل،
