@@ -450,7 +450,7 @@ window.MonoJourney = (function () {
 
   function open() {
     build();
-    frame.src = 'journey/index.html?v=3';
+    frame.src = 'journey/index.html?v=4';
     ov.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
   }

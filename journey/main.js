@@ -572,6 +572,39 @@
   startStation(0);
   if (qp.get('card')) { S.daysLeft = TOTAL_DAYS - 6; renderHud(); showCard(); }
   if (qp.get('map')) { S.daysLeft = TOTAL_DAYS - 6; buildMap(); show('map'); }
+  warmImages();
 
-  window.MonoJourney3 = { state: S, board: B, stations: STATIONS, start: startStation, findMove, goalDone };
+  /* ---------- تحميل صور المعالم للأوفلاين (زي مراحل فارس وفادي) ---------- */
+  function warmImages() {
+    if (!navigator.onLine) return;
+    const urls = [];
+    const all = window.__LM || {};
+    Object.keys(all).forEach((k) => all[k].forEach((l) => { if (l.img) urls.push(l.img); }));
+    if (!urls.length) return;
+
+    const run = () => {
+      let i = 0;
+      const step = () => {
+        if (i >= urls.length) return;
+        const u = urls[i++];
+        fetch(u, { cache: 'default' }).catch(() => {}).then(() => setTimeout(step, 40));
+      };
+      step();
+    };
+
+    /* لو الصور مش متخزنة في كاش النسخة الحالية، نحمّلها من الأول */
+    const check = () => {
+      if (typeof caches === 'undefined' || !caches.keys) { setTimeout(run, 1500); return; }
+      caches.keys().then((names) => {
+        const cur = names.filter((n) => n.indexOf('mono-v') === 0).sort().pop();
+        if (!cur) { setTimeout(run, 1500); return; }
+        const probe = [urls[urls.length - 1], urls[Math.floor(urls.length / 2)]];
+        return caches.open(cur).then((c) => Promise.all(probe.map((u) => c.match(u))))
+          .then((hits) => { if (hits.some((h) => !h)) setTimeout(run, 1200); });
+      }).catch(() => setTimeout(run, 1500));
+    };
+    setTimeout(check, 1200);
+  }
+
+  window.MonoJourney3 = { state: S, board: B, stations: STATIONS, start: startStation, findMove, goalDone, warmImages };
 })();
