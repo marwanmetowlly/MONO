@@ -192,7 +192,7 @@ const SHIFT = (function () {
       form: null, formT: 0, atkCd: 0, atkT: 0, hurtT: 0, invT: 0, diveT: 0, dashT: 0, dashDir: 1,
       step: 0, amp: 0, moving: false, tfPop: 0, tfFx: 0,
       air: 0, jv: 0, landT: 0,
-      pw: 0, whirlT: 0, fireT: 0, elecT: 0, holeT: 0
+      pw: 0, whirlT: 0, fireT: 0, elecT: 0, holeT: 0, tornT: 0, tornTick: 0
     };
     enemies = []; shots = []; parts = []; floats = [];
     wave = 0; score = 0; shake = 0; mode = 'play'; clearT = 0; banner = ''; bannerT = 0;
@@ -291,7 +291,7 @@ const SHIFT = (function () {
       for (let i = 0; i < 24; i++) parts.push({ x: P.x, y: P.y - 26, vx: (Math.random() - 0.5) * 260, vy: (Math.random() - 0.5) * 200, life: 0.7, c: '#60A5FA' });
     }},
     fly: { name: 'أعاصير', run: () => {
-      shake = 14; flashT = 0.25; flashC = '#E0F2FE';
+      shake = 14; flashT = 0.25; flashC = '#E0F2FE'; P.tornT = 2.8; P.tornTick = 0.3;
       enemies.forEach(e => { hitEnemy(e, 60, { kb: 40, pw: 0 }); });
       for (let t = 0; t < 3; t++) {
         const tx = 60 + t * 120;
@@ -543,6 +543,14 @@ const SHIFT = (function () {
             hitEnemy(tgt, 26, { pw: 0 });
             for (let i = 0; i < 12; i++) parts.push({ x: tgt.x + (Math.random() - 0.5) * 14, y: GROUND - Math.random() * 70, vx: (Math.random() - 0.5) * 90, vy: -70 - Math.random() * 90, life: 0.4, c: '#FDE047' });
           }
+        }
+      }
+      if (P.tornT > 0) {                 /* الأعاصير: أعمدة بتلف وتضرب اللي جواها */
+        P.tornT -= dt; P.tornTick -= dt;
+        if (P.tornTick <= 0) {
+          P.tornTick = 0.3;
+          const txs = [60, 180, 300];
+          enemies.forEach(e => { if (e.hp > 0 && txs.some(tx => Math.abs(e.x - tx) < 58)) hitEnemy(e, 9, { pw: 0 }); });
         }
       }
       if (P.holeT > 0) {                 /* الثقب الأسود: يسحب كل الأعداء */
@@ -1240,6 +1248,22 @@ const SHIFT = (function () {
       ctx.globalAlpha = 0.18 + 0.1 * Math.abs(Math.sin(tAcc * 12));
       ctx.strokeStyle = '#FACC15'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.ellipse(P.x, GROUND - 6, 128, 28, 0, 0, 6.3); ctx.stroke();
+      ctx.restore();
+    }
+    if (P && P.tornT > 0) {                /* أعمدة الأعاصير */
+      const tk = Math.min(1, P.tornT / 0.6);
+      ctx.save(); ctx.globalAlpha = 0.95 * tk;
+      [60, 180, 300].forEach((tx, ti) => {
+        const ph = tAcc * 7 + ti * 2.1;
+        for (let i = 0; i < 7; i++) {
+          const yy = GROUND - 4 - i * 13;
+          const w = 26 - i * 2.6 + Math.sin(ph + i * 0.6) * 4;
+          ctx.strokeStyle = i % 2 ? '#38BDF8' : '#BAE6FD'; ctx.lineWidth = 3.4;
+          ctx.beginPath();
+          ctx.ellipse(tx + Math.sin(ph + i) * 5, yy, Math.max(4, w), 7, 0, 0.5 + Math.sin(ph) * 0.6, 5.2 + Math.sin(ph) * 0.6);
+          ctx.stroke();
+        }
+      });
       ctx.restore();
     }
     if (P && P.holeT > 0) {                /* الثقب الأسود */
