@@ -526,3 +526,7 @@ button{touch-action:manipulation}
 .pf-bar b{font-size:14px;font-weight:700}
 .pf-x{margin-inline-start:auto;background:#1E2A45;color:#fff;border:0;border-radius:10px;width:36px;height:36px;font-size:16px;cursor:pointer}
 .pf-frame{flex:1 1 auto;width:100%;min-height:0;border:0;background:#f4efec;display:block}
+
+/* زرار «المرحلة اللي بعدها» في شريط الكادر */
+.pf-next{margin-inline-start:auto;background:#2F6BFF;color:#fff;border:0;border-radius:12px;padding:8px 14px;font:700 13px/1 Cairo,Roboto,sans-serif;cursor:pointer}
+.pf-next.hidden{display:none}

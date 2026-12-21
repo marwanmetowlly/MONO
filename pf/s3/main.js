@@ -12598,6 +12598,7 @@ Please change the parent <Route path="${parentPath}"> to <Route path="${parentPa
     hurt: 0,
     walkPhase: 0,
     climbPhase: 0,
+    dropT: 0,
     started: false,
     won: false,
     time: 0,
@@ -12809,6 +12810,7 @@ Please change the parent <Route path="${parentPath}"> to <Route path="${parentPa
     s.attack = Math.max(0, s.attack - dt3);
     s.hurt = Math.max(0, s.hurt - dt3);
     s.messageT = Math.max(0, s.messageT - dt3);
+    s.dropT = Math.max(0, s.dropT - dt3);
     const speed = s.char === "fares" ? 190 : 165;
     const jump = s.char === "fares" ? 560 : 470;
     const left = keysRef.left || keysRef.kLeft;
@@ -12849,10 +12851,21 @@ Please change the parent <Route path="${parentPath}"> to <Route path="${parentPa
       if (Math.abs(s.vx) > 1) s.walkPhase += dt3 * 9;
     }
     s.px = Math.max(46, Math.min(WORLD - 46, s.px));
-    if (s.px + 20 > ladder.x && s.px < ladder.x + ladder.w && s.py + 60 > ladder.y && s.py + 60 < ladder.y + ladder.h + 10) {
-      if (keysRef.up || keysRef.down) {
+    const feetNow = s.py + 60;
+    if (s.px + 20 > ladder.x && s.px < ladder.x + ladder.w) {
+      const canUp = feetNow > ladder.y + 6 && feetNow <= ladder.y + ladder.h + 10;
+      const canDown = feetNow >= ladder.y - 16 && feetNow < ladder.y + ladder.h - 8;
+      if (keysRef.up && canUp || keysRef.down && canDown) {
         s.onLadder = true;
         s.vy = 0;
+      }
+    }
+    if (keysRef.down && !s.onLadder && s.onGround && feetNow < GROUND - 4) {
+      const overLadder = s.px + 20 > ladder.x && s.px < ladder.x + ladder.w;
+      if (!overLadder) {
+        s.dropT = 0.24;
+        s.onGround = false;
+        s.vy = 80;
       }
     }
     let landed = false;
@@ -12864,6 +12877,7 @@ Please change the parent <Route path="${parentPath}"> to <Route path="${parentPa
     }
     for (const p of platforms) {
       if (p.y === GROUND) continue;
+      if (s.onLadder || s.dropT > 0) break;
       if (s.px + 18 > p.x && s.px - 18 < p.x + p.w) {
         if (feet > p.y && feet < p.y + 26 && s.vy >= 0) {
           s.py = p.y - 60;
@@ -12872,7 +12886,8 @@ Please change the parent <Route path="${parentPath}"> to <Route path="${parentPa
         }
       }
     }
-    if (Math.abs(feet - lift.y) < 10 && s.px + 18 > lift.x && s.px - 18 < lift.x + lift.w && s.vy >= 0) {
+    if (s.onLadder || s.dropT > 0) {
+    } else if (Math.abs(feet - lift.y) < 10 && s.px + 18 > lift.x && s.px - 18 < lift.x + lift.w && s.vy >= 0) {
       s.py = lift.y - 60;
       s.vy = 0;
       landed = true;

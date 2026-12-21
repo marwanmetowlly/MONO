@@ -469,27 +469,73 @@ window.MonoPF = (function () {
     ov = document.createElement('div');
     ov.id = 'pfOv';
     ov.className = 'pf-ov hidden';
-    ov.innerHTML = `<div class="pf-bar"><button id="pfClose" class="pf-x" aria-label="إغلاق">✕</button><b id="pfTitle"></b></div>
+    ov.innerHTML = `<div class="pf-bar"><b id="pfTitle"></b>
+        <button id="pfNext" class="pf-next hidden">المرحلة اللي بعدها ›</button>
+        <button id="pfClose" class="pf-x" aria-label="إغلاق">✕</button></div>
       <iframe id="pfFrame" class="pf-frame" allow="autoplay; fullscreen" title="لعبة فارس وفادي"></iframe>`;
     document.body.appendChild(ov);
     frame = ov.querySelector('#pfFrame');
     title = ov.querySelector('#pfTitle');
     ov.querySelector('#pfClose').addEventListener('click', close);
+    ov.querySelector('#pfNext').addEventListener('click', nextStage);
+    setInterval(watchEnd, 700);
   }
+
+  let curId = '';
 
   function open(id) {
     build();
     const s = STAGES.find(x => x.id === id);
     if (!s) return;
+    curId = id;
     title.textContent = `${s.n} / 6 — ${s.name}`;
-    frame.src = 'pf/' + s.id + '/index.html?v=131';
+    frame.src = 'pf/' + s.id + '/index.html?v=132';
     ov.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
+    hideNext();
     if (window.setActiveGame) window.setActiveGame('pf');
+  }
+
+  /* بعد نهاية المرحلة: بنعرض «المرحلة اللي بعدها» جوه نفس الكادر */
+  function nextBtn() { return ov && ov.querySelector('#pfNext'); }
+  function hideNext() { const b = nextBtn(); if (b) b.classList.add('hidden'); }
+  function showNext() {
+    const b = nextBtn(); if (!b) return;
+    const i = STAGES.findIndex(x => x.id === curId);
+    const nxt = STAGES[i + 1];
+    if (!nxt) { b.classList.add('hidden'); return; }
+    b.textContent = 'المرحلة اللي بعدها: ' + nxt.name + ' ›';
+    b.classList.remove('hidden');
+  }
+  function stageEnded() {
+    try {
+      const d = frame.contentDocument;
+      if (!d) return false;
+      const el = d.querySelector('.ff-end');
+      if (!el) return false;
+      const st = frame.contentWindow.getComputedStyle(el);
+      if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) < 0.2) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 20 && r.height > 20;
+    } catch (e) { return false; }
+  }
+  function watchEnd() {
+    if (!ov || ov.classList.contains('hidden')) return;
+    if (stageEnded()) showNext(); else hideNext();
+  }
+  function nextStage() {
+    const i = STAGES.findIndex(x => x.id === curId);
+    const nxt = STAGES[i + 1];
+    if (!nxt) return;
+    curId = nxt.id;
+    title.textContent = `${nxt.n} / 6 — ${nxt.name}`;
+    hideNext();
+    frame.src = 'pf/' + nxt.id + '/index.html?v=132';
   }
 
   function close() {
     if (!ov) return;
+    hideNext();
     ov.classList.add('hidden');
     frame.src = 'about:blank';
     document.body.style.overflow = '';
@@ -551,5 +597,5 @@ window.MonoPF = (function () {
   }
 
   document.addEventListener('click', onClick);
-  return { cardHTML, afterRender, open, close, stages: STAGES, warm, afterRenderGames };
+  return { cardHTML, afterRender, open, close, nextStage, stages: STAGES, warm, afterRenderGames };
 })();
