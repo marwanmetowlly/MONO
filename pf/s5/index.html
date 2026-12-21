@@ -4,13 +4,16 @@
 <title>الهروب من القلعة — فارس وفادي</title>
 <link rel="stylesheet" href="main.css">
 <style>
-html,body{margin:0;padding:0;background:#f4efec;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:#f4efec;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 #root{min-height:100%}
 /* جوه MONO: اللعبة بس — العنوان والشرح والكلام الزيادة بيتشالوا */
 body.pf-focus .file-header,body.pf-focus .file-group-heading,body.pf-focus .file-group-label,
 body.pf-focus .file-bullets,body.pf-focus .file-callout,body.pf-focus .file-closing{display:none!important}
 body.pf-focus main.file-card{padding:0!important;margin:0!important;max-width:none!important;border:0!important;box-shadow:none!important;background:transparent!important}
 body.pf-focus .ff-wrap{padding:0!important;margin:0!important;gap:0!important}
+body.pf-focus .ff-controls{padding-bottom:4px!important;transform-origin:top center}
+body.pf-focus canvas.ff-canvas{border-width:1px!important;border-radius:10px!important;box-shadow:none!important}
+body.pf-focus .ff-stage{margin:0!important}
 </style>
 </head><body><div id="root"></div>
 <script>
@@ -23,14 +26,34 @@ body.pf-focus .ff-wrap{padding:0!important;margin:0!important;gap:0!important}
     request:function(){return Promise.resolve({status:'unavailable'});},
     live:Object.freeze({subscribe:function(){return noop;},hold:noop,reveal:noop})
   });
+  function fit(){
+    var cv=document.querySelector('canvas.ff-canvas'),
+        ct=document.querySelector('.ff-controls'),
+        wr=document.querySelector('.ff-wrap');
+    if(!cv||!ct||!wr) return false;
+    wr.style.zoom=''; ct.style.zoom='';
+    var vh=window.innerHeight,
+        ch=cv.getBoundingClientRect().height,
+        th=ct.getBoundingClientRect().height;
+    if(!ch||!th) return false;
+    if(ch+th<=vh) return true;                 /* كله داخل خلاص */
+    var zc=(vh-ch)/th;                          /* نصغّر أزرار التحكم بس */
+    if(zc>=0.6){ ct.style.zoom=zc.toFixed(3); return true; }
+    var s=Math.min(vh/(ch+th),1);               /* الشاشة قصيرة جدًا: نصغّر الكادر كله */
+    wr.style.zoom=s.toFixed(3);
+    return true;
+  }
   var tries=0;
   var t=setInterval(function(){
-    if(document.querySelector('canvas.ff-canvas')||document.querySelector('.ff-wrap')){
+    if(document.querySelector('canvas.ff-canvas')&&document.querySelector('.ff-controls')){
       document.body.classList.add('pf-focus');
       window.scrollTo(0,0);
+      fit();
       clearInterval(t);
     } else if(++tries>40) clearInterval(t);
   },120);
+  window.addEventListener('resize',function(){ setTimeout(fit,60); });
+  window.addEventListener('orientationchange',function(){ setTimeout(fit,200); });
 })();
 </script>
 <script src="main.js"></script>
