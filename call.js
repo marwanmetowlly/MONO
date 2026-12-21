@@ -1,5 +1,5 @@
 'use strict';
-/* MONO — مكالمة صوتية مستمرة مع وكيل (نسخة ١٤٣: لغات متعددة، ولكل لغة مزوّدها وأصواتها).
+/* MONO — مكالمة صوتية مستمرة مع وكيل (نسخة ١٤٤: ١٦ لغة، كلها متجرّبة، ولكل لغة مزوّدها وأصواتها).
    تفتح المكالمة → الوكيل بيسلم بصوته → بيتسمع تلقائيًا → تسكت → يبعت النص → يرد بصوت → يرجع يسمع لوحده.
    مفيش ElevenLabs ولا رصيد: التعرف على الكلام من المتصفح (Web Speech) والصوت من أصوات الجهاز (speechSynthesis). */
 
@@ -12,7 +12,14 @@ const CALL_LANGS = [
   { code: 'es-ES', cc: 'ES', name: 'Español', say: 'español' },
   { code: 'it-IT', cc: 'IT', name: 'Italiano', say: 'italiano' },
   { code: 'tr-TR', cc: 'TR', name: 'Türkçe', say: 'Türkçe' },
-  { code: 'ru-RU', cc: 'RU', name: 'Русский', say: 'русский' }
+  { code: 'ru-RU', cc: 'RU', name: 'Русский', say: 'русский' },
+  { code: 'id-ID', cc: 'ID', name: 'إندونيسي', say: 'الإندونيسية' },
+  { code: 'ms-MY', cc: 'MY', name: 'ماليزي', say: 'الماليزية' },
+  { code: 'ko-KR', cc: 'KR', name: 'كوري', say: 'الكورية' },
+  { code: 'ja-JP', cc: 'JP', name: 'ياباني', say: 'اليابانية' },
+  { code: 'zh-CN', cc: 'CN', name: 'صيني', say: 'الصينية' },
+  { code: 'fa-IR', cc: 'IR', name: 'فارسي', say: 'الفارسية' },
+  { code: 'th-TH', cc: 'TH', name: 'تايلندي', say: 'التايلاندية' }
 ];
 const CALL_LANG_KEY = 'mono_call_lang';
 const CALL_SILENCE_MS = 850;      // مدة السكوت قبل ما نبعت اللي اتقال
@@ -254,8 +261,8 @@ async function callGmSay(text, voice) {
     for (const m of models) {
       try { blob = await gmTts(part, '', m, voice); break; }
       catch (e) {
-        const st = Number((String((e && e.message) || '').match(/\((\d{3})\)/) || [])[1] || 0);
-        if (st === 429 || st === 400 || st === 403) break;   // حصة/طلب مرفوض: مش هنعيد على كل موديل
+        /* موديل ممكن يرفض لغة (زي التايلندي على flash-lite) أو يكون هو نفسه مستهلك الحصة — بنجرب اللي بعده */
+        blob = null;
       }
     }
     if (!blob) return false;
