@@ -44,7 +44,7 @@ const SHIFT = (function () {
   let wave = 0, mode = 'idle', spawnQ = [], spawnT = 0, clearT = 0, banner = '', bannerT = 0;
   let unlocked = 2, sel = 0, score = 0, shake = 0, raf = 0, last = 0, acc = 0, tAcc = 0;
   let diff = readDiff();
-  let meteorCd = 0, boltCd = 0, crackT = 0, waterT = 0, swarmT = 0, bolts = [], cracks = [], meteors = [], shockT = 0, iceT = 0;
+  let meteorCd = 0, boltCd = 0, crackT = 0, waterT = 0, swarmT = 0, bolts = [], cracks = [], meteors = [], shockT = 0, iceT = 0, minions = [];
   let stopT = 0, confuseT = 0, flashT = 0, flashC = '#FDE68A';   /* قدرات: إيقاف زمن، تخبيط بعض، وميض */
   const keys = { left: false, right: false };
   const IMG = {};
@@ -156,7 +156,7 @@ const SHIFT = (function () {
 
   /* ---------- الصور ---------- */
   function loadSprites() {
-    const base = ['boy'].concat(FORMS.map(f => f.id), ['e-flyer', 'e-brute', 'e-crawler', 'e-sorcerer', 'e-scientist', 'e-boss']);
+    const base = ['boy'].concat(FORMS.map(f => f.id), ['e-flyer', 'e-brute', 'e-crawler', 'e-sorcerer', 'e-scientist', 'e-boss', 'e-ant', 'e-wasp']);
     const frames = ['w1', 'w2', 'j1', 'j2', 'j3', 'atk', 'hurt', 'tf'];
     const files = base.concat([].concat.apply([], base.map(k => frames.map(fr => k + '-' + fr))));
     files.forEach(k => {
@@ -316,6 +316,10 @@ const SHIFT = (function () {
     }},
     insect: { name: 'سرب ووحوش حشرات', run: () => {
       flashT = 0.5; flashC = '#84CC16'; swarmT = 10;
+      minions = [
+        { k: 'e-ant', x: P.x - 54, y: GROUND, h: 88, face: 1, t: 10, cd: 0.25, step: 0, fly: false },
+        { k: 'e-wasp', x: P.x + 54, y: GROUND - 66, h: 82, face: -1, t: 10, cd: 0.45, step: 0, fly: true }
+      ];
       enemies.forEach(e => { e.dotT = 10; e.dotDps = 14; hitEnemy(e, 10, { pw: 0 }); });
       for (let i = 0; i < 30; i++) parts.push({ x: P.x + (Math.random() - 0.5) * VW * 0.7, y: GROUND - 10 - Math.random() * 70, vx: (Math.random() - 0.5) * 200, vy: (Math.random() - 0.5) * 140, life: 0.8, c: '#A3E635' });
     }},
@@ -590,6 +594,21 @@ const SHIFT = (function () {
         }
       }
 
+      if (minions.length) {
+        minions.forEach(m => {
+          m.t -= dt; m.step += dt;
+          let best = null, bd = 1e9;
+          enemies.forEach(e => { if (e.hp > 0) { const d = Math.abs(e.x - m.x); if (d < bd) { bd = d; best = e; } } });
+          if (best) {
+            const dir = Math.sign(best.x - m.x) || 1;
+            m.face = dir;
+            if (bd > 36) m.x += dir * (m.fly ? 125 : 98) * dt;
+            else { m.cd -= dt; if (m.cd <= 0) { m.cd = 0.55; hitEnemy(best, m.fly ? 13 : 17, { kb: 8, pw: 0 }); } }
+          }
+          if (m.fly) m.y = GROUND - 66 + Math.sin(m.step * 3) * 6;
+        });
+        minions = minions.filter(m => m.t > 0);
+      }
       if (crackT > 0) crackT -= dt;
       if (shockT > 0) shockT -= dt;
       if (iceT > 0) iceT -= dt;
@@ -1369,6 +1388,13 @@ const SHIFT = (function () {
       });
       ctx.restore();
     }
+    if (minions.length) {                   /* وحوش الحشرات الكبيرة */
+      minions.forEach(m => {
+        const bob = Math.sin(m.step * 6) * 2;
+        const fade = Math.min(1, m.t / 0.6);
+        drawSprite(m.k, m.x, m.y, m.h, m.face, fade, { dy: m.fly ? bob : bob * 0.5, sx: 1, sy: 1, tilt: 0, white: 0 });
+      });
+    }
     if (iceT > 0) {                         /* جو التجميد */
       const k = Math.min(1, iceT / 0.6);
       ctx.save(); ctx.globalAlpha = 0.14 * k; ctx.fillStyle = '#38BDF8';
@@ -1624,7 +1650,7 @@ const SHIFT = (function () {
       setForm: (i) => { sel = i; unlocked = Math.max(unlocked, i + 1); },
       setWave: (i) => { startWave(i); mode = 'play'; },
       spawn: (t, side) => { enemies.push(mkEnemy(t, side || -1)); },
-      clear: () => { enemies = []; shots = []; spawnQ = []; },
+      clear: () => { enemies = []; shots = []; spawnQ = []; minions = []; },
       setHp: (v) => { if (P) P.hp = v; },
       hurt: (n) => { if (P) P.invT = 0; hurtPlayer(n || 20, 0); },
       killAll: () => { enemies.forEach(e => { e.hp = 0; }); },
