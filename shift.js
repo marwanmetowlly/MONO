@@ -44,6 +44,7 @@ const SHIFT = (function () {
   let wave = 0, mode = 'idle', spawnQ = [], spawnT = 0, clearT = 0, banner = '', bannerT = 0;
   let unlocked = 2, sel = 0, score = 0, shake = 0, raf = 0, last = 0, acc = 0, tAcc = 0;
   let diff = readDiff();
+  let meteorCd = 0, boltCd = 0;
   let stopT = 0, confuseT = 0, flashT = 0, flashC = '#FDE68A';   /* قدرات: إيقاف زمن، تخبيط بعض، وميض */
   const keys = { left: false, right: false };
   const IMG = {};
@@ -191,7 +192,7 @@ const SHIFT = (function () {
       form: null, formT: 0, atkCd: 0, atkT: 0, hurtT: 0, invT: 0, diveT: 0, dashT: 0, dashDir: 1,
       step: 0, amp: 0, moving: false, tfPop: 0, tfFx: 0,
       air: 0, jv: 0, landT: 0,
-      pw: 0, whirlT: 0
+      pw: 0, whirlT: 0, fireT: 0, elecT: 0, holeT: 0
     };
     enemies = []; shots = []; parts = []; floats = [];
     wave = 0; score = 0; shake = 0; mode = 'play'; clearT = 0; banner = ''; bannerT = 0;
@@ -221,7 +222,7 @@ const SHIFT = (function () {
       touchCd: 0, st: 'walk', stT: 0, freeze: 0, root: 0, burn: 0, flash: 0,
       bob: Math.random() * 6.28, slamCd: 1.4, volleyCd: 2.6, sumCd: 7, atkCd: 1.2 + Math.random(),
       step: Math.random() * 6.28, deadT: 0.34, throwT: 0,
-      slowT: 0, swarmT: 0, confuse: confuseT > 0 ? confuseT : 0, atkT: 0, hurtT: 0
+      slowT: 0, swarmT: 0, confuse: confuseT > 0 ? confuseT : 0, atkT: 0, hurtT: 0, dotT: 0, dotDps: 0
     };
     if (d.fly) e.y = GROUND - 58;
     if (type === 'boss') { e.x = side < 0 ? -60 : VW + 60; }
@@ -232,6 +233,7 @@ const SHIFT = (function () {
   function hitEnemy(e, dmg, o) {
     if (e.hp <= 0) return;
     o = o || {};
+    if (e.freeze > 0) dmg *= 2;          /* التلج: ضرر مضاعف وهو مجمد */
     e.hp -= dmg;
     e.flash = 0.12;
     e.hurtT = 0.22;
@@ -244,7 +246,7 @@ const SHIFT = (function () {
       sparks.push({ x: e.x, y: e.y - e.h * 0.55, t: 0.26, life: 0.26, c: '#FDE68A', rot: Math.random() * 3 });
     }
     if (P && !P.form) P.meter = Math.min(100, P.meter + (o.meter || 2.4));
-    if (P && o.pw !== 0) P.pw = Math.min(100, P.pw + (o.pw || 9));
+    if (P && o.pw !== 0) P.pw = Math.min(100, P.pw + (o.pw || 3.2));
     if (e.hp <= 0) {
       if (P && !P.form) P.meter = Math.min(100, P.meter + (e.type === 'boss' ? 12 : 3));
       score += e.type === 'boss' ? 20 : 1;
@@ -266,59 +268,55 @@ const SHIFT = (function () {
   /* ---------- القوى ---------- */
   const POWERS = {
     rock: { name: 'زلزال', run: () => {
-      shake = 16; flashT = 0.25; flashC = '#A8B3C4';
-      enemies.forEach(e => { if (e.y > GROUND - 46) { hitEnemy(e, 34, { kb: 26, pw: 0 }); e.slowT = 5; } });
-      for (let i = 0; i < 28; i++) parts.push({ x: P.x + (Math.random() - 0.5) * VW * 0.8, y: GROUND, vx: (Math.random() - 0.5) * 240, vy: -90 - Math.random() * 150, life: 0.75, c: '#A8B3C4' });
+      shake = 18; flashT = 0.25; flashC = '#A8B3C4';
+      enemies.forEach(e => { if (e.y > GROUND - 46) { hitEnemy(e, 999, { kb: 20, pw: 0 }); } });
+      for (let i = 0; i < 30; i++) parts.push({ x: P.x + (Math.random() - 0.5) * VW * 0.9, y: GROUND, vx: (Math.random() - 0.5) * 260, vy: -90 - Math.random() * 170, life: 0.8, c: '#A8B3C4' });
     }},
-    ghost: { name: 'تخبيط بعض', run: () => {
+    ghost: { name: 'تلاعب بالعقول', run: () => {
       confuseT = 10; flashT = 0.25; flashC = '#A5F3FC';
       enemies.forEach(e => { e.confuse = 10; e.atkCd = Math.min(e.atkCd, 0.5); });
       for (let i = 0; i < 18; i++) parts.push({ x: P.x, y: P.y - 30, vx: (Math.random() - 0.5) * 220, vy: (Math.random() - 0.5) * 200, life: 0.6, c: '#67E8F9' });
     }},
-    fire: { name: 'موجة نار', run: () => {
-      flashT = 0.22; flashC = '#FDBA74';
-      shots.push({ kind: 'wave', x: P.x + P.face * 18, y: GROUND - 24, vx: P.face * 320, vy: 0, r: 26, dmg: 26, life: 1.5, wave: true });
-      for (let i = 0; i < 14; i++) parts.push({ x: P.x + P.face * 20, y: GROUND - 20 - Math.random() * 30, vx: P.face * (80 + Math.random() * 160), vy: -40 - Math.random() * 80, life: 0.5, c: '#FB923C' });
+    fire: { name: 'حقل نار ونيازك', run: () => {
+      P.fireT = 8; flashT = 0.25; flashC = '#FDBA74';
+      for (let i = 0; i < 18; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 120, y: GROUND - Math.random() * 30, vx: (Math.random() - 0.5) * 120, vy: -50 - Math.random() * 90, life: 0.6, c: '#FB923C' });
     }},
-    ice: { name: 'تجميد', run: () => {
+    ice: { name: 'تجميد مضاعف', run: () => {
       flashT = 0.28; flashC = '#BAE6FD';
       enemies.forEach(e => { e.freeze = 10; hitEnemy(e, 8, { pw: 0 }); });
-      for (let i = 0; i < 20; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 120, y: GROUND - Math.random() * 70, vx: (Math.random() - 0.5) * 60, vy: -20 - Math.random() * 40, life: 0.7, c: '#7DD3FC' });
+      for (let i = 0; i < 22; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 140, y: GROUND - Math.random() * 70, vx: (Math.random() - 0.5) * 60, vy: -20 - Math.random() * 40, life: 0.7, c: '#7DD3FC' });
     }},
-    speed: { name: 'إيقاف الزمن', run: () => {
-      stopT = 10; flashT = 0.3; flashC = '#93C5FD';
+    speed: { name: 'إيقاف الزمن وثقب أسود', run: () => {
+      stopT = 10; P.holeT = 1.4; flashT = 0.3; flashC = '#93C5FD';
       for (let i = 0; i < 24; i++) parts.push({ x: P.x, y: P.y - 26, vx: (Math.random() - 0.5) * 260, vy: (Math.random() - 0.5) * 200, life: 0.7, c: '#60A5FA' });
     }},
-    fly: { name: 'غارة من فوق', run: () => {
-      const alive = enemies.filter(e => e.hp > 0);
-      let tx = P.x + P.face * 70;
-      if (alive.length) { alive.sort((a, b) => Math.abs(a.x - P.x) - Math.abs(b.x - P.x)); tx = alive[0].x; }
-      P.x = Math.max(20, Math.min(VW - 20, tx));
-      shake = 14; flashT = 0.22; flashC = '#E0F2FE';
-      enemies.forEach(e => { if (Math.abs(e.x - P.x) < 74) hitEnemy(e, 30, { kb: 30, pw: 0 }); });
-      for (let i = 0; i < 24; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 90, y: GROUND - Math.random() * 20, vx: (Math.random() - 0.5) * 220, vy: -60 - Math.random() * 160, life: 0.7, c: '#BAE6FD' });
+    fly: { name: 'أعاصير', run: () => {
+      shake = 14; flashT = 0.25; flashC = '#E0F2FE';
+      enemies.forEach(e => { hitEnemy(e, 60, { kb: 40, pw: 0 }); });
+      for (let t = 0; t < 3; t++) {
+        const tx = 60 + t * 120;
+        for (let i = 0; i < 14; i++) parts.push({ x: tx + (Math.random() - 0.5) * 40, y: GROUND - Math.random() * 90, vx: (Math.random() - 0.5) * 60, vy: -120 - Math.random() * 140, life: 0.9, c: '#BAE6FD' });
+      }
     }},
-    water: { name: 'دوامة', run: () => {
-      P.whirlT = 1.0; flashT = 0.25; flashC = '#BFDBFE';
+    water: { name: 'تسونامي', run: () => {
+      flashT = 0.3; flashC = '#BFDBFE'; shake = 12;
+      shots.push({ kind: 'wave', x: P.x + P.face * 20, y: GROUND - 30, vx: P.face * 340, vy: 0, r: 40, dmg: 90, life: 2.0, wave: true, big: true });
+      enemies.forEach(e => { if (e.y > GROUND - 46) hitEnemy(e, 55, { kb: 60, pw: 0 }); });
+      for (let i = 0; i < 26; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 200, y: GROUND - Math.random() * 50, vx: P.face * (60 + Math.random() * 200), vy: -50 - Math.random() * 120, life: 0.8, c: '#93C5FD' });
     }},
-    electric: { name: 'صاعقة', run: () => {
-      flashT = 0.3; flashC = '#FDE047'; shake = 10;
-      const alive = enemies.filter(e => e.hp > 0).sort((a, b) => Math.abs(a.x - P.x) - Math.abs(b.x - P.x)).slice(0, 3);
-      alive.forEach(e => {
-        hitEnemy(e, 26, { kb: 10, pw: 0 });
-        for (let i = 0; i < 14; i++) parts.push({ x: e.x + (Math.random() - 0.5) * 16, y: GROUND - Math.random() * 60, vx: (Math.random() - 0.5) * 90, vy: -60 - Math.random() * 90, life: 0.4, c: '#FDE047' });
-        sparks.push({ x: e.x, y: e.y - e.h * 0.6, t: 0.3, life: 0.3, c: '#FEF08A', rot: Math.random() * 3 });
-      });
+    electric: { name: 'حقل كهربي وبرق', run: () => {
+      P.elecT = 10; flashT = 0.3; flashC = '#FDE047'; shake = 8;
+      for (let i = 0; i < 20; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 140, y: GROUND - Math.random() * 60, vx: (Math.random() - 0.5) * 100, vy: -40 - Math.random() * 90, life: 0.5, c: '#FDE047' });
     }},
-    insect: { name: 'سرب', run: () => {
+    insect: { name: 'سرب ووحوش حشرات', run: () => {
       flashT = 0.22; flashC = '#BEF264';
-      enemies.forEach(e => { e.swarmT = 4; hitEnemy(e, 12, { pw: 0 }); });
-      for (let i = 0; i < 26; i++) parts.push({ x: P.x + (Math.random() - 0.5) * VW * 0.6, y: GROUND - 10 - Math.random() * 60, vx: (Math.random() - 0.5) * 180, vy: (Math.random() - 0.5) * 120, life: 0.7, c: '#A3E635' });
+      enemies.forEach(e => { e.dotT = 10; e.dotDps = 14; hitEnemy(e, 10, { pw: 0 }); });
+      for (let i = 0; i < 30; i++) parts.push({ x: P.x + (Math.random() - 0.5) * VW * 0.7, y: GROUND - 10 - Math.random() * 70, vx: (Math.random() - 0.5) * 200, vy: (Math.random() - 0.5) * 140, life: 0.8, c: '#A3E635' });
     }},
-    plant: { name: 'جذور', run: () => {
+    plant: { name: 'جذور واستنساخ', run: () => {
       flashT = 0.25; flashC = '#BBF7D0';
-      enemies.forEach(e => { e.root = 10; hitEnemy(e, 10, { pw: 0 }); });
-      for (let i = 0; i < 24; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 200, y: GROUND - 2, vx: (Math.random() - 0.5) * 40, vy: -30 - Math.random() * 60, life: 0.6, c: '#4ADE80' });
+      enemies.forEach(e => { e.root = 10; e.dotT = 10; e.dotDps = 11; hitEnemy(e, 8, { pw: 0 }); });
+      for (let i = 0; i < 26; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 220, y: GROUND - 2, vx: (Math.random() - 0.5) * 50, vy: -40 - Math.random() * 80, life: 0.7, c: '#4ADE80' });
     }}
   };
 
@@ -517,6 +515,46 @@ const SHIFT = (function () {
         }
       }
       if (P.landT > 0) P.landT -= dt;
+      if (P.fireT > 0) {                 /* حقل نار + نيازك من السماء */
+        P.fireT -= dt;
+        enemies.forEach(e => { if (e.y > GROUND - 46 && Math.abs(e.x - P.x) < 118 && e.hp > 0) dotEnemy(e, 26 * dt); });
+        meteorCd -= dt;
+        if (meteorCd <= 0) {
+          meteorCd = 0.42;
+          const alive = enemies.filter(e => e.hp > 0);
+          if (alive.length) {
+            const tgt = alive[Math.floor(Math.random() * alive.length)];
+            hitEnemy(tgt, 30, { pw: 0, kb: 12 });
+            for (let i = 0; i < 10; i++) parts.push({ x: tgt.x + (Math.random() - 0.5) * 16, y: tgt.y - 70 - Math.random() * 20, vx: (Math.random() - 0.5) * 60, vy: 140 + Math.random() * 90, life: 0.35, c: '#FB923C' });
+            sparks.push({ x: tgt.x, y: tgt.y - tgt.h * 0.5, t: 0.25, life: 0.25, c: '#FDE68A', rot: Math.random() * 3 });
+          }
+        }
+        if (Math.random() < 0.5) parts.push({ x: P.x + (Math.random() - 0.5) * 120, y: GROUND - Math.random() * 16, vx: (Math.random() - 0.5) * 30, vy: -60 - Math.random() * 70, life: 0.4, c: '#FB923C' });
+      }
+      if (P.elecT > 0) {                 /* حقل كهربي + برق من السماء */
+        P.elecT -= dt;
+        enemies.forEach(e => { if (e.y > GROUND - 46 && Math.abs(e.x - P.x) < 128 && e.hp > 0) dotEnemy(e, 22 * dt); });
+        boltCd -= dt;
+        if (boltCd <= 0) {
+          boltCd = 0.55;
+          const alive = enemies.filter(e => e.hp > 0);
+          if (alive.length) {
+            const tgt = alive[Math.floor(Math.random() * alive.length)];
+            hitEnemy(tgt, 26, { pw: 0 });
+            for (let i = 0; i < 12; i++) parts.push({ x: tgt.x + (Math.random() - 0.5) * 14, y: GROUND - Math.random() * 70, vx: (Math.random() - 0.5) * 90, vy: -70 - Math.random() * 90, life: 0.4, c: '#FDE047' });
+          }
+        }
+      }
+      if (P.holeT > 0) {                 /* الثقب الأسود: يسحب كل الأعداء */
+        const before2 = P.holeT;
+        P.holeT -= dt;
+        enemies.forEach(e => { if (e.hp > 0) e.x += (P.x - e.x) * Math.min(1, dt * 2.6); });
+        if (Math.random() < 0.9) parts.push({ x: P.x + (Math.random() - 0.5) * 200, y: GROUND - Math.random() * 80, vx: (P.x - (P.x + (Math.random() - 0.5) * 200)) * 1.2, vy: 0, life: 0.35, c: '#818CF8' });
+        if (P.holeT <= 0 && before2 > 0) {
+          shake = 12;
+          enemies.forEach(e => { if (e.hp > 0 && Math.abs(e.x - P.x) < 90) hitEnemy(e, 45, { pw: 0 }); });
+        }
+      }
       if (P.whirlT > 0) {                /* الدوامة: تشفط الأول وبعدين تدفع */
         const before = P.whirlT;
         P.whirlT -= dt;
@@ -581,6 +619,7 @@ const SHIFT = (function () {
       if (e.slowT > 0) e.slowT -= dt;
       e.spd = e.baseSpd * (e.slowT > 0 ? 0.45 : 1);
       if (e.swarmT > 0) { e.swarmT -= dt; dotEnemy(e, 9 * dt); }
+      if (e.dotT > 0) { e.dotT -= dt; dotEnemy(e, e.dotDps * dt); }
       if (e.confuse > 0) {              /* مخبّط: بيهجم على أقرب عدو تاني */
         e.confuse -= dt;
         let other = null, bd = 1e9;
@@ -1110,6 +1149,13 @@ const SHIFT = (function () {
         ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.3); ctx.fill();
         ctx.globalAlpha = 0.3; ctx.fillStyle = '#FCA5A5';
         ctx.beginPath(); ctx.arc(s.x, s.y, s.r + 4, 0, 6.3); ctx.fill();
+      } else if (s.kind === 'wave' && s.big) {
+        ctx.fillStyle = 'rgba(59,130,246,0.55)';
+        ctx.beginPath(); ctx.ellipse(s.x, s.y + 10, 44, 60, 0, 0, 6.3); ctx.fill();
+        ctx.fillStyle = 'rgba(191,219,254,0.85)';
+        ctx.beginPath(); ctx.ellipse(s.x, s.y - 6, 30, 46, 0, 0, 6.3); ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.ellipse(s.x, s.y - 22, 12, 20, 0, 0, 6.3); ctx.fill();
       } else if (s.kind === 'wave') {
         const g2 = ctx.createLinearGradient(s.x - 20, 0, s.x + 20, 0);
         g2.addColorStop(0, 'rgba(251,146,60,0.15)');
@@ -1181,6 +1227,30 @@ const SHIFT = (function () {
       ctx.restore();
     }
 
+    if (P && P.fireT > 0) {                /* حقل النار حوالين اللاعب */
+      const k = Math.min(1, P.fireT / 0.5);
+      ctx.save();
+      ctx.globalAlpha = 0.22 * k + 0.06 * Math.sin(tAcc * 10);
+      ctx.fillStyle = '#F97316';
+      ctx.beginPath(); ctx.ellipse(P.x, GROUND - 6, 118, 26, 0, 0, 6.3); ctx.fill();
+      ctx.restore();
+    }
+    if (P && P.elecT > 0) {                /* الحقل الكهربي */
+      ctx.save();
+      ctx.globalAlpha = 0.18 + 0.1 * Math.abs(Math.sin(tAcc * 12));
+      ctx.strokeStyle = '#FACC15'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(P.x, GROUND - 6, 128, 28, 0, 0, 6.3); ctx.stroke();
+      ctx.restore();
+    }
+    if (P && P.holeT > 0) {                /* الثقب الأسود */
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.fillStyle = '#1E1B4B';
+      ctx.beginPath(); ctx.arc(P.x, GROUND - 40, 34 + Math.sin(tAcc * 8) * 4, 0, 6.3); ctx.fill();
+      ctx.strokeStyle = '#818CF8'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(P.x, GROUND - 40, 42 + Math.sin(tAcc * 8) * 4, 0, 6.3); ctx.stroke();
+      ctx.restore();
+    }
     if (flashT > 0) {                     /* وميض لحظة القوة */
       ctx.save();
       ctx.globalAlpha = Math.min(0.42, flashT * 1.6);
