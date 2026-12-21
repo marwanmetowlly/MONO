@@ -964,6 +964,34 @@ const SHIFT = (function () {
     if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
 
     drawBg();
+    if (iceT > 0 && iceSpikes.length) {     /* بلورات تلج كبيرة */
+      const kk = Math.min(1, iceT / 0.6);
+      ctx.save();
+      iceSpikes.forEach((sp, i) => {
+        const grow = Math.min(1, (10 - iceT) * 2.2);
+        const hh = sp.h * grow * (0.9 + 0.1 * Math.sin(tAcc * 3 + sp.ph));
+        const gg = ctx.createLinearGradient(sp.x - sp.w, GROUND - hh, sp.x + sp.w, GROUND);
+        gg.addColorStop(0, '#E0F2FE');
+        gg.addColorStop(0.5, '#7DD3FC');
+        gg.addColorStop(1, '#0284C7');
+        ctx.globalAlpha = 0.95 * kk;
+        ctx.fillStyle = gg;
+        ctx.beginPath();
+        ctx.moveTo(sp.x - sp.w, GROUND + 2);
+        ctx.lineTo(sp.x - sp.w * 0.25, GROUND - hh);
+        ctx.lineTo(sp.x + sp.w * 0.35, GROUND - hh * 0.55);
+        ctx.lineTo(sp.x + sp.w, GROUND + 2);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#0369A1'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.globalAlpha = 0.5 * kk; ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.moveTo(sp.x - sp.w * 0.3, GROUND - hh * 0.85);
+        ctx.lineTo(sp.x - sp.w * 0.05, GROUND - hh * 0.2);
+        ctx.lineTo(sp.x + sp.w * 0.2, GROUND - hh * 0.5);
+        ctx.closePath(); ctx.fill();
+      });
+      ctx.restore();
+    }
 
     /* الأعداء */
     enemies.forEach(e => {
@@ -1506,34 +1534,6 @@ const SHIFT = (function () {
         const fade = Math.min(1, m.t / 0.6);
         drawSprite(m.k, m.x, m.y, m.h, m.face, fade, { dy: m.fly ? bob : bob * 0.5, sx: 1, sy: 1, tilt: 0, white: 0 });
       });
-    }
-    if (iceT > 0 && iceSpikes.length) {     /* بلورات تلج كبيرة */
-      const kk = Math.min(1, iceT / 0.6);
-      ctx.save();
-      iceSpikes.forEach((sp, i) => {
-        const grow = Math.min(1, (10 - iceT) * 2.2);
-        const hh = sp.h * grow * (0.9 + 0.1 * Math.sin(tAcc * 3 + sp.ph));
-        const gg = ctx.createLinearGradient(sp.x - sp.w, GROUND - hh, sp.x + sp.w, GROUND);
-        gg.addColorStop(0, '#E0F2FE');
-        gg.addColorStop(0.5, '#7DD3FC');
-        gg.addColorStop(1, '#0284C7');
-        ctx.globalAlpha = 0.95 * kk;
-        ctx.fillStyle = gg;
-        ctx.beginPath();
-        ctx.moveTo(sp.x - sp.w, GROUND + 2);
-        ctx.lineTo(sp.x - sp.w * 0.25, GROUND - hh);
-        ctx.lineTo(sp.x + sp.w * 0.35, GROUND - hh * 0.55);
-        ctx.lineTo(sp.x + sp.w, GROUND + 2);
-        ctx.closePath(); ctx.fill();
-        ctx.strokeStyle = '#0369A1'; ctx.lineWidth = 2; ctx.stroke();
-        ctx.globalAlpha = 0.5 * kk; ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.moveTo(sp.x - sp.w * 0.3, GROUND - hh * 0.85);
-        ctx.lineTo(sp.x - sp.w * 0.05, GROUND - hh * 0.2);
-        ctx.lineTo(sp.x + sp.w * 0.2, GROUND - hh * 0.5);
-        ctx.closePath(); ctx.fill();
-      });
-      ctx.restore();
     }
     if (iceT > 0) {                         /* جو التجميد */
       const k = Math.min(1, iceT / 0.6);
