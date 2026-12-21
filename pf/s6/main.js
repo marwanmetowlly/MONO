@@ -12531,6 +12531,7 @@ Please change the parent <Route path="${parentPath}"> to <Route path="${parentPa
   var LEVEL_AR = ["\u0660", "\u0661", "\u0662", "\u0663", "\u0664", "\u0665", "\u0666"][LEVEL_N];
   var NEXT_NAME = "\u0627\u0644\u0634\u0627\u0631\u0639";
   var NEXT_FILE_URL = "https://files.instinct.com/p119bjmnp3o0";
+  var PREV_FILE_URL = "https://files.instinct.com/bl1ttpdosp3h";
   var FIRST_FILE_URL = "https://files.instinct.com/p119bjmnp3o0";
   var WORLD = 3400;
   var BOSS_HP = 12;
@@ -12755,6 +12756,19 @@ Please change the parent <Route path="${parentPath}"> to <Route path="${parentPa
       }
       window.location.href = target === 1 ? FIRST_FILE_URL : NEXT_FILE_URL;
     };
+    const prevLevel = () => {
+      const target = LEVEL_N - 1;
+      if (target < 1) return;
+      if (inMono) {
+        try {
+          window.parent.postMessage({ type: "ff-level", level: target }, "*");
+        } catch (e2) {
+        }
+        window.location.href = "../s" + target + "/index.html" + window.location.search;
+        return;
+      }
+      window.location.href = PREV_FILE_URL;
+    };
     const replayLevel = () => {
       window.location.reload();
     };
@@ -12790,7 +12804,8 @@ Please change the parent <Route path="${parentPath}"> to <Route path="${parentPa
           hud.won && /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("div", { className: "ff-end", children: /* @__PURE__ */ (0, import_jsx_runtime27.jsxs)("div", { className: "ff-end-card", children: [
             /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("strong", { className: "ff-end-name", children: LEVEL_N >= LEVEL_TOTAL ? "\u062E\u0644\u0635\u062A \u0627\u0644\u0644\u0639\u0628\u0629 \u2014 \u0623\u0646\u0642\u0630\u062A \u0633\u0646\u062F\u0633" : `\u062E\u0644\u0635\u062A \u0627\u0644\u0645\u0631\u062D\u0644\u0629 ${LEVEL_AR} \u2713` }),
             /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("span", { className: "ff-end-line", children: LEVEL_N >= LEVEL_TOTAL ? "\u062E\u0644\u0635\u062A \u0627\u0644\u0633\u062A \u0645\u0631\u0627\u062D\u0644 \u0643\u0644\u0647\u0627" : `\u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0644\u064A \u0628\u0639\u062F\u0647\u0627: ${NEXT_NAME}` }),
-            /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("button", { type: "button", className: "ff-end-btn ff-end-next", onClick: nextLevel, children: LEVEL_N >= LEVEL_TOTAL ? "\u0627\u0644\u0639\u0651\u0628 \u0645\u0646 \u0627\u0644\u0623\u0648\u0644" : "\u0627\u0644\u0644\u064A \u0628\u0639\u062F\u0647\u0627" }),
+            /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("button", { type: "button", className: "ff-end-btn ff-end-next", onClick: nextLevel, children: LEVEL_N >= LEVEL_TOTAL ? "\u0627\u0644\u0639\u0651\u0628 \u0645\u0646 \u0627\u0644\u0623\u0648\u0644" : "\u0627\u0644\u062A\u0627\u0644\u064A" }),
+            LEVEL_N > 1 && /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("button", { type: "button", className: "ff-end-btn ff-end-prev", onClick: prevLevel, children: "\u0627\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0633\u0627\u0628\u0642\u0629" }),
             /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("button", { type: "button", className: "ff-end-btn ff-end-again", onClick: replayLevel, children: "\u0625\u0639\u0627\u062F\u0629" })
           ] }) })
         ] }),
