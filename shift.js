@@ -317,7 +317,7 @@ const SHIFT = (function () {
     }},
     water: { name: 'تسونامي', run: () => {
       flashT = 0.5; flashC = '#0EA5E9'; shake = 12; waterT = 2.6;
-      shots.push({ kind: 'wave', x: P.x + P.face * 20, y: GROUND - 30, vx: P.face * 150, vy: 0, r: 64, dmg: 90, life: 3.2, wave: true, big: true });
+      [-1, 1].forEach(dd => shots.push({ kind: 'wave', x: P.x + dd * 26, y: GROUND - 30, vx: dd * 175, vy: 0, r: 70, dmg: 90, life: 3.0, wave: true, big: true }));
       enemies.forEach(e => { if (e.y > GROUND - 46) hitEnemy(e, 55, { kb: 60, pw: 0 }); });
       for (let i = 0; i < 26; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 200, y: GROUND - Math.random() * 50, vx: P.face * (60 + Math.random() * 200), vy: -50 - Math.random() * 120, life: 0.8, c: '#93C5FD' });
     }},
@@ -1250,27 +1250,35 @@ const SHIFT = (function () {
         ctx.globalAlpha = 0.3; ctx.fillStyle = '#FCA5A5';
         ctx.beginPath(); ctx.arc(s.x, s.y, s.r + 4, 0, 6.3); ctx.fill();
       } else if (s.kind === 'wave' && s.big) {
-        const wh = 118;
-        const gg = ctx.createLinearGradient(0, GROUND - wh, 0, GROUND);
-        gg.addColorStop(0, 'rgba(224,242,254,0.95)');
-        gg.addColorStop(0.45, 'rgba(56,189,248,0.9)');
-        gg.addColorStop(1, 'rgba(2,132,199,0.85)');
+        const dir = Math.sign(s.vx) || 1;
+        ctx.save();
+        ctx.translate(s.x, GROUND);
+        ctx.scale(dir, 1);
+        const gg = ctx.createLinearGradient(0, -150, 0, 10);
+        gg.addColorStop(0, '#E0F2FE');
+        gg.addColorStop(0.35, '#7DD3FC');
+        gg.addColorStop(1, '#0284C7');
         ctx.fillStyle = gg;
         ctx.beginPath();
-        ctx.moveTo(s.x - 62, GROUND + 6);
-        ctx.lineTo(s.x - 52, GROUND - wh * 0.7);
-        ctx.quadraticCurveTo(s.x - 30, GROUND - wh, s.x, GROUND - wh * 0.92);
-        ctx.quadraticCurveTo(s.x + 34, GROUND - wh, s.x + 56, GROUND - wh * 0.62);
-        ctx.lineTo(s.x + 62, GROUND + 6);
+        ctx.moveTo(-86, 8);
+        ctx.quadraticCurveTo(-96, -70, -44, -116);
+        ctx.quadraticCurveTo(6, -158, 54, -124);
+        ctx.quadraticCurveTo(96, -96, 78, -52);
+        ctx.quadraticCurveTo(56, -78, 18, -86);
+        ctx.quadraticCurveTo(-18, -92, -14, -30);
+        ctx.quadraticCurveTo(-12, 4, -86, 8);
         ctx.closePath(); ctx.fill();
-        ctx.fillStyle = '#fff';
-        ctx.globalAlpha = 0.9;
-        ctx.beginPath(); ctx.ellipse(s.x + 4, GROUND - wh * 0.86, 26, 14, 0, 0, 6.3); ctx.fill();
-        for (let i = 0; i < 5; i++) {
+        ctx.strokeStyle = '#0369A1'; ctx.lineWidth = 3; ctx.stroke();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.globalAlpha = 0.92;
+        ctx.beginPath(); ctx.ellipse(40, -128, 30, 15, -0.25, 0, 6.3); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(74, -74, 15, 9, 0.5, 0, 6.3); ctx.fill();
+        ctx.globalAlpha = 0.8;
+        for (let i = 0; i < 7; i++) {
           ctx.beginPath();
-          ctx.arc(s.x - 34 + i * 17, GROUND - wh * 0.55 - (i % 2) * 10, 5 + (i % 3) * 2, 0, 6.3); ctx.fill();
+          ctx.arc(-60 + i * 20, -40 - (i % 3) * 18, 6 + (i % 3) * 3, 0, 6.3); ctx.fill();
         }
-        ctx.globalAlpha = 1;
+        ctx.restore();
       } else if (s.kind === 'wave') {
         const g2 = ctx.createLinearGradient(s.x - 20, 0, s.x + 20, 0);
         g2.addColorStop(0, 'rgba(251,146,60,0.15)');
