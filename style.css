@@ -584,3 +584,25 @@ button{touch-action:manipulation}
   padding:0 20px;height:60px;font-size:15px;font-weight:700;box-shadow:0 8px 22px rgba(220,38,38,.30)}
 .vc-end:active{transform:scale(.97)}
 .vc-type-b{width:60px;height:60px;font-size:22px;color:var(--muted)}
+
+/* ---------- v140: لغة المكالمة ---------- */
+.vc-badge{display:inline-flex;align-items:center;gap:5px;cursor:pointer;font-family:inherit}
+.vc-sheet{position:absolute;inset:0;z-index:3;display:flex;align-items:flex-end;background:rgba(15,27,45,.35);backdrop-filter:blur(2px)}
+.vc-sheet.hidden{display:none}
+.vc-sheet-box{width:100%;background:var(--card);border-top-left-radius:20px;border-top-right-radius:20px;
+  padding:14px 14px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -10px 30px rgba(15,27,45,.18);
+  max-height:82%;overflow:auto;animation:vcsheet .18s ease-out}
+@keyframes vcsheet{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}
+.vc-sheet-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.vc-sheet-head b{font-size:15.5px}
+.vc-x{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--muted);font-size:14px}
+.vc-langs{display:flex;flex-direction:column;gap:6px}
+.vc-lang{display:flex;align-items:center;gap:10px;width:100%;text-align:start;padding:11px 12px;border-radius:14px;
+  border:1px solid var(--line);background:var(--bg);font-family:inherit;font-size:14.5px;color:var(--ink)}
+.vc-lang.on{border-color:var(--blue);background:rgba(47,107,255,.08)}
+.vc-lang-cc{display:inline-grid;place-items:center;width:30px;height:22px;border-radius:7px;background:rgba(47,107,255,.10);
+  color:var(--blue);font-size:10.5px;font-weight:700;letter-spacing:.3px;direction:ltr;flex:0 0 auto}
+.vc-lang-name{font-weight:600;flex:1}
+.vc-lang-code{font-size:11.5px;color:var(--muted);direction:ltr}
+.vc-lang-on{color:var(--blue);font-weight:700}
+.vc-note{font-size:12px;margin:10px 2px 0;line-height:1.6}

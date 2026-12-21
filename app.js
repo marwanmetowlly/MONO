@@ -64,7 +64,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '139';
+const APP_V = '140';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -647,7 +647,11 @@ function say(text, a, onDone) {
   const list = loadVoices();
   const chosen = (a && a.voice) ? (list.find(x => x.voiceURI === a.voice) || list.find(x => x.name === a.voice) || null) : null;
   const egVoice = list.find(x => /^ar[-_]eg/i.test(String(x.lang || ''))) || null;   /* مصري الأول لو الجهاز فيه */
-  const v = chosen || egVoice || list.find(x => /^ar/i.test(x.lang)) || list[0] || null;
+  /* مكالمة متعددة اللغات: لو فيه لغة مختارة للمكالمة، صوتها هو الأول */
+  const callLang = String(window.__callLang || '');
+  const callVoice = callLang ? (list.find(x => String(x.lang || '').toLowerCase().indexOf(callLang.slice(0, 2).toLowerCase()) === 0 && x.localService) ||
+    list.find(x => String(x.lang || '').toLowerCase().indexOf(callLang.slice(0, 2).toLowerCase()) === 0) || null) : null;
+  const v = callVoice || chosen || egVoice || list.find(x => /^ar/i.test(x.lang)) || list[0] || null;
   const arabic = /[\u0600-\u06FF]/.test(String(text || ''));
   const pitch = (a && a.pitch) ? Number(a.pitch) : 1;
   const my = ttsSeq;
@@ -657,7 +661,8 @@ function say(text, a, onDone) {
     if (i >= parts.length) { if (onDone) onDone(); return; }
     const u = new SpeechSynthesisUtterance(parts[i++]);
     try {
-      if (chosen) { u.voice = chosen; u.lang = chosen.lang; }
+      if (callVoice) { u.voice = callVoice; u.lang = callVoice.lang; }
+      else if (chosen) { u.voice = chosen; u.lang = chosen.lang; }
       else if (v && /^ar/i.test(v.lang)) { u.voice = v; u.lang = v.lang; }
       else u.lang = arabic ? 'ar' : (v ? v.lang : 'ar-EG');
       if (pitch && pitch !== 1) u.pitch = Math.max(0.1, Math.min(2, pitch));

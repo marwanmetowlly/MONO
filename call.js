@@ -3,7 +3,17 @@
    تفتح المكالمة → الوكيل بيسلم بصوته → بيتسمع تلقائيًا → تسكت → يبعت النص → يرد بصوت → يرجع يسمع لوحده.
    مفيش ElevenLabs ولا رصيد: التعرف على الكلام من المتصفح (Web Speech) والصوت من أصوات الجهاز (speechSynthesis). */
 
-const CALL_LANG = 'ar-EG';
+const CALL_LANGS = [
+  { code: 'ar-EG', cc: 'EG', name: 'مصري', say: 'العربي المصري' },
+  { code: 'en-US', cc: 'US', name: 'English', say: 'English' },
+  { code: 'fr-FR', cc: 'FR', name: 'Français', say: 'français' },
+  { code: 'de-DE', cc: 'DE', name: 'Deutsch', say: 'Deutsch' },
+  { code: 'es-ES', cc: 'ES', name: 'Español', say: 'español' },
+  { code: 'it-IT', cc: 'IT', name: 'Italiano', say: 'italiano' },
+  { code: 'tr-TR', cc: 'TR', name: 'Türkçe', say: 'Türkçe' }
+];
+const CALL_LANG_KEY = 'mono_call_lang';
+const CALL_SILENCE_MS = 850;      // مدة السكوت قبل ما نبعت اللي اتقال
 const CALL_AUTO = 'mono_call_auto';
 const CALL_TURNS = 10;
 const CALL_MIC = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>';
@@ -13,6 +23,28 @@ const CALL_END = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="t
 let CL = null;   // { agentId, msgs, state, rec, final, interim, err, empties, muted, started }
 
 function callSupported() { return !!(window.SpeechRecognition || window.webkitSpeechRecognition); }
+function callLang() {
+  const saved = localStorage.getItem(CALL_LANG_KEY);
+  return CALL_LANGS.some(l => l.code === saved) ? saved : CALL_LANGS[0].code;
+}
+function callLangObj(code) { return CALL_LANGS.find(l => l.code === (code || callLang())) || CALL_LANGS[0]; }
+function callLangSet(code) {
+  if (!CALL_LANGS.some(l => l.code === code)) return;
+  localStorage.setItem(CALL_LANG_KEY, code);
+  window.__callLang = code;
+  callLangPaint();
+  if (!CL) return;
+  const l = callLangObj(code);
+  const has = callVoiceFor(code);
+  callSetState(CL.muted ? 'muted' : 'listening', 'لغة المكالمة: ' + l.name + (has ? '' : ' — الجهاز مش منزّل صوت للغة دي، هيتكلم بصوت افتراضي'));
+  if (CL.state === 'listening' && !CL.muted) { callHalt(false); callStart(); }
+}
+function callVoiceFor(code) {
+  const list = (typeof loadVoices === 'function' ? loadVoices() : []) || [];
+  const p = String(code || '').slice(0, 2).toLowerCase();
+  const hits = list.filter(v => String(v.lang || '').toLowerCase().indexOf(p) === 0);
+  return hits.find(v => v.localService) || hits[0] || null;
+}
 function callAuto() { const v = localStorage.getItem(CALL_AUTO); return v === null ? true : v === '1'; }
 
 function callEl() {
@@ -30,7 +62,7 @@ function callHTML(a) {
         <span id="vcVoice">🔊 ${esc(voiceLabel(a))}</span>
       </div>
     </div>
-    <span class="vc-badge" id="vcBadge">مكالمة</span>
+    <button class="vc-badge" id="vcBadge" data-cact="lang" aria-label="لغة المكالمة"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.93 6h-2.95a15.7 15.7 0 0 0-1.38-3.56A8.03 8.03 0 0 1 18.93 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14a7.82 7.82 0 0 1 0-4h3.38a16.5 16.5 0 0 0 0 4H4.26zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56A7.99 7.99 0 0 1 5.08 16zm2.95-8H5.08a7.99 7.99 0 0 1 4.33-3.56A15.7 15.7 0 0 0 8.03 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66a14.7 14.7 0 0 1 0-4h4.68a14.7 14.7 0 0 1 0 4zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 0 1-4.33 3.56zM16.36 14a16.5 16.5 0 0 0 0-4h3.38a7.82 7.82 0 0 1 0 4h-3.38z"/></svg><span id="vcLangName">مصري</span></button>
   </div>
 
   <div class="vc-stage">
@@ -47,6 +79,17 @@ function callHTML(a) {
     <div class="row" style="gap:8px;flex-wrap:nowrap">
       <input id="callInput" placeholder="اكتب رسالتك…" autocomplete="off" enterkeyhint="send">
       <button class="primary" data-cact="send">إرسال</button>
+    </div>
+  </div>
+
+  <div class="vc-sheet hidden" id="vcSheet">
+    <div class="vc-sheet-box">
+      <div class="vc-sheet-head">
+        <b>لغة المكالمة</b>
+        <button class="vc-x" data-cact="langclose" aria-label="اقفل">✕</button>
+      </div>
+      <div class="vc-langs" id="vcLangs"></div>
+      <p class="muted vc-note" id="vcLangNote"></p>
     </div>
   </div>
 
@@ -67,6 +110,8 @@ function callOpen(agentId) {
   el.innerHTML = callHTML(a);
   el.classList.remove('hidden');
   document.body.style.overflow = 'hidden';
+  window.__callLang = callLang();
+  callLangPaint();
   callSetState('prep', 'بنجهّز المايك…');
 
   if (!callSupported()) {
@@ -101,9 +146,37 @@ function callClose() {
     chatPush(CL.agentId, { who: 'call', dur: fmtDur(Date.now() - (CL.started || Date.now())) });
   }
   CL = null;
+  window.__callLang = '';
   const el = document.getElementById('call');
   if (el) { el.classList.add('hidden'); el.innerHTML = ''; }
   document.body.style.overflow = '';
+}
+
+/* ---------- لغة المكالمة ---------- */
+function callLangPaint() {
+  const cur = callLang();
+  const l = callLangObj(cur);
+  const nameEl = document.getElementById('vcLangName');
+  if (nameEl) nameEl.textContent = l.name;
+  const box = document.getElementById('vcLangs');
+  if (box) {
+    box.innerHTML = CALL_LANGS.map(x => {
+      const on = x.code === cur;
+      const has = !!callVoiceFor(x.code);
+      return '<button class="vc-lang' + (on ? ' on' : '') + '" data-cact="langset" data-code="' + x.code + '">' +
+        '<span class="vc-lang-cc">' + x.cc + '</span>' +
+        '<span class="vc-lang-name">' + esc(x.name) + '</span>' +
+        '<span class="vc-lang-code">' + x.code + (has ? '' : ' · مفيش صوت') + '</span>' +
+        (on ? '<span class="vc-lang-on">✓</span>' : '') + '</button>';
+    }).join('');
+  }
+  const note = document.getElementById('vcLangNote');
+  if (note) {
+    const has = !!callVoiceFor(cur);
+    note.textContent = has
+      ? 'اللغة بتتحكم في الاستماع والنطق مع بعض. الاختيار بيتحفظ للمكالمة اللي بعدها.'
+      : 'الجهاز مش منزّل صوت للغة دي — الاستماع شغال عادي، بس الرد هيتقرا بصوت افتراضي. نزّل صوت اللغة من إعدادات الجهاز لو عايزه يبان طبيعي.';
+  }
 }
 
 /* ---------- الحالة ---------- */
@@ -166,7 +239,8 @@ function callStart() {
   try { rec = callRec(); } catch (e) { rec = null; }
   if (!rec) { callShowType(true); callSetState('muted', 'مش قادر أشغّل المايك — اكتب رسالتك.'); return; }
   CL.final = ''; CL.interim = ''; CL.err = '';
-  rec.lang = CALL_LANG;
+  clearTimeout(CL.silence);
+  rec.lang = callLang();
   rec.continuous = false;          // المتصفح بيوقف لوحده لما تسكت
   rec.interimResults = true;
   rec.maxAlternatives = 1;
@@ -181,11 +255,20 @@ function callStart() {
     }
     CL.interim = interim;
     callLive((CL.final + ' ' + interim).trim(), !CL.final);
+    /* مدة سكوت قصيرة: أول ما يسكت CALL_SILENCE_MS نبعت على طول */
+    if ((CL.final || CL.interim).trim()) {
+      clearTimeout(CL.silence);
+      CL.silence = setTimeout(() => {
+        if (!CL || !CL.rec) return;
+        if ((CL.final || CL.interim || '').trim()) callHalt(true);
+      }, CALL_SILENCE_MS);
+    }
   };
   rec.onerror = ev => { CL.err = (ev && ev.error) || 'error'; };
   rec.onend = () => {
     if (!CL) return;
     CL.rec = null;
+    clearTimeout(CL.silence);
     const txt = (CL.final || CL.interim || '').trim();
     if (txt) { callLive('', false); callSend(txt); return; }
     const msg = {
@@ -235,10 +318,11 @@ function callMicTap() {
 /* ---------- الإرسال والرد ---------- */
 function callSystem(a) {
   const p = proj();
+  const lang = callLangObj(callLang());
   return (a.instructions || '') + '\n\nإنت دلوقتي في مكالمة صوتية مباشرة مع المستخدم. قواعد المكالمة:\n' +
     '- ردودك بتتقرا بصوت عالي، فخلّيها قصيرة وطبيعية: جملة أو جملتين، وبحد أقصى ٤ جمل.\n' +
     '- مفيش ماركداون ولا عناوين ولا جداول ولا رموز — كلام عادي بس.\n' +
-    '- اتكلم مصري زي المستخدم، وبنبرة هادية.\n' +
+    '- لغة المكالمة المختارة: ' + lang.say + ' (' + lang.code + '). رد بنفس اللغة دي دايماً، حتى لو المستخدم كتب أو اتكلم بلغة تانية؛ ولو عربي اتكلم مصري بنبرة هادية.\n' +
     '- لو الطلب محتاج تفاصيل طويلة أو مخرج مكتوب، قول إنك تجهزه كمهمة في MONO بدل ما تقرا كل حاجة في المكالمة.\n' +
     '- لو ناقصك حاجة، اسأل سؤال واحد بس في المرة.\n\n' +
     'المشروع "' + p.name + '":\n' + (p.brief || '(مفيش brief)');
@@ -285,7 +369,7 @@ async function callSend(text) {
   const after = () => {
     if (!CL) return;
     callSetState('listening', 'بيسمعك… اتكلم عادي');
-    if (callAuto() && !CL.muted && callSupported()) setTimeout(() => { if (CL && CL.state === 'listening' && !CL.muted) callStart(); }, 350);
+    if (callAuto() && !CL.muted && callSupported()) setTimeout(() => { if (CL && CL.state === 'listening' && !CL.muted) callStart(); }, 220);
   };
   try { say(spoken, a, after); }
   catch (e) { toast('الصوت مش متاح على الجهاز — الرد مكتوب قدامك'); after(); }
@@ -322,6 +406,9 @@ document.addEventListener('click', e => {
   if (act === 'mic') return callMicTap();
   if (act === 'close') return callClose();
   if (act === 'type') { const box = document.getElementById('callType'); callShowType(box.classList.contains('hidden')); return; }
+  if (act === 'lang') { const sh = document.getElementById('vcSheet'); if (sh) { callLangPaint(); sh.classList.remove('hidden'); } return; }
+  if (act === 'langclose') { const sh = document.getElementById('vcSheet'); if (sh) sh.classList.add('hidden'); return; }
+  if (act === 'langset') { callLangSet(el.dataset.code); const sh = document.getElementById('vcSheet'); if (sh) sh.classList.add('hidden'); return; }
   if (act === 'save') return callSave();
   if (act === 'send') {
     const i = document.getElementById('callInput');
