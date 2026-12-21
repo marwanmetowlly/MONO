@@ -1252,13 +1252,15 @@ const SHIFT = (function () {
     }
     if (P && P.tornT > 0) {                /* أعمدة الأعاصير */
       const tk = Math.min(1, P.tornT / 0.6);
-      ctx.save(); ctx.globalAlpha = 0.95 * tk;
+      ctx.save(); ctx.globalAlpha = 1 * tk;
       [60, 180, 300].forEach((tx, ti) => {
         const ph = tAcc * 7 + ti * 2.1;
+        ctx.fillStyle = 'rgba(14,165,233,0.16)';
+        ctx.beginPath(); ctx.ellipse(tx, GROUND - 2, 34, 9, 0, 0, 6.3); ctx.fill();
         for (let i = 0; i < 7; i++) {
           const yy = GROUND - 4 - i * 13;
-          const w = 26 - i * 2.6 + Math.sin(ph + i * 0.6) * 4;
-          ctx.strokeStyle = i % 2 ? '#38BDF8' : '#BAE6FD'; ctx.lineWidth = 3.4;
+          const w = 27 - i * 2.6 + Math.sin(ph + i * 0.6) * 4;
+          ctx.strokeStyle = i % 2 ? '#0284C7' : '#38BDF8'; ctx.lineWidth = 4.8;
           ctx.beginPath();
           ctx.ellipse(tx + Math.sin(ph + i) * 5, yy, Math.max(4, w), 7, 0, 0.5 + Math.sin(ph) * 0.6, 5.2 + Math.sin(ph) * 0.6);
           ctx.stroke();
