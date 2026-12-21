@@ -269,13 +269,14 @@ const SHIFT = (function () {
   /* ---------- القوى ---------- */
   const POWERS = {
     rock: { name: 'زلزال', run: () => {
-      shake = 18; flashT = 0.5; flashC = '#94A3B8'; crackT = 10; shockT = 10; quakeCd = 0.25;
+      shake = 18; flashT = 0.5; flashC = '#94A3B8'; crackT = 1.8; shockT = 1.3;
       cracks = [];
       for (let s2 = -1; s2 <= 1; s2 += 2) for (let j = 0; j < 3; j++) {
         let cx = 0, cy = 0, pts = [[0, 0]];
         for (let i = 0; i < 5; i++) { cx += s2 * (16 + Math.random() * 12) + (j - 1) * 6; cy += (Math.random() - 0.5) * 22; pts.push([cx, cy]); }
         cracks.push(pts);
       }
+      enemies.forEach(e => { if (e.y > GROUND - 46) { hitEnemy(e, 999, { kb: 20, pw: 0 }); } });
       for (let i = 0; i < 30; i++) parts.push({ x: P.x + (Math.random() - 0.5) * VW * 0.9, y: GROUND, vx: (Math.random() - 0.5) * 260, vy: -90 - Math.random() * 170, life: 0.8, c: '#A8B3C4' });
     }},
     ghost: { name: 'تلاعب بالعقول', run: () => {
@@ -303,7 +304,7 @@ const SHIFT = (function () {
       for (let i = 0; i < 22; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 140, y: GROUND - Math.random() * 70, vx: (Math.random() - 0.5) * 60, vy: -20 - Math.random() * 40, life: 0.7, c: '#7DD3FC' });
     }},
     speed: { name: 'إيقاف الزمن وثقب أسود', run: () => {
-      stopT = 10; P.holeT = 10; flashT = 0.5; flashC = '#6366F1';
+      stopT = 10; P.holeT = 3.2; flashT = 0.5; flashC = '#6366F1';
       for (let i = 0; i < 24; i++) parts.push({ x: P.x, y: P.y - 26, vx: (Math.random() - 0.5) * 260, vy: (Math.random() - 0.5) * 200, life: 0.7, c: '#60A5FA' });
     }},
     fly: { name: 'أعاصير', run: () => {
@@ -315,9 +316,10 @@ const SHIFT = (function () {
       }
     }},
     water: { name: 'تسونامي', run: () => {
-      flashT = 0.5; flashC = '#0EA5E9'; shake = 12; waterT = 10; waveCd = 0; waveDir = P.face || 1;
-      shots.push({ kind: 'wave', x: P.x + waveDir * 26, y: GROUND - 30, vx: waveDir * 430, vy: 0, r: 70, dmg: 999, life: 2.4, wave: true, big: true });
-      waveCd = 0.9;
+      flashT = 0.5; flashC = '#0EA5E9'; shake = 12; waterT = 2.0;
+      const wdir = P.face || 1;
+      shots.push({ kind: 'wave', x: P.x + wdir * 26, y: GROUND - 30, vx: wdir * 430, vy: 0, r: 70, dmg: 999, life: 2.0, wave: true, big: true });
+      enemies.forEach(e => { if (e.hp > 0) hitEnemy(e, 999, { kb: 60, pw: 0 }); });
       for (let i = 0; i < 26; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 200, y: GROUND - Math.random() * 50, vx: P.face * (60 + Math.random() * 200), vy: -50 - Math.random() * 120, life: 0.8, c: '#93C5FD' });
     }},
     electric: { name: 'حقل كهربي وبرق', run: () => {
@@ -658,25 +660,11 @@ const SHIFT = (function () {
         });
         rocks = rocks.filter(r => r.t > 0);
       }
-      if (crackT > 0) {                  /* زلزال مستمر: نبضات على مدار ١٠ ثواني */
-        crackT -= dt; quakeCd -= dt;
-        if (quakeCd <= 0) {
-          quakeCd = 1.1; shake = Math.max(shake, 13);
-          enemies.forEach(e => { if (e.hp > 0 && e.y > GROUND - 46) hitEnemy(e, 120, { kb: 18, pw: 0 }); });
-          for (let i = 0; i < 16; i++) parts.push({ x: P.x + (Math.random() - 0.5) * VW * 0.9, y: GROUND, vx: (Math.random() - 0.5) * 220, vy: -70 - Math.random() * 150, life: 0.7, c: '#A8B3C4' });
-        }
-      }
+      if (crackT > 0) crackT -= dt;
       if (shockT > 0) shockT -= dt;
       if (iceT > 0) iceT -= dt;
       if (meteors.length) meteors = meteors.filter(m => { m.y += m.vy * dt; return m.y < GROUND - 24; });
-      if (waterT > 0) {                   /* تسونامي مستمر: موجات بتكتسح ١٠ ثواني */
-        waterT -= dt; waveCd -= dt;
-        if (waveCd <= 0) {
-          waveCd = 0.9; waveDir = -waveDir;
-          shots.push({ kind: 'wave', x: waveDir > 0 ? -20 : VW + 20, y: GROUND - 30, vx: waveDir * 430, vy: 0, r: 70, dmg: 999, life: 2.4, wave: true, big: true });
-          enemies.forEach(e => { if (e.hp > 0) hitEnemy(e, 999, { kb: 60, pw: 0 }); });
-        }
-      }
+      if (waterT > 0) waterT -= dt;
       if (swarmT > 0) swarmT -= dt;
       if (bolts.length) bolts = bolts.filter(b => { b.t -= dt; return b.t > 0; });
       if (P.atkCd > 0) P.atkCd -= dt;
@@ -1481,7 +1469,7 @@ const SHIFT = (function () {
     }
     if (crackT > 0 && cracks.length) {      /* شقوق الزلزال بتتفتح */
       const k = Math.min(1, crackT / 0.5);
-      const g = Math.min(1, (10 - crackT) / 0.45);
+      const g = Math.min(1, (1.8 - crackT) / 0.45);
       ctx.save(); ctx.globalAlpha = 0.95 * k; ctx.strokeStyle = '#1E293B';
       ctx.lineWidth = 5; ctx.lineCap = 'round';
       cracks.forEach(pts => {
@@ -1494,12 +1482,9 @@ const SHIFT = (function () {
     }
     if (shockT > 0) {                       /* موجات صدمة من الزلزال */
       ctx.save();
-      const el = 10 - shockT;
       for (let i = 0; i < 3; i++) {
-        const raw = el - i * 0.22;
-        if (raw < 0) continue;
-        const kk = (raw % 1.5) / 1.4;
-        if (kk >= 1) continue;
+        const kk = Math.max(0, Math.min(1, (1.3 - shockT - i * 0.16) / 0.9));
+        if (kk <= 0 || kk >= 1) continue;
         ctx.globalAlpha = 0.55 * (1 - kk);
         ctx.strokeStyle = '#94A3B8'; ctx.lineWidth = 4;
         ctx.beginPath(); ctx.ellipse(P.x, GROUND - 4, 30 + kk * VW * 0.62, 10 + kk * 26, 0, 0, 6.3); ctx.stroke();
