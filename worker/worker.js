@@ -248,6 +248,13 @@ const CHAL_STATS = (chatId) => 'chalstats:' + chatId;
 const CHAL_SEEN = (chatId) => 'chalseen:' + chatId;
 const CHAL_SECONDS = 30;
 const CHAL_MS = CHAL_SECONDS * 1000;
+const CHAL_MAX_LV = 12;
+
+/* المستوى في التحدي اليومي = صعوبة الوقت: كل مستوى بيقص ثانية من الوقت */
+function chalSecondsFor(lvl) {
+  const n = Math.max(1, Math.min(CHAL_MAX_LV, Number(lvl) || 1));
+  return Math.max(8, CHAL_SECONDS - (n - 1));
+}
 const CHAL_POINTS = 10;
 const CHAL_WINDOW = 15;          // مفيش تكرار قبل ما يعدّي 15 سؤال
 const CHAL_LETTERS = ['أ', 'ب', 'ج', 'د'];
@@ -383,8 +390,9 @@ async function dailyChallenge(env, chatId) {
       });
       return;
     }
-    if (Date.now() - Number(state.at || 0) <= CHAL_MS + 1500) {
-      const left = Math.max(1, Math.ceil((CHAL_MS - (Date.now() - Number(state.at))) / 1000));
+    const stateMs = Number(state.ms) || CHAL_MS;
+    if (Date.now() - Number(state.at || 0) <= stateMs + 1500) {
+      const left = Math.max(1, Math.ceil((stateMs - (Date.now() - Number(state.at))) / 1000));
       await tg(env, 'sendMessage', {
         chat_id: chatId,
         text: chalQuestionText(state.qid) + '\n\n⏱ فاضل ' + left + ' ثانية — دوس على إجابتك.',
@@ -404,12 +412,14 @@ async function dailyChallenge(env, chatId) {
 
   const pick = chalPick(seen);
   const now = Date.now();
-  const fresh = { day: today, qid: pick.qid, order: pick.order, at: now, answered: false };
+  const chalLvl = await quizLv(env, chatId, 'chal');
+  const chalSecs = chalSecondsFor(chalLvl);
+  const fresh = { day: today, qid: pick.qid, order: pick.order, at: now, answered: false, lvl: chalLvl, ms: chalSecs * 1000 };
   const nextSeen = seen.concat([pick.qid]);
   await chalSave(env, chatId, fresh, null, nextSeen);
   await tg(env, 'sendMessage', {
     chat_id: chatId,
-    text: chalQuestionText(pick.qid) + '\n\n⏱ ' + CHAL_SECONDS + ' ثانية بس — دوس على إجابتك.' + chalStatsSuffix(stats),
+    text: chalQuestionText(pick.qid) + '\n\nالمستوى ' + chalLvl + ' من ' + CHAL_MAX_LV + ' · ⏱ ' + chalSecs + ' ثانية بس — دوس على إجابتك.' + chalStatsSuffix(stats),
     reply_markup: chalKeyboard(pick.qid, pick.order)
   });
 }
@@ -434,7 +444,8 @@ async function onChallengeAnswer(env, chatId, cb) {
     const msgId = cb.message && cb.message.message_id;
     const base = chalQuestionText(state.qid);
 
-    if (Date.now() - Number(state.at || 0) > CHAL_MS + 1500) {
+    const stateMs2 = Number(state.ms) || CHAL_MS;
+    if (Date.now() - Number(state.at || 0) > stateMs2 + 1500) {
       const st2 = Object.assign({}, stats, { streak: 0 });
       await chalSave(env, chatId, Object.assign({}, state, { answered: true, missed: true }), st2, null);
       await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'الوقت خلص ⌛' }).catch(() => {});
@@ -470,13 +481,27 @@ async function onChallengeAnswer(env, chatId, cb) {
     const head = ok
       ? '✅ صح! +' + chalPlural(CHAL_POINTS, 'نقطة', 'نقطتين', 'نقاط', 'نقطة')
       : '❌ غلط — الصح: ' + rightText;
-    const body = base + '\n\n' + head + '\n' + it.w + chalStatsSuffix(st);
+
+    /* المستوى بيطلع مع كل إجابة صح — والصعوبة هي الوقت */
+    const curLvl = Number(state.lvl) || 1;
+    let newLvl = curLvl;
+    if (ok) {
+      newLvl = curLvl >= CHAL_MAX_LV ? CHAL_MAX_LV : curLvl + 1;
+      if (newLvl !== curLvl) { try { await quizSetLv(env, chatId, 'chal', newLvl); } catch (e) {} }
+    }
+    const lvLine = ok
+      ? (newLvl >= CHAL_MAX_LV
+        ? '\n\n🏁 وصلت آخر مستوى في التحدي — كمّل عليه وبكرة تبدأ من الأول لو حبيت.'
+        : '\n\n⬆️ المستوى ' + curLvl + ' خلص — بقيت في المستوى ' + newLvl + ' من ' + CHAL_MAX_LV + ' (الوقت بقى ' + chalSecondsFor(newLvl) + ' ثانية).')
+      : '\n\nالمستوى ' + curLvl + ' من ' + CHAL_MAX_LV + ' — بكرة فرصة تانية.';
+    const body = base + '\n\n' + head + '\n' + it.w + chalStatsSuffix(st) + lvLine;
+    const endKb = ok ? lvEndKb('lvch', newLvl, CHAL_MAX_LV) : { inline_keyboard: [] };
     if (msgId) {
       await tg(env, 'editMessageText', {
-        chat_id: chatId, message_id: msgId, text: body, reply_markup: { inline_keyboard: [] }
+        chat_id: chatId, message_id: msgId, text: body, reply_markup: endKb
       }).catch(() => {});
     } else {
-      await tg(env, 'sendMessage', { chat_id: chatId, text: body });
+      await tg(env, 'sendMessage', { chat_id: chatId, text: body, reply_markup: endKb });
     }
   } catch (e) { /* التحدي مش حرج */ }
 }
@@ -524,16 +549,21 @@ function xoScore(b, turn, depth) {
 }
 
 /* اختيار حركة البوت: مينيماكس كامل، دايماً أفضل حركة */
-function xoBotMove(board) {
+function xoBotMove(board, lvl) {
   const b = board.slice();
+  const free = [];
+  for (let i = 0; i < 9; i++) if (!b[i]) free.push(i);
+  if (!free.length) return -1;
+  /* المستوى بيحدد نسبة إن البوت يلعب الصح: مستوى 1 ~30% لحد مستوى 12 = 100% */
+  const lv = Math.max(1, Math.min(XO_MAX_LV, Number(lvl) || 1));
+  const skill = Math.min(1, 0.3 + 0.064 * (lv - 1));
+  if (Math.random() > skill) return free[Math.floor(Math.random() * free.length)];
   const scored = [];
-  for (let i = 0; i < 9; i++) {
-    if (b[i]) continue;
+  for (const i of free) {
     b[i] = 'O';
     scored.push({ i, s: xoScore(b, 'X', 1) });
     b[i] = '';
   }
-  if (!scored.length) return -1;
   scored.sort((x, y) => y.s - x.s || x.i - y.i);
   return scored[0].i;
 }
@@ -555,14 +585,15 @@ function xoStatsLine(st) {
   return 'فوز ' + (Number(st.w) || 0) + ' · خسارة ' + (Number(st.l) || 0) + ' · تعادل ' + (Number(st.d) || 0);
 }
 
-function xoHeader() {
-  return '🎮 X/O — إنت ' + XO_X + ' وأنا ' + XO_O;
+function xoHeader(lvl) {
+  const n = Number(lvl) || 1;
+  return '🎮 X/O — إنت ' + XO_X + ' وأنا ' + XO_O + ' · المستوى ' + n + ' من ' + XO_MAX_LV;
 }
 
 function xoBody(state) {
-  if (!state.done) return xoHeader() + '\n\nدورك — دوس على مربع فاضي.';
+  if (!state.done) return xoHeader(state.lvl) + '\n\nدورك — دوس على مربع فاضي.';
   const head = state.result === 'X' ? '✅ كسبتني! 🎉' : state.result === 'O' ? '❌ كسبت المرة دي' : '🤝 تعادل';
-  return xoHeader() + '\n\n' + head + '\n' + xoStatsLine(state.stats || {}) + '\n\nلعبة جديدة: /xo';
+  return xoHeader(state.lvl) + '\n\n' + head + '\n' + xoStatsLine(state.stats || {}) + '\n\n' + (Number(state.lvl) >= XO_MAX_LV ? 'دي آخر مرحلة — العب من الأول 💪' : 'كمّل للمستوى اللي بعده 👇');
 }
 
 async function xoLoad(env, chatId) {
@@ -585,7 +616,8 @@ async function xoSave(env, chatId, state, stats) {
 /* /xo — لعبة جديدة */
 async function xoStart(env, chatId) {
   const { stats } = await xoLoad(env, chatId);
-  const state = { board: ['', '', '', '', '', '', '', '', ''], done: false, result: '', at: Date.now(), msgId: null };
+  const lvl = await quizLv(env, chatId, 'xo');
+  const state = { board: ['', '', '', '', '', '', '', '', ''], lvl, done: false, result: '', at: Date.now(), msgId: null };
   const sent = await tg(env, 'sendMessage', {
     chat_id: chatId,
     text: xoBody(state),
@@ -619,7 +651,7 @@ async function onXoMove(env, chatId, cb) {
     board[pos] = 'X';
     let result = xoWinner(board);
     if (!result) {
-      const bot = xoBotMove(board);
+      const bot = xoBotMove(board, state.lvl);
       if (bot >= 0) board[bot] = 'O';
       result = xoWinner(board);
     }
@@ -642,7 +674,7 @@ async function onXoMove(env, chatId, cb) {
     }
 
     const msgId = state.msgId || (cb.message && cb.message.message_id);
-    const kb = result ? { inline_keyboard: [] } : xoKeyboard(board);
+    const kb = result ? lvEndKb('lvxo', state.lvl, XO_MAX_LV) : xoKeyboard(board);
     if (msgId) {
       const ok = await tg(env, 'editMessageText', { chat_id: chatId, message_id: msgId, text: body, reply_markup: kb }).catch(() => null);
       if (!ok) {
@@ -741,6 +773,37 @@ const GK_STATS = (c) => 'gkstats:' + c;
 const MEM_STATE = (c) => 'mem:' + c;
 const MEM_STATS = (c) => 'memstats:' + c;
 const MEM_PAIRS = 6;
+const MEM_MAX_LV = 12;
+const XO_MAX_LV = 12;
+
+/* عدد الأزواج حسب المستوى: 3 أزواج في المستوى 1 وبتزيد كل مستويين لحد 8 */
+function memPairsFor(lvl) {
+  const n = Math.max(1, Math.min(MEM_MAX_LV, Number(lvl) || 1));
+  return Math.min(8, 3 + Math.floor((n - 1) / 2));
+}
+
+/* كيبورد نهاية المستوى — مشترك بين كل الألعاب اللي فيها مستويات */
+function lvEndKb(prefix, lvl, max) {
+  const n = Number(lvl) || 1;
+  const nextLabel = n >= Number(max) ? '🔄 العب من الأول' : 'المستوى اللي بعده ▶️';
+  const rows = [[{ text: nextLabel, callback_data: prefix + ':next' }]];
+  const second = [{ text: '🔁 إعادة', callback_data: prefix + ':again' }];
+  if (n > 1) second.unshift({ text: '◀️ المرحلة السابقة', callback_data: prefix + ':prev' });
+  rows.push(second);
+  return { inline_keyboard: rows };
+}
+
+/* توجيه أزرار المستوى لأي لعبة */
+async function lvRoute(env, chatId, cb, kind, prefix, maxLv, starter) {
+  await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
+  const action = str(cb.data).split(':')[1] || 'again';
+  const cur = await quizLv(env, chatId, kind);
+  let next = cur;
+  if (action === 'next') next = cur >= maxLv ? 1 : cur + 1;
+  else if (action === 'prev') next = Math.max(1, cur - 1);
+  await quizSetLv(env, chatId, kind, next);
+  await starter(env, chatId);
+}
 const MEM_FACES = ['🎯', '🚀', '🍕', '🎸', '🐙', '🌵', '🧊', '🦊'];
 
 /* صور البراندات مستضافة في ريبو MONO على GitHub Pages (تشغيل أوفلاين مش مطلوب هنا — البوت بيبعتها كصورة) */
@@ -856,21 +919,66 @@ const QUIZZES = {
 };
 
 /* ---- لعبة الكويز (براند / إيموجي): نفس الميكانيكا ---- */
+/* ---- مستويات ألعاب الأسئلة (١٢ مستوى) ---- */
+const QUIZ_MAX_LV = 12;
+const quizLvKey = (kind, c) => 'lvl:' + kind + ':' + c;
+
+/* عدد أسئلة الجولة بيكبر مع المستوى */
+function quizRoundSize(kind, lvl) {
+  const base = kind === 'gk' ? 4 : 3;
+  return Math.min(9, base + Math.floor((lvl - 1) / 2));
+}
+
+async function quizLv(env, chatId, kind) {
+  let v = 1;
+  try { v = Number(await env.MONO_KV.get(quizLvKey(kind, chatId))) || 1; } catch (e) {}
+  return Math.min(QUIZ_MAX_LV, Math.max(1, v));
+}
+
+async function quizSetLv(env, chatId, kind, n) {
+  const v = Math.min(QUIZ_MAX_LV, Math.max(1, Number(n) || 1));
+  try { await env.MONO_KV.put(quizLvKey(kind, chatId), String(v)); } catch (e) {}
+  return v;
+}
+
+/* أزرار آخر السؤال: السؤال اللي بعده، أو نهاية المستوى (التالي/السابق/إعادة) */
+function quizNextKeyboard(kind) {
+  return { inline_keyboard: [[{ text: 'السؤال اللي بعده ➡️', callback_data: 'qb:' + kind }]] };
+}
+function quizLevelKeyboard(kind, lvl) {
+  const rows = [];
+  if (lvl < QUIZ_MAX_LV) rows.push([{ text: 'التالي — المستوى ' + (lvl + 1) + ' ➡️', callback_data: 'lv:' + kind + ':next' }]);
+  else rows.push([{ text: '🏆 خلصت الـ١٢ مستوى — العب من الأول', callback_data: 'lv:' + kind + ':again' }]);
+  const row2 = [];
+  if (lvl > 1) row2.push({ text: '⬅️ المرحلة السابقة', callback_data: 'lv:' + kind + ':prev' });
+  row2.push({ text: '🔁 إعادة', callback_data: 'lv:' + kind + ':again' });
+  rows.push(row2);
+  return { inline_keyboard: rows };
+}
+
 async function quizStart(env, chatId, kind) {
   const conf = QUIZZES[kind];
   if (!conf) throw new Error('اللعبة دي مش موجودة');
+  const lvl = await quizLv(env, chatId, kind);
+  const st = { lvl, roundIdx: 0, roundTotal: quizRoundSize(kind, lvl), roundCorrect: 0, answered: false, at: Date.now(), qid: -1, order: [] };
+  await quizAsk(env, chatId, kind, st);
+}
+
+async function quizAsk(env, chatId, kind, st) {
+  const conf = QUIZZES[kind];
+  if (!conf) return;
   let seen = [];
   try { seen = (await env.MONO_KV.get(conf.seen + chatId, 'json')) || []; } catch (e) { seen = []; }
   if (!Array.isArray(seen)) seen = [];
   const qid = gPick(conf.bank, seen);
   const order = gShuffle4();
-  const st = { qid, order, answered: false, at: Date.now() };
-  try { await env.MONO_KV.put(conf.state(chatId), JSON.stringify(st), { expirationTtl: 86400 }); } catch (e) {}
+  st.qid = qid; st.order = order; st.answered = false; st.msgId = null; st.at = Date.now();
   try { await env.MONO_KV.put(conf.seen + chatId, JSON.stringify(seen.concat([qid]).slice(-conf.window))); } catch (e) {}
   const it = conf.bank[qid];
   const stt = await quizStats(env, chatId, kind);
   const kb = { inline_keyboard: order.map((oi, pos) => ([{ text: CHAL_LETTERS[pos] + ') ' + it.o[oi], callback_data: conf.cb + ':' + qid + ':' + pos }])) };
-  const qText = conf.title + '\n\n' + it.q + '\n\nاختار الإجابة الصح.' + quizStatsSuffix(stt);
+  const lvLine = 'المستوى ' + st.lvl + ' من ' + QUIZ_MAX_LV + ' · سؤال ' + (st.roundIdx + 1) + ' من ' + st.roundTotal;
+  const qText = conf.title + ' — ' + lvLine + '\n\n' + it.q + '\n\nاختار الإجابة الصح.' + quizStatsSuffix(stt);
   const sent = await (it.img
     ? tg(env, 'sendPhoto', {
         chat_id: chatId,
@@ -879,10 +987,8 @@ async function quizStart(env, chatId, kind) {
         reply_markup: kb
       }).catch(() => tg(env, 'sendMessage', { chat_id: chatId, text: qText, reply_markup: kb }).catch(() => null))
     : tg(env, 'sendMessage', { chat_id: chatId, text: qText, reply_markup: kb }).catch(() => null));
-  if (sent && sent.message_id) {
-    st.msgId = sent.message_id;
-    try { await env.MONO_KV.put(conf.state(chatId), JSON.stringify(st), { expirationTtl: 86400 }); } catch (e) {}
-  }
+  if (sent && sent.message_id) st.msgId = sent.message_id;
+  try { await env.MONO_KV.put(conf.state(chatId), JSON.stringify(st), { expirationTtl: 86400 }); } catch (e) {}
 }
 
 async function quizStats(env, chatId, kind) {
@@ -926,17 +1032,28 @@ async function onQuizAnswer(env, chatId, cb, kind) {
     stats.played = Number(stats.played) + 1;
     if (ok) stats.correct = Number(stats.correct) + 1;
     try { await env.MONO_KV.put(conf.stats(chatId), JSON.stringify(stats)); } catch (e) {}
-    try { await env.MONO_KV.put(conf.state(chatId), JSON.stringify(Object.assign({}, st, { answered: true, ok }))); } catch (e) {}
+    const roundCorrect = Number(st.roundCorrect || 0) + (ok ? 1 : 0);
+    const more = (Number(st.roundIdx || 0) + 1) < Number(st.roundTotal || 1);
+    const nextSt = Object.assign({}, st, { answered: true, ok, roundCorrect });
+    try { await env.MONO_KV.put(conf.state(chatId), JSON.stringify(nextSt), { expirationTtl: 86400 }); } catch (e) {}
 
     await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: ok ? 'صح ✅' : 'غلط ❌' }).catch(() => {});
     const head = ok ? '✅ صح!' : '❌ غلط — الصح: ' + rightText;
-    const body = conf.title + '\n\n' + it.q + '\n\n' + head + '\n' + it.w + quizStatsSuffix(stats);
+    const prog = 'المستوى ' + st.lvl + ' · سؤال ' + (Number(st.roundIdx || 0) + 1) + ' من ' + st.roundTotal;
+    let body = conf.title + ' — ' + prog + '\n\n' + it.q + '\n\n' + head + '\n' + it.w + quizStatsSuffix(stats);
+    let kbOut = quizNextKeyboard(kind);
+    if (!more) {
+      body = conf.title + '\n\n🏁 خلصت المستوى ' + st.lvl + ' من ' + QUIZ_MAX_LV +
+        '\n✅ صح ' + roundCorrect + ' من ' + st.roundTotal +
+        (st.lvl >= QUIZ_MAX_LV ? '\n\nكده خلصت كل المستويات — تحفة!' : '\n\nالمستوى اللي بعده أصعب شوية.');
+      kbOut = quizLevelKeyboard(kind, Number(st.lvl || 1));
+    }
     const msgId = st.msgId || (cb.message && cb.message.message_id);
     if (msgId) {
-      const done = await tg(env, 'editMessageText', { chat_id: chatId, message_id: msgId, text: body, reply_markup: { inline_keyboard: [] } }).catch(() => null);
-      if (!done) await tg(env, 'sendMessage', { chat_id: chatId, text: body }).catch(() => {});
+      const done = await tg(env, 'editMessageText', { chat_id: chatId, message_id: msgId, text: body, reply_markup: kbOut }).catch(() => null);
+      if (!done) await tg(env, 'sendMessage', { chat_id: chatId, text: body, reply_markup: kbOut }).catch(() => {});
     } else {
-      await tg(env, 'sendMessage', { chat_id: chatId, text: body }).catch(() => {});
+      await tg(env, 'sendMessage', { chat_id: chatId, text: body, reply_markup: kbOut }).catch(() => {});
     }
   } catch (e) { /* الكويز مش حرج */ }
 }
@@ -956,10 +1073,13 @@ function memLine(st) {
 
 function memBoard(st) {
   const rows = [];
-  for (let r = 0; r < 3; r++) {
+  const total = Array.isArray(st.cards) ? st.cards.length : 12;
+  const rowCount = Math.ceil(total / 4);
+  for (let r = 0; r < rowCount; r++) {
     const row = [];
     for (let c = 0; c < 4; c++) {
       const i = r * 4 + c;
+      if (i >= total) break;
       const open = st.revealed[i] || st.flips.indexOf(i) >= 0;
       row.push({ text: open ? st.cards[i] : '❓', callback_data: 'mem:' + i });
     }
@@ -970,25 +1090,33 @@ function memBoard(st) {
 
 function memText(st) {
   const secs = Math.max(st.done ? 1 : 0, Math.round(((st.done ? st.endAt : Date.now()) - st.startAt) / 1000));
+  const pairs = Number(st.pairs) || Math.round((st.cards || []).length / 2) || 6;
+  const lvl = Number(st.lvl) || 1;
+  const head = '🃏 لعبة الذاكرة — المستوى ' + lvl + ' من ' + MEM_MAX_LV + '\n' + pairs + ' أزواج';
   if (st.done) {
-    return '🃏 لعبة الذاكرة\n\n✅ خلّصتها! 6 أزواج في ' + chalPlural(st.attempts, 'محاولة واحدة', 'محاولتين', 'محاولات', 'محاولة') +
+    const last = lvl >= MEM_MAX_LV;
+    return head + '\n\n✅ خلّصتها في ' + chalPlural(st.attempts, 'محاولة واحدة', 'محاولتين', 'محاولات', 'محاولة') +
       ' و' + chalPlural(secs, 'ثانية واحدة', 'ثانيتين', 'ثواني', 'ثانية') + '\n' +
       (st.record ? '🏆 رقم قياسي جديد!' : 'أفضل نتيجة: ' + chalPlural(st.best, 'محاولة واحدة', 'محاولتين', 'محاولات', 'محاولة') + ' في ' + chalPlural(st.bestTime, 'ثانية واحدة', 'ثانيتين', 'ثواني', 'ثانية')) +
-      '\n\nلعبة جديدة: /memory';
+      '\n\n' + (last ? 'دي آخر مرحلة — جرب تلعب من الأول 💪' : 'كمّل للمستوى اللي بعده 👇');
   }
-  return '🃏 لعبة الذاكرة\nالمحاولات: ' + Number(st.attempts) + ' · الوقت: ' + secs + ' ثانية\nاكشف كارتين وطابق الأزواج.';
+  return head + '\nالمحاولات: ' + Number(st.attempts) + ' · الوقت: ' + secs + ' ثانية\nاكشف كارتين وطابق الأزواج.';
 }
 
 async function memStart(env, chatId) {
+  const lvl = await quizLv(env, chatId, 'memory');
+  const pairs = memPairsFor(lvl);
   const cards = [];
-  for (let i = 0; i < MEM_PAIRS; i++) cards.push(MEM_FACES[i], MEM_FACES[i]);
+  for (let i = 0; i < pairs; i++) cards.push(MEM_FACES[i], MEM_FACES[i]);
   for (let i = cards.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     const t = cards[i]; cards[i] = cards[j]; cards[j] = t;
   }
   const st = {
+    lvl,
+    pairs,
     cards,
-    revealed: new Array(12).fill(false),
+    revealed: new Array(cards.length).fill(false),
     flips: [],
     attempts: 0,
     startAt: Date.now(),
@@ -1062,7 +1190,7 @@ async function onMemoryTap(env, chatId, cb) {
     await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: toast }).catch(() => {});
 
     const msgId = st.msgId || (cb.message && cb.message.message_id);
-    const kb = st.done ? { inline_keyboard: [] } : memBoard(st);
+    const kb = st.done ? lvEndKb('lvm', st.lvl, MEM_MAX_LV) : memBoard(st);
     if (msgId) {
       const ok = await tg(env, 'editMessageText', { chat_id: chatId, message_id: msgId, text: memText(st), reply_markup: kb }).catch(() => null);
       if (!ok) {
@@ -1441,6 +1569,50 @@ async function onProjectButton(env, chatId, cb) {
     }
     if (/^game:/.test(data)) {
       await onGameButton(env, chatId, cb);
+      return;
+    }
+    if (/^qb:/.test(data)) {
+      const kind = data.split(':')[1];
+      await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
+      let st = null;
+      try { st = await env.MONO_KV.get(QUIZZES[kind].state(chatId), 'json'); } catch (e) {}
+      if (st && QUIZZES[kind]) { st.roundIdx = Number(st.roundIdx || 0) + 1; await quizAsk(env, chatId, kind, st); }
+      return;
+    }
+    if (/^lvch:/.test(data)) {
+      const act = str(data).split(':')[1] || 'again';
+      const cur = await quizLv(env, chatId, 'chal');
+      if (act === 'prev') {
+        const prev = Math.max(1, cur - 1);
+        await quizSetLv(env, chatId, 'chal', prev);
+        await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'رجعت للمستوى ' + prev + ' من ' + CHAL_MAX_LV }).catch(() => {});
+      } else if (act === 'next') {
+        await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'المستوى ' + cur + ' جاهز — سؤالك الجاي بكرة' }).catch(() => {});
+      } else {
+        await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'سؤال النهارده خلص — بكرة سؤال جديد في المستوى ' + cur }).catch(() => {});
+      }
+      return;
+    }
+    if (/^lvm:/.test(data)) {
+      await lvRoute(env, chatId, cb, 'memory', 'lvm', MEM_MAX_LV, (e, c) => memStart(e, c));
+      return;
+    }
+    if (/^lvxo:/.test(data)) {
+      await lvRoute(env, chatId, cb, 'xo', 'lvxo', XO_MAX_LV, (e, c) => xoStart(e, c));
+      return;
+    }
+    if (/^lv:/.test(data)) {
+      const parts = data.split(':');
+      const kind = parts[1], action = parts[2];
+      await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
+      const conf = QUIZZES[kind];
+      if (!conf) return;
+      let lvl = await quizLv(env, chatId, kind);
+      if (action === 'next') lvl = Math.min(QUIZ_MAX_LV, lvl + 1);
+      else if (action === 'prev') lvl = Math.max(1, lvl - 1);
+      await quizSetLv(env, chatId, kind, lvl);
+      const st = { lvl, roundIdx: 0, roundTotal: quizRoundSize(kind, lvl), roundCorrect: 0, answered: false, at: Date.now(), qid: -1, order: [] };
+      await quizAsk(env, chatId, kind, st);
       return;
     }
     if (/^xo:/.test(data)) {
