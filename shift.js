@@ -44,7 +44,7 @@ const SHIFT = (function () {
   let wave = 0, mode = 'idle', spawnQ = [], spawnT = 0, clearT = 0, banner = '', bannerT = 0;
   let unlocked = 2, sel = 0, score = 0, shake = 0, raf = 0, last = 0, acc = 0, tAcc = 0;
   let diff = readDiff();
-  let meteorCd = 0, boltCd = 0, crackT = 0, waterT = 0, swarmT = 0, bolts = [], cracks = [], meteors = [], shockT = 0, iceT = 0, minions = [], rocks = [];
+  let meteorCd = 0, boltCd = 0, crackT = 0, waterT = 0, swarmT = 0, bolts = [], cracks = [], meteors = [], shockT = 0, iceT = 0, minions = [], rocks = [], clones = [];
   let stopT = 0, confuseT = 0, flashT = 0, flashC = '#FDE68A';   /* قدرات: إيقاف زمن، تخبيط بعض، وميض */
   const keys = { left: false, right: false };
   const IMG = {};
@@ -336,6 +336,10 @@ const SHIFT = (function () {
     }},
     plant: { name: 'جذور واستنساخ', run: () => {
       flashT = 0.5; flashC = '#22C55E';
+      clones = [
+        { x: P.x - 84, face: 1, t: 10, step: 0, cd: 0.3 },
+        { x: P.x + 84, face: -1, t: 10, step: 0.6, cd: 0.5 }
+      ];
       enemies.forEach(e => { e.root = 10; e.dotT = 10; e.dotDps = 11; hitEnemy(e, 8, { pw: 0 }); });
       for (let i = 0; i < 26; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 220, y: GROUND - 2, vx: (Math.random() - 0.5) * 50, vy: -40 - Math.random() * 80, life: 0.7, c: '#4ADE80' });
     }}
@@ -619,6 +623,16 @@ const SHIFT = (function () {
           if (m.fly) m.y = GROUND - 66 + Math.sin(m.step * 3) * 6;
         });
         minions = minions.filter(m => m.t > 0);
+      }
+      if (clones.length) {
+        clones.forEach(cl => {
+          cl.t -= dt; cl.step += dt; cl.cd -= dt;
+          if (cl.cd <= 0) {
+            cl.cd = 0.6;
+            enemies.forEach(e => { if (e.hp > 0 && Math.abs(e.x - cl.x) < 78) hitEnemy(e, 9, { kb: 4, pw: 0 }); });
+          }
+        });
+        clones = clones.filter(cl => cl.t > 0);
       }
       if (rocks.length) {
         rocks.forEach(r => {
@@ -1468,18 +1482,47 @@ const SHIFT = (function () {
       }
       ctx.restore();
     }
-    if (P && P.form && P.form.id === 'plant') {   /* نبات مستنسخ جانب اللاعب */
-      const sx2 = P.x + P.face * 52, gr = 1 + Math.sin(tAcc * 3) * 0.08;
+    if (clones.length) {                    /* نباتات مستنسخة كبيرة */
+      clones.forEach(cl => {
+        const bob = Math.sin(cl.step * 4) * 2;
+        drawSprite('plant', cl.x, GROUND, 96, cl.face, Math.min(1, cl.t / 0.6), { dy: bob, sx: 1, sy: 1, tilt: Math.sin(cl.step * 3) * 0.05, white: 0 });
+      });
+    }
+    if (P && P.form && P.form.id === 'plant') {   /* كروم بتلتف حوالين اللاعب + وردة */
+      const topY = P.y - 86;
       ctx.save();
-      ctx.strokeStyle = '#15803D'; ctx.lineWidth = 5; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(sx2, GROUND); ctx.quadraticCurveTo(sx2 + 6, GROUND - 34 * gr, sx2 + 2, GROUND - 52 * gr); ctx.stroke();
-      ctx.fillStyle = '#22C55E';
-      for (let i = 0; i < 3; i++) {
-        const ly = GROUND - 18 - i * 14;
-        ctx.beginPath(); ctx.ellipse(sx2 + (i % 2 ? -12 : 12), ly, 13, 6.5, i % 2 ? -0.5 : 0.5, 0, 6.3); ctx.fill();
+      for (let v = 0; v < 3; v++) {
+        const amp = 22 + v * 8, ph = tAcc * 2.4 + v * 2.1;
+        ctx.strokeStyle = '#166534'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(P.x + (v - 1) * 16, GROUND);
+        for (let i = 0; i <= 18; i++) {
+          const t2 = i / 18;
+          const yy = GROUND - t2 * (GROUND - topY);
+          const xx = P.x + Math.sin(t2 * 6.2 + ph) * amp * (0.4 + t2 * 0.7) + (v - 1) * 6;
+          ctx.lineTo(xx, yy);
+        }
+        ctx.stroke();
+        ctx.strokeStyle = '#4ADE80'; ctx.lineWidth = 2.6; ctx.stroke();
       }
-      ctx.fillStyle = '#86EFAC';
-      ctx.beginPath(); ctx.arc(sx2 + 2, GROUND - 54 * gr, 7, 0, 6.3); ctx.fill();
+      for (let i = 0; i < 8; i++) {
+        const t2 = (i + 1) / 9;
+        const yy = GROUND - t2 * (GROUND - topY);
+        const xx = P.x + Math.sin(t2 * 6.2 + tAcc * 2.4) * 24 * (0.4 + t2 * 0.7);
+        ctx.fillStyle = i % 2 ? '#22C55E' : '#86EFAC';
+        ctx.beginPath(); ctx.ellipse(xx + (i % 2 ? 10 : -10), yy, 9, 4.5, i % 2 ? 0.6 : -0.6, 0, 6.3); ctx.fill();
+      }
+      const ry = topY - 12;
+      ctx.fillStyle = '#166534'; ctx.lineWidth = 3; ctx.strokeStyle = '#14532D';
+      ctx.beginPath(); ctx.moveTo(P.x, ry + 12); ctx.lineTo(P.x, ry + 26); ctx.stroke();
+      for (let i = 0; i < 6; i++) {
+        const a5 = i * 1.05 + tAcc * 0.6;
+        ctx.fillStyle = '#E11D48';
+        ctx.beginPath(); ctx.ellipse(P.x + Math.cos(a5) * 11, ry + Math.sin(a5) * 9, 8, 6, a5, 0, 6.3); ctx.fill();
+        ctx.fillStyle = '#FB7185';
+        ctx.beginPath(); ctx.ellipse(P.x + Math.cos(a5) * 9, ry + Math.sin(a5) * 7, 4, 3, a5, 0, 6.3); ctx.fill();
+      }
+      ctx.fillStyle = '#FDE047';
+      ctx.beginPath(); ctx.arc(P.x, ry, 5, 0, 6.3); ctx.fill();
       ctx.restore();
     }
     if (enemies.some(e => e.root > 0)) {    /* جذور طالعة من الأرض */
@@ -1687,7 +1730,7 @@ const SHIFT = (function () {
       setForm: (i) => { sel = i; unlocked = Math.max(unlocked, i + 1); },
       setWave: (i) => { startWave(i); mode = 'play'; },
       spawn: (t, side) => { enemies.push(mkEnemy(t, side || -1)); },
-      clear: () => { enemies = []; shots = []; spawnQ = []; minions = []; },
+      clear: () => { enemies = []; shots = []; spawnQ = []; minions = []; clones = []; rocks = []; },
       setHp: (v) => { if (P) P.hp = v; },
       hurt: (n) => { if (P) P.invT = 0; hurtPlayer(n || 20, 0); },
       killAll: () => { enemies.forEach(e => { e.hp = 0; }); },
