@@ -521,7 +521,7 @@ window.MonoPF = (function () {
     if (!s) return;
     curId = id;
     title.textContent = `${s.n} / 6 — ${s.name}`;
-    frame.src = 'pf/' + s.id + '/index.html?v=134';
+    frame.src = 'pf/' + s.id + '/index.html?v=135';
     ov.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
     hideNext();
@@ -562,7 +562,7 @@ window.MonoPF = (function () {
     curId = nxt.id;
     title.textContent = `${nxt.n} / 6 — ${nxt.name}`;
     hideNext();
-    frame.src = 'pf/' + nxt.id + '/index.html?v=134';
+    frame.src = 'pf/' + nxt.id + '/index.html?v=135';
   }
 
   function close() {

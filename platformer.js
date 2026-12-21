@@ -66,7 +66,7 @@ const PLAT = (function () {
   ]
 
   /* ٩ مستويات زيادة (٤ → ١٢): نفس المقاس، صعوبة بتزيد (حفر أكتر + أعداء أكتر + منصات أعلى) */
-  (function buildMoreLevels() {
+  ;(function buildMoreLevels() {
     const W = 80, H = 15;
     for (let n = 3; n < 12; n++) {
       const g = [];
