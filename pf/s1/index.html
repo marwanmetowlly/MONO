@@ -15,6 +15,20 @@
     request:function(){return Promise.resolve({status:'unavailable'});},
     live:Object.freeze({subscribe:function(){return noop;},hold:noop,reveal:noop})
   });
+  /* جوه MONO: ننطّ للعبة على طول بدل ما نفضل في العنوان */
+  function jump(){
+    var cv=document.querySelector('canvas');
+    if(!cv) return false;
+    var box=cv.getBoundingClientRect();
+    if(box.height>60){
+      var top=box.top+window.scrollY-8;
+      if(top>0) window.scrollTo(0,top);
+      return true;
+    }
+    return false;
+  }
+  var tries=0;
+  var t=setInterval(function(){ if(jump()||++tries>40) clearInterval(t); },150);
 })();
 </script>
 <script src="main.js"></script>

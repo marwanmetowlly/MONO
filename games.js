@@ -482,7 +482,7 @@ window.MonoPF = (function () {
     const s = STAGES.find(x => x.id === id);
     if (!s) return;
     title.textContent = `${s.n} / 6 — ${s.name}`;
-    frame.src = 'pf/' + s.id + '/index.html?v=122';
+    frame.src = 'pf/' + s.id + '/index.html?v=123';
     ov.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
     if (window.setActiveGame) window.setActiveGame('pf');
