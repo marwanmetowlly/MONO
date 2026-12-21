@@ -3,7 +3,15 @@
 <meta name="theme-color" content="#f4efec">
 <title>البوابة — فارس وفادي</title>
 <link rel="stylesheet" href="main.css">
-<style>html,body{margin:0;padding:0;height:100%;background:#f4efec;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}#root{height:100%}</style>
+<style>
+html,body{margin:0;padding:0;background:#f4efec;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#root{min-height:100%}
+/* جوه MONO: اللعبة بس — العنوان والشرح والكلام الزيادة بيتشالوا */
+body.pf-focus .file-header,body.pf-focus .file-group-heading,body.pf-focus .file-group-label,
+body.pf-focus .file-bullets,body.pf-focus .file-callout,body.pf-focus .file-closing{display:none!important}
+body.pf-focus main.file-card{padding:0!important;margin:0!important;max-width:none!important;border:0!important;box-shadow:none!important;background:transparent!important}
+body.pf-focus .ff-wrap{padding:0!important;margin:0!important;gap:0!important}
+</style>
 </head><body><div id="root"></div>
 <script>
 (function(){
@@ -15,20 +23,14 @@
     request:function(){return Promise.resolve({status:'unavailable'});},
     live:Object.freeze({subscribe:function(){return noop;},hold:noop,reveal:noop})
   });
-  /* جوه MONO: ننطّ للعبة على طول بدل ما نفضل في العنوان */
-  function jump(){
-    var cv=document.querySelector('canvas');
-    if(!cv) return false;
-    var box=cv.getBoundingClientRect();
-    if(box.height>60){
-      var top=box.top+window.scrollY-8;
-      if(top>0) window.scrollTo(0,top);
-      return true;
-    }
-    return false;
-  }
   var tries=0;
-  var t=setInterval(function(){ if(jump()||++tries>40) clearInterval(t); },150);
+  var t=setInterval(function(){
+    if(document.querySelector('canvas.ff-canvas')||document.querySelector('.ff-wrap')){
+      document.body.classList.add('pf-focus');
+      window.scrollTo(0,0);
+      clearInterval(t);
+    } else if(++tries>40) clearInterval(t);
+  },120);
 })();
 </script>
 <script src="main.js"></script>
