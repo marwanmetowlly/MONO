@@ -44,7 +44,7 @@ const SHIFT = (function () {
   let wave = 0, mode = 'idle', spawnQ = [], spawnT = 0, clearT = 0, banner = '', bannerT = 0;
   let unlocked = 2, sel = 0, score = 0, shake = 0, raf = 0, last = 0, acc = 0, tAcc = 0;
   let diff = readDiff();
-  let elecCracks = [], fireCracks = [], meteorCd = 0, boltCd = 0, crackT = 0, waterT = 0, swarmT = 0, bolts = [], cracks = [], meteors = [], shockT = 0, iceT = 0, minions = [], rocks = [], clones = [];
+  let elecCracks = [], fireCracks = [], iceSpikes = [], meteorCd = 0, boltCd = 0, crackT = 0, waterT = 0, swarmT = 0, bolts = [], cracks = [], meteors = [], shockT = 0, iceT = 0, minions = [], rocks = [], clones = [];
   let stopT = 0, confuseT = 0, flashT = 0, flashC = '#FDE68A';   /* قدرات: إيقاف زمن، تخبيط بعض، وميض */
   const keys = { left: false, right: false };
   const IMG = {};
@@ -306,6 +306,10 @@ const SHIFT = (function () {
     }},
     ice: { name: 'تجميد مضاعف', run: () => {
       flashT = 0.5; flashC = '#38BDF8'; iceT = 10;
+      iceSpikes = [];
+      for (let i = 0; i < 11; i++) {
+        iceSpikes.push({ x: 14 + i * (VW - 28) / 10 + (Math.random() - 0.5) * 16, h: 34 + Math.random() * 46, w: 14 + Math.random() * 12, ph: Math.random() * 6.3 });
+      }
       enemies.forEach(e => { e.freeze = 10; hitEnemy(e, 8, { pw: 0 }); });
       for (let i = 0; i < 22; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 140, y: GROUND - Math.random() * 70, vx: (Math.random() - 0.5) * 60, vy: -20 - Math.random() * 40, life: 0.7, c: '#7DD3FC' });
     }},
@@ -1502,6 +1506,34 @@ const SHIFT = (function () {
         const fade = Math.min(1, m.t / 0.6);
         drawSprite(m.k, m.x, m.y, m.h, m.face, fade, { dy: m.fly ? bob : bob * 0.5, sx: 1, sy: 1, tilt: 0, white: 0 });
       });
+    }
+    if (iceT > 0 && iceSpikes.length) {     /* بلورات تلج كبيرة */
+      const kk = Math.min(1, iceT / 0.6);
+      ctx.save();
+      iceSpikes.forEach((sp, i) => {
+        const grow = Math.min(1, (10 - iceT) * 2.2);
+        const hh = sp.h * grow * (0.9 + 0.1 * Math.sin(tAcc * 3 + sp.ph));
+        const gg = ctx.createLinearGradient(sp.x - sp.w, GROUND - hh, sp.x + sp.w, GROUND);
+        gg.addColorStop(0, '#E0F2FE');
+        gg.addColorStop(0.5, '#7DD3FC');
+        gg.addColorStop(1, '#0284C7');
+        ctx.globalAlpha = 0.95 * kk;
+        ctx.fillStyle = gg;
+        ctx.beginPath();
+        ctx.moveTo(sp.x - sp.w, GROUND + 2);
+        ctx.lineTo(sp.x - sp.w * 0.25, GROUND - hh);
+        ctx.lineTo(sp.x + sp.w * 0.35, GROUND - hh * 0.55);
+        ctx.lineTo(sp.x + sp.w, GROUND + 2);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#0369A1'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.globalAlpha = 0.5 * kk; ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.moveTo(sp.x - sp.w * 0.3, GROUND - hh * 0.85);
+        ctx.lineTo(sp.x - sp.w * 0.05, GROUND - hh * 0.2);
+        ctx.lineTo(sp.x + sp.w * 0.2, GROUND - hh * 0.5);
+        ctx.closePath(); ctx.fill();
+      });
+      ctx.restore();
     }
     if (iceT > 0) {                         /* جو التجميد */
       const k = Math.min(1, iceT / 0.6);
