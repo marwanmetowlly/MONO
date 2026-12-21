@@ -54,9 +54,9 @@ const SHIFT = (function () {
   const ESCALE = { crawler: 1.26, flyer: 1.10, brute: 1.16, sorcerer: 1.08, scientist: 1.12, boss: 1.11 };
   /* الصعوبة: صعب = نفس أرقام اللعبة الأصلية */
   const DIFF = [
-    { name: 'سهل',   hp: 140, dmg: 0.65, bomb: 0.7 },
-    { name: 'متوسط', hp: 115, dmg: 0.85, bomb: 0.85 },
-    { name: 'صعب',   hp: 100, dmg: 1.0,  bomb: 1.0 }
+    { name: 'سهل',   hp: 200, dmg: 0.65, bomb: 0.7 },
+    { name: 'متوسط', hp: 160, dmg: 0.85, bomb: 0.85 },
+    { name: 'صعب',   hp: 120, dmg: 1.0,  bomb: 1.0 }
   ];
   function readDiff() { const v = Number(localStorage.getItem('mono_shift_diff_v1')); return (v === 1 || v === 2) ? v : 0; }
 
@@ -246,7 +246,7 @@ const SHIFT = (function () {
       sparks.push({ x: e.x, y: e.y - e.h * 0.55, t: 0.26, life: 0.26, c: '#FDE68A', rot: Math.random() * 3 });
     }
     if (P && !P.form) P.meter = Math.min(100, P.meter + (o.meter || 2.4));
-    if (P && o.pw !== 0) P.pw = Math.min(100, P.pw + (o.pw || 3.2));
+    if (P && o.pw !== 0) P.pw = Math.min(100, P.pw + (o.pw || 5));
     if (e.hp <= 0) {
       if (P && !P.form) P.meter = Math.min(100, P.meter + (e.type === 'boss' ? 12 : 3));
       score += e.type === 'boss' ? 20 : 1;
