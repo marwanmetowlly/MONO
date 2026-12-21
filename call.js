@@ -1,16 +1,18 @@
 'use strict';
-/* MONO — مكالمة صوتية مستمرة مع وكيل (نسخة ١٤٢: piper أساسي → Gemini → صوت الجهاز).
+/* MONO — مكالمة صوتية مستمرة مع وكيل (نسخة ١٤٣: لغات متعددة، ولكل لغة مزوّدها وأصواتها).
    تفتح المكالمة → الوكيل بيسلم بصوته → بيتسمع تلقائيًا → تسكت → يبعت النص → يرد بصوت → يرجع يسمع لوحده.
    مفيش ElevenLabs ولا رصيد: التعرف على الكلام من المتصفح (Web Speech) والصوت من أصوات الجهاز (speechSynthesis). */
 
 const CALL_LANGS = [
   { code: 'ar-EG', cc: 'EG', name: 'مصري', say: 'العربي المصري' },
+  { code: 'ar', cc: 'AR', name: 'فصحى', say: 'العربية الفصحى' },
   { code: 'en-US', cc: 'US', name: 'English', say: 'English' },
   { code: 'fr-FR', cc: 'FR', name: 'Français', say: 'français' },
   { code: 'de-DE', cc: 'DE', name: 'Deutsch', say: 'Deutsch' },
   { code: 'es-ES', cc: 'ES', name: 'Español', say: 'español' },
   { code: 'it-IT', cc: 'IT', name: 'Italiano', say: 'italiano' },
-  { code: 'tr-TR', cc: 'TR', name: 'Türkçe', say: 'Türkçe' }
+  { code: 'tr-TR', cc: 'TR', name: 'Türkçe', say: 'Türkçe' },
+  { code: 'ru-RU', cc: 'RU', name: 'Русский', say: 'русский' }
 ];
 const CALL_LANG_KEY = 'mono_call_lang';
 const CALL_SILENCE_MS = 850;      // مدة السكوت قبل ما نبعت اللي اتقال
@@ -48,10 +50,11 @@ const GM_F = ['Achernar', 'Aoede', 'Autonoe', 'Callirrhoe', 'Despina', 'Erinome'
 const GM_M = ['Achird', 'Algenib', 'Algieba', 'Alnilam', 'Charon', 'Enceladus', 'Fenrir', 'Iapetus', 'Orus', 'Puck', 'Rasalgethi', 'Sadachbia', 'Sadaltager', 'Schedar', 'Umbriel', 'Zubenelgenubi'];
 
 const CALL_PROVIDERS = [
-  /* def:true = المرشّح الافتراضي لو متاح (الأولوية الأولى في الاختيار، والترتيب فوق هو ترتيب الاحتياط) */
-  { id: 'hf', name: 'piper', def: true, on: () => !!callHfConf(), voices: callHfVoices, say: callHfSay },
+  /* def:true = المرشّح الافتراضي لو متاح. langs = اللغات اللي المزوّد بيشتغل بيها (بادئة كود اللغة).
+     الترتيب فوق هو ترتيب الاحتياط، وصوت الجهاز آخر واحد دايماً. */
+  { id: 'hf', name: 'piper', def: true, langs: ['ar'], on: () => !!callHfConf(), voices: callHfVoices, say: callHfSay },
   { id: 'gemini', name: 'Gemini', def: false, on: () => (typeof srvLinked === 'function' && srvLinked()), voices: callGmVoices, say: callGmSay },
-  { id: 'device', name: 'صوت الجهاز', def: true, on: () => true, voices: callDevVoices, say: callDevSay }
+  { id: 'device', name: 'صوت الجهاز', def: true, on: () => true, langOk: l => callDevLangOk(l), voices: callDevVoices, say: callDevSay }
 ];
 
 function callHfConf() {
@@ -125,6 +128,7 @@ async function callHfSay(text, voice) {
 /* حالة piper: بيتأكد بنداء حقيقي (مش ping وهمي) — ولو عدّى ٤ ثواني بيقول إنه بيصحّي الخدمة */
 async function callHfCheck(force) {
   if (!callHfConf()) return false;
+  if (!callProvFor(callProvObj('hf'), callLang())) { callHfStatPaint(); return false; }
   const now = Date.now();
   if (!force && callHfState.at && now - callHfState.at < 60000) { callHfStatPaint(); return callHfState.status === 'ok'; }
   callHfState = { status: 'checking', ms: 0, at: now };
@@ -139,7 +143,7 @@ async function callHfCheck(force) {
 function callHfStatPaint() {
   const el = document.getElementById('vcHfStat');
   if (!el) return;
-  const show = !!callHfConf() && callProvId() === 'hf';
+  const show = !!callHfConf() && callProvId() === 'hf' && callProvFor(callProvObj('hf'), callLang());
   el.classList.toggle('hidden', !show);
   if (!show) return;
   const st = callHfState;
@@ -169,6 +173,10 @@ function callGmVoices() {
   const pre = (typeof GM_VOICES !== 'undefined' ? GM_VOICES : []);
   return pre.map(v => ({ id: v[0], name: v[0], gender: callGmGender(v[0]), meta: v[1] }));
 }
+function callDevLangOk(code) {
+  const p = String(code || callLang()).slice(0, 2).toLowerCase();
+  return (((typeof loadVoices === 'function' ? loadVoices() : []) || [])).some(v => String(v.lang || '').toLowerCase().indexOf(p) === 0);
+}
 function callDevVoices() {
   const all = (typeof loadVoices === 'function' ? loadVoices() : []) || [];
   const p = String(callLang()).slice(0, 2).toLowerCase();
@@ -177,14 +185,25 @@ function callDevVoices() {
   const g = n => (/\bfemale\b/i.test(n) ? 'بنت' : (/\bmale\b/i.test(n) ? 'راجل' : ''));
   return use.map(v => ({ id: v.voiceURI, name: v.name, gender: g(v.name), meta: (typeof vLang === 'function' ? vLang(v.lang) : v.lang) || v.lang }));
 }
+function callLangCode(code) { return String(code || callLang()).toLowerCase(); }
+/* مزوّد شغال مع لغة معيّنة؟ (نفس السؤال للغة الحالية أو لأي لغة في الشيت) */
+function callProvFor(p, code) {
+  if (!p.on()) return false;
+  const l = callLangCode(code);
+  if (p.langs && !p.langs.some(x => l.indexOf(x) === 0)) return false;
+  if (p.langOk && !p.langOk(l)) return false;
+  return true;
+}
+function callProvOn(p) { return callProvFor(p, callLang()); }
+function callLangProvs(code) { return CALL_PROVIDERS.filter(p => callProvFor(p, code)).map(p => p.name); }
 function callProvId() {
-  const live = CALL_PROVIDERS.filter(p => p.on());
+  const live = CALL_PROVIDERS.filter(p => callProvOn(p));
   const saved = localStorage.getItem(CALL_PROV_KEY);
   const hit = live.find(p => p.id === saved);
   if (hit) return hit.id;
-  /* الافتراضي = أول مزوّد متاح معلّم def (صوت الجهاز فوري، أو مزوّد HF لو اشتغل) — مش أول عنصر في الترتيب */
+  /* الافتراضي = أول مزوّد متاح معلّم def (صوت الجهاز فوري، أو piper لو اللغة عربي) */
   const pref = live.find(p => p.def);
-  return (pref || live[live.length - 1] || CALL_PROVIDERS[CALL_PROVIDERS.length - 1]).id;
+  return (pref || live[0] || CALL_PROVIDERS[CALL_PROVIDERS.length - 1]).id;
 }
 function callProvObj(id) { return CALL_PROVIDERS.find(p => p.id === (id || callProvId())) || CALL_PROVIDERS[CALL_PROVIDERS.length - 1]; }
 function callGender() { const g = localStorage.getItem(CALL_GENDER_KEY); return ['all', 'male', 'female'].indexOf(g) !== -1 ? g : 'all'; }
@@ -208,7 +227,7 @@ function callVoiceName(p, id) {
   return v ? v.name : '';
 }
 function callChain() {
-  const live = CALL_PROVIDERS.filter(p => p.on());
+  const live = CALL_PROVIDERS.filter(p => callProvOn(p));
   const first = live.find(p => p.id === callProvId()) || live[0];
   /* اللي بعده في الترتيب، وصوت الجهاز في الآخر دايماً — ولو هو نفسه المختار، يبقى لوحده */
   return [first].concat(live.filter(p => p !== first && p.id !== 'device'), live.filter(p => p !== first && p.id === 'device'));
@@ -273,7 +292,7 @@ function callDevHasLang() {
 }
 function callSetupNote(p) {
   const all = (p.voices() || []);
-  if (p.id === 'gemini') return 'Gemini بياخد حوالي ٨ ثواني للرد وبيستهلك حصة يومية. لو الحصة خلصت بيرجع لصوت الجهاز لوحده.';
+  if (p.id === 'gemini') return 'Gemini بياخد حوالي ٨ ثواني للرد وبيستهلك حصة يومية. لو الحصة خلصت بيرجع لصوت الجهاز لوحده.' + (callLangCode().indexOf('ar') === 0 ? '' : ' بيرد بأي لغة بنفس الأصوات الـ٣٠.');
   if (p.id === 'device') {
     if (!all.length) return 'مفيش أي صوت على الجهاز — نزّل صوت من إعدادات الجهاز، أو اختار مزوّد تاني.';
     if (!callDevHasLang()) return 'الجهاز مش منزّل صوت للغة «' + callLangObj().name + '» — الاستماع شغال، بس النطق هيطلع بصوت افتراضي. نزّل صوت من إعدادات الجهاز أو اختار مزوّد تاني.';
@@ -284,10 +303,20 @@ function callSetupNote(p) {
 
 function callSetupPaint() {
   if (!CL) return;
-  const live = CALL_PROVIDERS.filter(p => p.on());
   const cur = callProvId();
   const pEl = document.getElementById('vcProv');
-  if (pEl) pEl.innerHTML = live.map(p => '<button class="vc-chip' + (p.id === cur ? ' on' : '') + '" data-cact="vprov" data-id="' + p.id + '">' + esc(p.name) + '</button>').join('');
+  if (pEl) pEl.innerHTML = CALL_PROVIDERS.map(p => {
+    const on = callProvOn(p);
+    const cls = 'vc-chip' + (p.id === cur ? ' on' : '') + (on ? '' : ' off');
+    return '<button class="' + cls + '" ' + (on ? 'data-cact="vprov" data-id="' + p.id + '"' : 'disabled aria-disabled="true"') + '>' +
+      esc(p.name) + (on ? '' : ' · مش متاح') + '</button>';
+  }).join('');
+  const hint = document.getElementById('vcProvHint');
+  if (hint) {
+    hint.textContent = callProvFor(callProvObj('hf'), callLang())
+      ? '' : 'piper عربي بس — اللغة دي بتشتغل على Gemini أو صوت الجهاز.';
+    hint.classList.toggle('hidden', !hint.textContent);
+  }
   const gEl = document.getElementById('vcGen');
   if (gEl) gEl.innerHTML = CALL_GENDERS.map(x => '<button class="vc-chip' + (callGender() === x[0] ? ' on' : '') + '" data-cact="vgen" data-g="' + x[0] + '">' + x[1] + '</button>').join('');
   const p = callProvObj(cur);
@@ -364,7 +393,10 @@ function callLangSet(code) {
   window.__callLang = code;
   callLangPaint();
   if (!CL) return;
-  if (document.getElementById('vcSetup') && !document.getElementById('vcSetup').classList.contains('hidden')) callSetupPaint();
+  if (document.getElementById('vcSetup') && !document.getElementById('vcSetup').classList.contains('hidden')) {
+    callSetupPaint();
+    if (callProvObj().id === 'hf' && !callProvFor(callProvObj('hf'), code)) callHfStatPaint();
+  }
   const l = callLangObj(code);
   const has = callVoiceFor(code);
   callSetState(CL.muted ? 'muted' : 'listening', 'لغة المكالمة: ' + l.name + (has ? '' : ' — الجهاز مش منزّل صوت للغة دي، هيتكلم بصوت افتراضي'));
@@ -391,7 +423,8 @@ function callHTML(a) {
       <button class="vc-x" data-cact="close" aria-label="اقفل">✕</button>
     </div>
     <button class="vc-setup-lang" data-cact="lang"><span id="vcSetupLang">مصري</span><span class="vc-setup-lang-l">اللغة</span></button>
-    <div class="vc-sec"><span class="vc-lab">الصوت</span><div class="vc-chips" id="vcProv"></div></div>
+    <div class="vc-sec"><span class="vc-lab">الصوت</span><div class="vc-chips" id="vcProv"></div>
+      <p class="vc-hint hidden" id="vcProvHint"></p></div>
     <div class="vc-hfstat hidden" id="vcHfStat"></div>
     <div class="vc-sec"><span class="vc-lab">الجنس</span><div class="vc-chips" id="vcGen"></div></div>
     <div class="vc-vlist" id="vcVoices"></div>
@@ -491,11 +524,13 @@ function callLangPaint() {
   if (box) {
     box.innerHTML = CALL_LANGS.map(x => {
       const on = x.code === cur;
-      const has = !!callVoiceFor(x.code);
-      return '<button class="vc-lang' + (on ? ' on' : '') + '" data-cact="langset" data-code="' + x.code + '">' +
+      const provs = callLangProvs(x.code);
+      const ok = provs.length > 0;
+      return '<button class="vc-lang' + (on ? ' on' : '') + (ok ? '' : ' off') + '" ' +
+        (ok ? 'data-cact="langset" data-code="' + x.code + '"' : 'disabled aria-disabled="true"') + '>' +
         '<span class="vc-lang-cc">' + x.cc + '</span>' +
         '<span class="vc-lang-name">' + esc(x.name) + '</span>' +
-        '<span class="vc-lang-code">' + x.code + (has ? '' : ' · مفيش صوت') + '</span>' +
+        '<span class="vc-lang-code">' + esc(provs.length ? provs.join(' · ') : 'مش متاح') + '</span>' +
         (on ? '<span class="vc-lang-on">✓</span>' : '') + '</button>';
     }).join('');
   }
