@@ -44,7 +44,7 @@ const SHIFT = (function () {
   let wave = 0, mode = 'idle', spawnQ = [], spawnT = 0, clearT = 0, banner = '', bannerT = 0;
   let unlocked = 2, sel = 0, score = 0, shake = 0, raf = 0, last = 0, acc = 0, tAcc = 0;
   let diff = readDiff();
-  let meteorCd = 0, boltCd = 0;
+  let meteorCd = 0, boltCd = 0, crackT = 0, waterT = 0, swarmT = 0, bolts = [], cracks = [];
   let stopT = 0, confuseT = 0, flashT = 0, flashC = '#FDE68A';   /* قدرات: إيقاف زمن، تخبيط بعض، وميض */
   const keys = { left: false, right: false };
   const IMG = {};
@@ -268,30 +268,36 @@ const SHIFT = (function () {
   /* ---------- القوى ---------- */
   const POWERS = {
     rock: { name: 'زلزال', run: () => {
-      shake = 18; flashT = 0.25; flashC = '#A8B3C4';
+      shake = 18; flashT = 0.5; flashC = '#94A3B8'; crackT = 1.8;
+      cracks = [];
+      for (let s2 = -1; s2 <= 1; s2 += 2) for (let j = 0; j < 3; j++) {
+        let cx = 0, cy = 0, pts = [[0, 0]];
+        for (let i = 0; i < 5; i++) { cx += s2 * (16 + Math.random() * 10) + (j - 1) * 10; cy += (Math.random() - 0.5) * 9; pts.push([cx, cy]); }
+        cracks.push(pts);
+      }
       enemies.forEach(e => { if (e.y > GROUND - 46) { hitEnemy(e, 999, { kb: 20, pw: 0 }); } });
       for (let i = 0; i < 30; i++) parts.push({ x: P.x + (Math.random() - 0.5) * VW * 0.9, y: GROUND, vx: (Math.random() - 0.5) * 260, vy: -90 - Math.random() * 170, life: 0.8, c: '#A8B3C4' });
     }},
     ghost: { name: 'تلاعب بالعقول', run: () => {
-      confuseT = 10; flashT = 0.25; flashC = '#A5F3FC';
+      confuseT = 10; flashT = 0.5; flashC = '#A855F7';
       enemies.forEach(e => { e.confuse = 10; e.atkCd = Math.min(e.atkCd, 0.5); });
       for (let i = 0; i < 18; i++) parts.push({ x: P.x, y: P.y - 30, vx: (Math.random() - 0.5) * 220, vy: (Math.random() - 0.5) * 200, life: 0.6, c: '#67E8F9' });
     }},
     fire: { name: 'حقل نار ونيازك', run: () => {
-      P.fireT = 8; flashT = 0.25; flashC = '#FDBA74';
+      P.fireT = 10; flashT = 0.5; flashC = '#F97316';
       for (let i = 0; i < 18; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 120, y: GROUND - Math.random() * 30, vx: (Math.random() - 0.5) * 120, vy: -50 - Math.random() * 90, life: 0.6, c: '#FB923C' });
     }},
     ice: { name: 'تجميد مضاعف', run: () => {
-      flashT = 0.28; flashC = '#BAE6FD';
+      flashT = 0.5; flashC = '#38BDF8';
       enemies.forEach(e => { e.freeze = 10; hitEnemy(e, 8, { pw: 0 }); });
       for (let i = 0; i < 22; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 140, y: GROUND - Math.random() * 70, vx: (Math.random() - 0.5) * 60, vy: -20 - Math.random() * 40, life: 0.7, c: '#7DD3FC' });
     }},
     speed: { name: 'إيقاف الزمن وثقب أسود', run: () => {
-      stopT = 10; P.holeT = 1.4; flashT = 0.3; flashC = '#93C5FD';
+      stopT = 10; P.holeT = 3.2; flashT = 0.5; flashC = '#6366F1';
       for (let i = 0; i < 24; i++) parts.push({ x: P.x, y: P.y - 26, vx: (Math.random() - 0.5) * 260, vy: (Math.random() - 0.5) * 200, life: 0.7, c: '#60A5FA' });
     }},
     fly: { name: 'أعاصير', run: () => {
-      shake = 14; flashT = 0.25; flashC = '#E0F2FE'; P.tornT = 2.8; P.tornTick = 0.3;
+      shake = 14; flashT = 0.5; flashC = '#22D3EE'; P.tornT = 4.8; P.tornTick = 0.3;
       enemies.forEach(e => { hitEnemy(e, 60, { kb: 40, pw: 0 }); });
       for (let t = 0; t < 3; t++) {
         const tx = 60 + t * 120;
@@ -299,22 +305,22 @@ const SHIFT = (function () {
       }
     }},
     water: { name: 'تسونامي', run: () => {
-      flashT = 0.3; flashC = '#BFDBFE'; shake = 12;
-      shots.push({ kind: 'wave', x: P.x + P.face * 20, y: GROUND - 30, vx: P.face * 340, vy: 0, r: 40, dmg: 90, life: 2.0, wave: true, big: true });
+      flashT = 0.5; flashC = '#0EA5E9'; shake = 12; waterT = 2.6;
+      shots.push({ kind: 'wave', x: P.x + P.face * 20, y: GROUND - 30, vx: P.face * 150, vy: 0, r: 64, dmg: 90, life: 3.2, wave: true, big: true });
       enemies.forEach(e => { if (e.y > GROUND - 46) hitEnemy(e, 55, { kb: 60, pw: 0 }); });
       for (let i = 0; i < 26; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 200, y: GROUND - Math.random() * 50, vx: P.face * (60 + Math.random() * 200), vy: -50 - Math.random() * 120, life: 0.8, c: '#93C5FD' });
     }},
     electric: { name: 'حقل كهربي وبرق', run: () => {
-      P.elecT = 10; flashT = 0.3; flashC = '#FDE047'; shake = 8;
+      P.elecT = 10; flashT = 0.5; flashC = '#EAB308'; shake = 8;
       for (let i = 0; i < 20; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 140, y: GROUND - Math.random() * 60, vx: (Math.random() - 0.5) * 100, vy: -40 - Math.random() * 90, life: 0.5, c: '#FDE047' });
     }},
     insect: { name: 'سرب ووحوش حشرات', run: () => {
-      flashT = 0.22; flashC = '#BEF264';
+      flashT = 0.5; flashC = '#84CC16'; swarmT = 10;
       enemies.forEach(e => { e.dotT = 10; e.dotDps = 14; hitEnemy(e, 10, { pw: 0 }); });
       for (let i = 0; i < 30; i++) parts.push({ x: P.x + (Math.random() - 0.5) * VW * 0.7, y: GROUND - 10 - Math.random() * 70, vx: (Math.random() - 0.5) * 200, vy: (Math.random() - 0.5) * 140, life: 0.8, c: '#A3E635' });
     }},
     plant: { name: 'جذور واستنساخ', run: () => {
-      flashT = 0.25; flashC = '#BBF7D0';
+      flashT = 0.5; flashC = '#22C55E';
       enemies.forEach(e => { e.root = 10; e.dotT = 10; e.dotDps = 11; hitEnemy(e, 8, { pw: 0 }); });
       for (let i = 0; i < 26; i++) parts.push({ x: P.x + (Math.random() - 0.5) * 220, y: GROUND - 2, vx: (Math.random() - 0.5) * 50, vy: -40 - Math.random() * 80, life: 0.7, c: '#4ADE80' });
     }}
@@ -536,11 +542,12 @@ const SHIFT = (function () {
         enemies.forEach(e => { if (e.y > GROUND - 46 && Math.abs(e.x - P.x) < 128 && e.hp > 0) dotEnemy(e, 22 * dt); });
         boltCd -= dt;
         if (boltCd <= 0) {
-          boltCd = 0.55;
+          boltCd = 0.3;
           const alive = enemies.filter(e => e.hp > 0);
           if (alive.length) {
             const tgt = alive[Math.floor(Math.random() * alive.length)];
             hitEnemy(tgt, 26, { pw: 0 });
+            bolts.push({ x: tgt.x, t: 0.38, seed: Math.random() * 9 });
             for (let i = 0; i < 12; i++) parts.push({ x: tgt.x + (Math.random() - 0.5) * 14, y: GROUND - Math.random() * 70, vx: (Math.random() - 0.5) * 90, vy: -70 - Math.random() * 90, life: 0.4, c: '#FDE047' });
           }
         }
@@ -582,6 +589,10 @@ const SHIFT = (function () {
         }
       }
 
+      if (crackT > 0) crackT -= dt;
+      if (waterT > 0) waterT -= dt;
+      if (swarmT > 0) swarmT -= dt;
+      if (bolts.length) bolts = bolts.filter(b => { b.t -= dt; return b.t > 0; });
       if (P.atkCd > 0) P.atkCd -= dt;
       if (P.atkT > 0) P.atkT -= dt;
       if (P.hurtT > 0) P.hurtT -= dt;
@@ -955,6 +966,26 @@ const SHIFT = (function () {
         }
         ctx.restore();
       }
+      if (e.confuse > 0 && e.hp > 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.5 + 0.25 * Math.sin(tAcc * 8 + e.step);
+        ctx.strokeStyle = '#A855F7'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(e.x, e.y - e.h - 10, 8 + Math.sin(tAcc * 6) * 2, 0, 6.3); ctx.stroke();
+        ctx.fillStyle = '#C084FC';
+        ctx.beginPath(); ctx.arc(e.x, e.y - e.h - 10, 3.5, 0, 6.3); ctx.fill();
+        ctx.restore();
+      }
+      if (swarmT > 0 && e.hp > 0) {
+        ctx.save(); ctx.fillStyle = '#65A30D';
+        for (let i = 0; i < 7; i++) {
+          const a3 = tAcc * 3.4 + i * 0.9;
+          ctx.globalAlpha = 0.85;
+          ctx.beginPath();
+          ctx.arc(e.x + Math.cos(a3) * (e.w * 0.5 + 6), e.y - e.h * 0.55 + Math.sin(a3 * 1.7) * 18, 2.2, 0, 6.3);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
       if (e.hp < e.maxHp) {
         const w = Math.max(18, e.w);
         ctx.fillStyle = 'rgba(15,27,45,.14)';
@@ -1238,16 +1269,58 @@ const SHIFT = (function () {
     if (P && P.fireT > 0) {                /* حقل النار حوالين اللاعب */
       const k = Math.min(1, P.fireT / 0.5);
       ctx.save();
-      ctx.globalAlpha = 0.22 * k + 0.06 * Math.sin(tAcc * 10);
+      ctx.globalAlpha = 0.3 * k + 0.08 * Math.sin(tAcc * 10);
       ctx.fillStyle = '#F97316';
-      ctx.beginPath(); ctx.ellipse(P.x, GROUND - 6, 118, 26, 0, 0, 6.3); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(P.x, GROUND - 8, 178, 34, 0, 0, 6.3); ctx.fill();
+      ctx.globalAlpha = 0.22 * k;
+      ctx.fillStyle = '#FDE047';
+      ctx.beginPath(); ctx.ellipse(P.x, GROUND - 10, 110, 22, 0, 0, 6.3); ctx.fill();
       ctx.restore();
     }
     if (P && P.elecT > 0) {                /* الحقل الكهربي */
       ctx.save();
       ctx.globalAlpha = 0.18 + 0.1 * Math.abs(Math.sin(tAcc * 12));
-      ctx.strokeStyle = '#FACC15'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.ellipse(P.x, GROUND - 6, 128, 28, 0, 0, 6.3); ctx.stroke();
+      ctx.strokeStyle = '#EAB308'; ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.ellipse(P.x, GROUND - 8, 182, 36, 0, 0, 6.3); ctx.stroke();
+      ctx.globalAlpha = 0.12 + 0.08 * Math.abs(Math.sin(tAcc * 12));
+      ctx.fillStyle = '#FDE047';
+      ctx.beginPath(); ctx.ellipse(P.x, GROUND - 8, 182, 36, 0, 0, 6.3); ctx.fill();
+      ctx.restore();
+    }
+    if (crackT > 0 && cracks.length) {      /* شقوق الزلزال */
+      const k = Math.min(1, crackT / 0.5);
+      ctx.save(); ctx.globalAlpha = 0.9 * k; ctx.strokeStyle = '#1E293B';
+      ctx.lineWidth = 4; ctx.lineCap = 'round';
+      cracks.forEach(pts => {
+        ctx.beginPath(); ctx.moveTo(P.x + pts[0][0], GROUND - 2 + pts[0][1]);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(P.x + pts[i][0], GROUND - 2 + pts[i][1]);
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+    if (waterT > 0) {                       /* طوفان التسونامي */
+      const k = Math.min(1, waterT / 0.6);
+      const hh = 46 + Math.sin(tAcc * 6) * 7;
+      ctx.save();
+      ctx.globalAlpha = 0.55 * k; ctx.fillStyle = '#0284C7';
+      ctx.beginPath(); ctx.moveTo(0, GROUND + 8); ctx.lineTo(0, GROUND - hh);
+      for (let x = 0; x <= VW; x += 16) ctx.lineTo(x, GROUND - hh + Math.sin(tAcc * 5 + x * 0.06) * 8);
+      ctx.lineTo(VW, GROUND + 8); ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = 0.9 * k; ctx.strokeStyle = '#E0F2FE'; ctx.lineWidth = 4;
+      ctx.beginPath();
+      for (let x = 0; x <= VW; x += 16) ctx.lineTo(x, GROUND - hh + Math.sin(tAcc * 5 + x * 0.06) * 8);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (bolts.length) {                     /* البرق */
+      ctx.save(); ctx.strokeStyle = '#FACC15'; ctx.lineWidth = 3.5; ctx.lineJoin = 'round';
+      ctx.shadowColor = '#FDE047'; ctx.shadowBlur = 10;
+      bolts.forEach(b => {
+        ctx.globalAlpha = Math.min(1, b.t * 3);
+        ctx.beginPath(); ctx.moveTo(b.x + Math.sin(b.seed) * 10, 0);
+        for (let i = 1; i <= 7; i++) ctx.lineTo(b.x + Math.sin(b.seed + i * 2.1) * 14, i * (GROUND - 12) / 7);
+        ctx.stroke();
+      });
       ctx.restore();
     }
     if (P && P.tornT > 0) {                /* أعمدة الأعاصير */
@@ -1259,8 +1332,8 @@ const SHIFT = (function () {
         ctx.beginPath(); ctx.ellipse(tx, GROUND - 2, 34, 9, 0, 0, 6.3); ctx.fill();
         for (let i = 0; i < 7; i++) {
           const yy = GROUND - 4 - i * 13;
-          const w = 27 - i * 2.6 + Math.sin(ph + i * 0.6) * 4;
-          ctx.strokeStyle = i % 2 ? '#0284C7' : '#38BDF8'; ctx.lineWidth = 4.8;
+          const w = 33 - i * 3.0 + Math.sin(ph + i * 0.6) * 4;
+          ctx.strokeStyle = i % 2 ? '#0369A1' : '#0EA5E9'; ctx.lineWidth = 6;
           ctx.beginPath();
           ctx.ellipse(tx + Math.sin(ph + i) * 5, yy, Math.max(4, w), 7, 0, 0.5 + Math.sin(ph) * 0.6, 5.2 + Math.sin(ph) * 0.6);
           ctx.stroke();
@@ -1272,9 +1345,11 @@ const SHIFT = (function () {
       ctx.save();
       ctx.globalAlpha = 0.85;
       ctx.fillStyle = '#1E1B4B';
-      ctx.beginPath(); ctx.arc(P.x, GROUND - 40, 34 + Math.sin(tAcc * 8) * 4, 0, 6.3); ctx.fill();
-      ctx.strokeStyle = '#818CF8'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(P.x, GROUND - 40, 42 + Math.sin(tAcc * 8) * 4, 0, 6.3); ctx.stroke();
+      ctx.beginPath(); ctx.arc(P.x, GROUND - 46, 58 + Math.sin(tAcc * 8) * 6, 0, 6.3); ctx.fill();
+      ctx.strokeStyle = '#818CF8'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(P.x, GROUND - 46, 70 + Math.sin(tAcc * 8) * 6, 0, 6.3); ctx.stroke();
+      ctx.strokeStyle = '#C7D2FE'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(P.x, GROUND - 46, 88 + Math.sin(tAcc * 8 + 1) * 7, 0, 6.3); ctx.stroke();
       ctx.restore();
     }
     if (flashT > 0) {                     /* وميض لحظة القوة */
