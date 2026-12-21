@@ -1,5 +1,5 @@
 'use strict';
-/* MONO — مكالمة صوتية مستمرة مع وكيل (نسخة ١٤١: إعداد الصوت قبل المكالمة + مزوّدين قابلين للتبديل).
+/* MONO — مكالمة صوتية مستمرة مع وكيل (نسخة ١٤٢: piper أساسي → Gemini → صوت الجهاز).
    تفتح المكالمة → الوكيل بيسلم بصوته → بيتسمع تلقائيًا → تسكت → يبعت النص → يرد بصوت → يرجع يسمع لوحده.
    مفيش ElevenLabs ولا رصيد: التعرف على الكلام من المتصفح (Web Speech) والصوت من أصوات الجهاز (speechSynthesis). */
 
@@ -27,7 +27,20 @@ const CALL_END = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="t
 const CALL_PROV_KEY = 'mono_call_prov';
 const CALL_GENDER_KEY = 'mono_call_gender';
 const CALL_VOICE_KEY = 'mono_call_v_';
-const CALL_HF_KEY = 'mono_hf_tts';        // {url, voices:[{id,name,gender,meta}]} — بيتظبط لما مزوّد HF يبقى جاهز
+const CALL_HF_KEY = 'mono_hf_tts';        // override اختياري: {url, voices:[{id,name,gender,meta,def}]}
+const CALL_HF_BUDGET = 4000;              // أقصى انتظار لـpiper في المكالمة قبل ما ننزل للمزوّد اللي بعده
+const CALL_HF_CHECK = 20000;              // أقصى انتظار لاختبار الحالة (عشان نعرف لو بيصحّي الخدمة)
+/* piper على Hugging Face Space عام (nipponjo/tts-arabic-demo) — الأصوات الأربعة، والجنس متقاس من طبقة الصوت */
+const CALL_HF_DEFAULT = {
+  url: 'https://nipponjo-tts-arabic-demo.hf.space',
+  voices: [
+    { id: 'spk0', name: 'صوت ١', gender: 'راجل', meta: 'spk0 · piper' },
+    { id: 'spk1', name: 'صوت ٢', gender: 'راجل', meta: 'spk1 · piper · أعمق', def: true },
+    { id: 'spk2', name: 'صوت ٣', gender: 'بنت', meta: 'spk2 · piper' },
+    { id: 'spk3', name: 'صوت ٤', gender: 'بنت', meta: 'spk3 · piper' }
+  ]
+};
+let callHfState = { status: 'idle', ms: 0, at: 0 };
 const CALL_SAMPLE = 'أهلاً يا مروان، أنا معاك في المكالمة. قولي هنشتغل على إيه النهارده؟';
 const CALL_GENDERS = [['all', 'الكل'], ['male', 'راجل'], ['female', 'بنت']];
 /* جنس أصوات Gemini الجاهزة — من صفحة جوجل نفسها، وبيتغلّب عليه اللي بييجي من مكتبة الأصوات */
@@ -36,32 +49,107 @@ const GM_M = ['Achird', 'Algenib', 'Algieba', 'Alnilam', 'Charon', 'Enceladus', 
 
 const CALL_PROVIDERS = [
   /* def:true = المرشّح الافتراضي لو متاح (الأولوية الأولى في الاختيار، والترتيب فوق هو ترتيب الاحتياط) */
-  { id: 'hf', name: 'صوت سريع', def: true, on: () => !!callHfConf(), voices: callHfVoices, say: callHfSay },
+  { id: 'hf', name: 'piper', def: true, on: () => !!callHfConf(), voices: callHfVoices, say: callHfSay },
   { id: 'gemini', name: 'Gemini', def: false, on: () => (typeof srvLinked === 'function' && srvLinked()), voices: callGmVoices, say: callGmSay },
   { id: 'device', name: 'صوت الجهاز', def: true, on: () => true, voices: callDevVoices, say: callDevSay }
 ];
 
 function callHfConf() {
   try { const c = JSON.parse(localStorage.getItem(CALL_HF_KEY) || 'null'); if (c && c.url) return c; } catch (e) {}
-  return null;
+  return CALL_HF_DEFAULT;
 }
 function callHfVoices() {
   const c = callHfConf();
   return ((c && c.voices) || []).map(v => ({
     id: String(v.id || v.name || ''), name: String(v.name || v.id || ''),
-    gender: gmLabelGender(v.gender), meta: String(v.meta || '')
+    gender: gmLabelGender(v.gender), meta: String(v.meta || ''), def: !!v.def
   })).filter(v => v.id);
 }
-async function callHfSay(text, voice) {
+function callHfSpk(voiceId) {
+  const m = String(voiceId || '').match(/(\d+)/);
+  return m ? Math.max(0, Math.min(3, parseInt(m[1], 10))) : 1;
+}
+/* نداء الـSpace: POST بيدّي event_id، وبعدها SSE بيرجّع لينك الـwav. onSlow بيتنده عند ٤ ثواني. */
+async function callHfAudio(text, voiceId, budgetMs, onSlow) {
   const c = callHfConf();
-  if (!c || !c.url) return false;
+  if (!c || !c.url) return { ok: false, ms: 0 };
+  const base = String(c.url).replace(/\/+$/, '');
+  const t0 = Date.now();
+  const ctl = new AbortController();
+  let slow = false;
+  const slowT = setTimeout(() => { slow = true; if (onSlow) onSlow(); }, CALL_HF_BUDGET);
+  const hardT = setTimeout(() => { try { ctl.abort(); } catch (e) {} }, budgetMs || CALL_HF_BUDGET);
   try {
-    const r = await fetch(c.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: String(text || ''), voice: voice || '' }) });
-    if (!r.ok) return false;
-    const blob = await r.blob();
-    if (!blob || !blob.size) return false;
-    return await gmPlay(blob);
-  } catch (e) { return false; }
+    const r = await fetch(base + '/gradio_api/call/synthesize', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal,
+      body: JSON.stringify({ data: [String(text || ''), '', 'mixer128', 'vocos44', callHfSpk(voiceId), 'shakkelha', 1.0, 0.005, 1.0, 0.0] })
+    });
+    if (!r.ok) return { ok: false, ms: Date.now() - t0, slow };
+    const j = await r.json().catch(() => null);
+    if (!j || !j.event_id) return { ok: false, ms: Date.now() - t0, slow };
+    const s = await fetch(base + '/gradio_api/call/synthesize/' + j.event_id, { signal: ctl.signal });
+    const txt = await s.text();
+    let url = '';
+    String(txt).split('\n').forEach(line => {
+      if (url) return;
+      const i = line.indexOf('data: ');
+      if (i === -1) return;
+      try { const arr = JSON.parse(line.slice(i + 6)); if (arr && arr[0] && arr[0].url) url = arr[0].url; } catch (e) {}
+    });
+    if (!url) return { ok: false, ms: Date.now() - t0, slow };
+    const a = await fetch(url, { signal: ctl.signal });
+    if (!a.ok) return { ok: false, ms: Date.now() - t0, slow };
+    const blob = await a.blob();
+    return { ok: !!blob.size, ms: Date.now() - t0, blob, slow };
+  } catch (e) {
+    return { ok: false, ms: Date.now() - t0, slow };
+  } finally {
+    clearTimeout(slowT); clearTimeout(hardT);
+  }
+}
+/* تشغيل آمن: لو الصوت ما خلّصش (جهاز بلا مخرج/تشغيل متوقف) بنفكّ الحلقة بعد مدة معقولة */
+function callPlay(blob, ms) {
+  return new Promise(res => {
+    let done = false;
+    const fin = ok => { if (done) return; done = true; res(ok); };
+    try { gmPlay(blob).then(fin).catch(() => fin(false)); } catch (e) { return fin(false); }
+    setTimeout(() => fin(true), ms || 20000);
+  });
+}
+async function callHfSay(text, voice) {
+  const r = await callHfAudio(text, voice, CALL_HF_BUDGET);
+  if (!r.ok || !r.blob) return false;
+  callHfState = { status: 'ok', ms: r.ms, at: Date.now() };
+  return await callPlay(r.blob, 3000 + String(text || '').length * 160);
+}
+/* حالة piper: بيتأكد بنداء حقيقي (مش ping وهمي) — ولو عدّى ٤ ثواني بيقول إنه بيصحّي الخدمة */
+async function callHfCheck(force) {
+  if (!callHfConf()) return false;
+  const now = Date.now();
+  if (!force && callHfState.at && now - callHfState.at < 60000) { callHfStatPaint(); return callHfState.status === 'ok'; }
+  callHfState = { status: 'checking', ms: 0, at: now };
+  callHfStatPaint();
+  const r = await callHfAudio('أهلاً', callVoiceOf(callProvObj('hf')), CALL_HF_CHECK, () => {
+    if (callHfState.status !== 'ok') { callHfState = { status: 'wake', ms: 0, at: now }; callHfStatPaint(); }
+  });
+  callHfState = { status: r.ok ? 'ok' : 'down', ms: r.ms, at: Date.now() };
+  callHfStatPaint();
+  return r.ok;
+}
+function callHfStatPaint() {
+  const el = document.getElementById('vcHfStat');
+  if (!el) return;
+  const show = !!callHfConf() && callProvId() === 'hf';
+  el.classList.toggle('hidden', !show);
+  if (!show) return;
+  const st = callHfState;
+  const dot = st.status === 'ok' ? 'ok' : (st.status === 'down' ? 'bad' : 'wait');
+  const txt = st.status === 'ok' ? ('جاهز · ' + (st.ms / 1000).toFixed(1) + ' ث')
+    : st.status === 'down' ? 'مش متاح دلوقتي — هنرجع لـGemini أو صوت الجهاز'
+    : st.status === 'wake' ? 'بيحاول يصحّي الخدمة…'
+    : st.status === 'checking' ? 'بيتأكد…' : 'لسه ما اتأكدش';
+  el.innerHTML = '<span class="vc-dot ' + dot + '"></span><span class="vc-hfstat-t">piper — ' + txt + '</span>' +
+    '<button class="vc-hfstat-b" data-cact="hftest">اختبر الصوت</button>';
 }
 function gmLabelGender(g) {
   const v = String(g || '').toLowerCase();
@@ -112,7 +200,8 @@ function callVoiceOf(p) {
   const all = p.voices() || [];
   if (saved && all.some(v => v.id === saved)) return saved;
   const shown = callVoicesOf(p);
-  return (shown[0] || all[0] || {}).id || '';
+  const pref = shown.find(v => v.def) || all.find(v => v.def);
+  return (pref || shown[0] || all[0] || {}).id || '';
 }
 function callVoiceName(p, id) {
   const v = ((p || callProvObj()).voices() || []).find(x => x.id === (id || callVoiceOf(p)));
@@ -151,7 +240,7 @@ async function callGmSay(text, voice) {
       }
     }
     if (!blob) return false;
-    const played = await gmPlay(blob);
+    const played = await callPlay(blob, 3000 + String(part || '').length * 160);
     if (!played) return false;
   }
   return true;
@@ -190,7 +279,7 @@ function callSetupNote(p) {
     if (!callDevHasLang()) return 'الجهاز مش منزّل صوت للغة «' + callLangObj().name + '» — الاستماع شغال، بس النطق هيطلع بصوت افتراضي. نزّل صوت من إعدادات الجهاز أو اختار مزوّد تاني.';
     return 'أصوات جهازك فورية ومجانية، من غير إنترنت ولا حصة.';
   }
-  return 'مزوّد سريع ومجاني. لو وقف، بنرجع للمزوّد اللي بعده ولصوت الجهاز في الآخر.';
+  return 'piper على Space عام (مش بتاعنا) — مجاني وبيرد في حوالي ثانية. لو نام أو اتأخر أكتر من ٤ ثواني، بنرجع لـGemini وبعده صوت الجهاز، والمكالمة مبتقفش.';
 }
 
 function callSetupPaint() {
@@ -217,6 +306,7 @@ function callSetupPaint() {
   if (note) note.textContent = callSetupNote(p);
   const lEl = document.getElementById('vcSetupLang');
   if (lEl) lEl.textContent = callLangObj().name;
+  callHfStatPaint();
   callVoiceLabelPaint();
 }
 
@@ -232,7 +322,7 @@ async function callSampleVoice() {
   try { ok = await p.say(CALL_SAMPLE, v); } catch (e) { ok = false; }
   if (btn) { btn.disabled = false; btn.textContent = '🔊 اسمع نموذج'; }
   if (note) note.textContent = ok
-    ? 'ده صوت ' + (callVoiceName(p, v) || p.name) + ' — عايزه؟ اضغط «ابدأ المكالمة».'
+    ? 'ده ' + (callVoiceName(p, v) || p.name) + ' — عايزه؟ اضغط «ابدأ المكالمة».'
     : p.name + ' مش متاح دلوقتي — جرّب تاني، أو اختار مزوّد تاني أو صوت الجهاز.';
   setTimeout(() => { if (CL) callSetupPaint(); }, 4000);
 }
@@ -302,6 +392,7 @@ function callHTML(a) {
     </div>
     <button class="vc-setup-lang" data-cact="lang"><span id="vcSetupLang">مصري</span><span class="vc-setup-lang-l">اللغة</span></button>
     <div class="vc-sec"><span class="vc-lab">الصوت</span><div class="vc-chips" id="vcProv"></div></div>
+    <div class="vc-hfstat hidden" id="vcHfStat"></div>
     <div class="vc-sec"><span class="vc-lab">الجنس</span><div class="vc-chips" id="vcGen"></div></div>
     <div class="vc-vlist" id="vcVoices"></div>
     <p class="vc-note" id="vcSetupNote"></p>
@@ -371,6 +462,7 @@ function callOpen(agentId) {
   callLangPaint();
   callSetState('prep', 'اختار الصوت وابدأ المكالمة');
   callSetupPaint();
+  callHfCheck(false);
   if (!loadVoices().length) setTimeout(() => { loadVoices(); if (CL) callSetupPaint(); }, 400);
   /* جنس أصوات Gemini بيتجاب من مكتبة جوجل — لو رجع، بنعيد رسم القايمة */
   if (typeof gmLoadPrebuiltGenders === 'function') gmLoadPrebuiltGenders().then(() => { if (CL) callSetupPaint(); }).catch(() => {});
@@ -651,6 +743,7 @@ document.addEventListener('click', e => {
   if (act === 'vprov') { localStorage.setItem(CALL_PROV_KEY, el.dataset.id); callSetupPaint(); return; }
   if (act === 'vgen') { localStorage.setItem(CALL_GENDER_KEY, el.dataset.g); callSetupPaint(); return; }
   if (act === 'vvoice') { localStorage.setItem(CALL_VOICE_KEY + callProvId(), el.dataset.id); callSetupPaint(); return; }
+  if (act === 'hftest') return callHfCheck(true);
   if (act === 'vsample') return callSampleVoice();
   if (act === 'vstart') return callStartCall();
   if (act === 'save') return callSave();
