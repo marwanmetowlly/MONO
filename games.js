@@ -393,6 +393,7 @@ window.MonoGames = {
     const rn = window.MonoRunner ? window.MonoRunner.cardHTML() : '';
     const ft = window.MonoFight ? window.MonoFight.cardHTML() : '';
     const sf = window.MonoShift ? window.MonoShift.cardHTML() : '';
+    const pf = window.MonoPF ? window.MonoPF.cardHTML() : '';
     return `
     <div class="row between" style="margin-bottom:10px">
       <h2 style="margin:0">🎮 الألعاب</h2>
@@ -405,6 +406,7 @@ window.MonoGames = {
     ${rn}
     ${ft}
     ${sf}
+    ${pf}
     <div class="card">
       <h3>قريب</h3>
       <p class="muted">المزيد من الألعاب جاي هنا.</p>
@@ -419,6 +421,7 @@ window.MonoGames = {
     if (window.MonoRunner) window.MonoRunner.afterRender(tab);
     if (window.MonoFight) window.MonoFight.afterRender(tab);
     if (window.MonoShift) window.MonoShift.afterRender(tab);
+    if (window.MonoPF) { window.MonoPF.afterRender(tab); if (tab === 'games') window.MonoPF.afterRenderGames(); }
   }
 };
 
@@ -429,3 +432,122 @@ window.setActiveGame = function (id) {
     el.classList.toggle('is-active', el.dataset.game === id);
   });
 };
+
+/* ---------- فارس وفادي: الست مراحل جوه التطبيق ---------- */
+window.MonoPF = (function () {
+  const STAGES = [
+    { id: 's1', n: 1, name: 'الشارع',            desc: 'مرحلة تعليمية: جري ونط، تبديل بين فارس وفادي، مفتاح بيصعّق، وبلوولر بيفتح البوابة' },
+    { id: 's2', n: 2, name: 'المصعد',            desc: 'الحي: حيطة متشققة وبوابة معدنية والمصعد' },
+    { id: 's3', n: 3, name: 'البوابة',           desc: 'السطوح والحبال: جري على السطوح ووصول للبوابة' },
+    { id: 's4', n: 4, name: 'مصنع الرمل',        desc: '٣ مفاتيح و٧ قطع: سيور ومصاعد ومفاتيح' },
+    { id: 's5', n: 5, name: 'الهروب من القلعة',  desc: 'قلعة الرمل: البار بينقص — اهرب قبل ما الوقت يخلص' },
+    { id: 's6', n: 6, name: 'الزعيم',            desc: 'قاعة العرش: ملك الروبوتات وسندس' }
+  ];
+  let ov = null, frame = null, title = null;
+
+  function cardHTML() {
+    const rows = STAGES.map(s => `
+      <div class="pf-row">
+        <div class="pf-n">${s.n}</div>
+        <div class="pf-t"><b>${s.name}</b><span class="muted">${s.desc}</span></div>
+        <button class="primary pf-play" data-pf="${s.id}">العب</button>
+      </div>`).join('');
+    return `
+    <div class="card pf-card" data-game="pf">
+      <div class="row between" style="margin-bottom:8px">
+        <h3 style="margin:0">فارس وفادي</h3>
+        <span class="badge s-done">٦ مراحل</span>
+      </div>
+      <p class="muted" style="margin:0 0 10px">الست مراحل بالترتيب، كل واحدة بتفتح وتلعب جوه التطبيق.</p>
+      <div class="pf-list">${rows}</div>
+      <p class="muted" id="pfWarm" style="margin:10px 0 0;font-size:12.5px"></p>
+    </div>`;
+  }
+
+  function build() {
+    if (ov) return;
+    ov = document.createElement('div');
+    ov.id = 'pfOv';
+    ov.className = 'pf-ov hidden';
+    ov.innerHTML = `<div class="pf-bar"><button id="pfClose" class="pf-x" aria-label="إغلاق">✕</button><b id="pfTitle"></b></div>
+      <iframe id="pfFrame" class="pf-frame" allow="autoplay; fullscreen" title="لعبة فارس وفادي"></iframe>`;
+    document.body.appendChild(ov);
+    frame = ov.querySelector('#pfFrame');
+    title = ov.querySelector('#pfTitle');
+    ov.querySelector('#pfClose').addEventListener('click', close);
+  }
+
+  function open(id) {
+    build();
+    const s = STAGES.find(x => x.id === id);
+    if (!s) return;
+    title.textContent = `${s.n} / 6 — ${s.name}`;
+    frame.src = 'pf/' + s.id + '/index.html?v=122';
+    ov.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+    if (window.setActiveGame) window.setActiveGame('pf');
+  }
+
+  function close() {
+    if (!ov) return;
+    ov.classList.add('hidden');
+    frame.src = 'about:blank';
+    document.body.style.overflow = '';
+  }
+
+  function onClick(e) {
+    const b = e.target.closest && e.target.closest('[data-pf]');
+    if (!b) return;
+    e.preventDefault();
+    open(b.dataset.pf);
+  }
+
+  function afterRender(tab) {
+    if (tab !== 'games') close();
+  }
+
+  /* تحميل المراحل للأوفلاين: بيتمشي عليهم واحد ورا التاني عشان الـSW يخزّنهم */
+  const WARM_KEY = 'mono_pf_offline_v1';
+  let warming = false;
+
+  function warmState() {
+    try { return localStorage.getItem(WARM_KEY) || ''; } catch (e) { return ''; }
+  }
+  function setWarmNote(txt) {
+    const el = document.getElementById('pfWarm');
+    if (el) el.textContent = txt;
+  }
+  function warm() {
+    if (warming) return;
+    if (!navigator.onLine) { setWarmNote('مش متصلة — المراحل هتتحمل لما النت يرجع'); return; }
+    if (warmState() === 'done') { setWarmNote('المراحل جاهزة أوفلاين ✓'); return; }
+    warming = true;
+    const urls = [];
+    STAGES.forEach(s => {
+      urls.push('pf/' + s.id + '/index.html');
+      urls.push('pf/' + s.id + '/main.css');
+      urls.push('pf/' + s.id + '/main.js');
+    });
+    let i = 0;
+    const step = () => {
+      if (i >= urls.length) {
+        warming = false;
+        try { localStorage.setItem(WARM_KEY, 'done'); } catch (e) {}
+        setWarmNote('المراحل جاهزة أوفلاين ✓');
+        return;
+      }
+      const u = urls[i++];
+      setWarmNote('بيتحمّل للأوفلاين… ' + Math.round((i / urls.length) * 100) + '%');
+      fetch(u, { cache: 'default' }).catch(() => {}).then(() => setTimeout(step, 30));
+    };
+    step();
+  }
+
+  function afterRenderGames() {
+    if (warmState() !== 'done') setTimeout(warm, 800);
+    else setWarmNote('المراحل جاهزة أوفلاين ✓');
+  }
+
+  document.addEventListener('click', onClick);
+  return { cardHTML, afterRender, open, close, stages: STAGES, warm, afterRenderGames };
+})();

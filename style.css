@@ -511,3 +511,18 @@ button{touch-action:manipulation}
 .sh-tf.ready{opacity:1;box-shadow:0 0 0 2px rgba(139,92,246,.35),0 6px 18px rgba(139,92,246,.28)}
 .sh-tf.now{background:linear-gradient(180deg,#FDE68A,#F59E0B);color:#3B2508;opacity:1}
 .sh-hit{background:linear-gradient(180deg,#BFDBFE,#3B82F6);color:#fff;border-color:transparent}
+
+/* ---------- فارس وفادي: كروت المراحل + شاشة اللعب ---------- */
+.pf-list{display:flex;flex-direction:column;gap:8px}
+.pf-row{display:flex;align-items:center;gap:10px;background:var(--blueSoft,#EAF1FF);border-radius:14px;padding:10px 12px}
+.pf-n{flex:0 0 30px;height:30px;border-radius:10px;background:var(--blue,#2F6BFF);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center}
+.pf-t{display:flex;flex-direction:column;flex:1;min-width:0}
+.pf-t b{font-size:15px}
+.pf-t span{font-size:12.5px;line-height:1.35}
+.pf-play{flex:0 0 auto;padding:8px 16px;border-radius:12px}
+.pf-ov{position:fixed;inset:0;z-index:9999;background:#0B1020;display:flex;flex-direction:column}
+.pf-ov.hidden{display:none}
+.pf-bar{display:flex;align-items:center;gap:10px;padding:8px 10px;background:#0B1020;color:#fff}
+.pf-bar b{font-size:14px;font-weight:700}
+.pf-x{margin-inline-start:auto;background:#1E2A45;color:#fff;border:0;border-radius:10px;width:36px;height:36px;font-size:16px;cursor:pointer}
+.pf-frame{flex:1;width:100%;border:0;background:#f4efec;display:block}

@@ -1,0 +1,9 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="main.css"></head><body><div id="root"></div>
+<script>
+window.__errs=[];
+window.addEventListener('error',e=>window.__errs.push('ERR:'+e.message));
+window.addEventListener('unhandledrejection',e=>window.__errs.push('REJ:'+(e.reason&&e.reason.message||e.reason)));
+var ce=console.error; console.error=function(){window.__errs.push('CE:'+[].slice.call(arguments).join(' ').slice(0,200)); ce.apply(console,arguments);};
+</script>
+<script src="main.js"></script></body></html>
