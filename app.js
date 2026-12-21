@@ -64,7 +64,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '138';
+const APP_V = '139';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -797,7 +797,7 @@ function vHome() {
   </div>
   ${pagents().length ? `<div class="card">
     <div class="row between"><h3>🎙 اتكلم مع وكيل</h3><span class="badge">صوت</span></div>
-    <p class="muted">دوس، اتكلم، والوكيل يرد عليك بصوته. الأصوات من جهازك — من غير رصيد ولا مفتاح صوت.</p>
+    <p class="muted">مكالمة صوتية مستمرة: دوس، اتكلم عادي، والوكيل يرد عليك بصوته على طول — وتقدر تقاطعه أو تكتم المايك. الأصوات من جهازك، من غير رصيد ولا مفتاح صوت.</p>
     <div class="chips">${pagents().map(a => `<button class="chip" data-act="call" data-id="${a.id}"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false"><path fill="currentColor" d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1C10.4 21 3 13.6 3 4.5c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg> ${avHTML(a, 18)} ${esc(a.name)}</button>`).join('')}</div>
   </div>` : ''}
   ${wait.length ? `<div class="card"><h3>في انتظار موافقتك (${wait.length})</h3>${wait.map(t => `<div class="row between" style="margin-top:8px"><span>${esc(t.title)}</span><button data-act="task" data-id="${t.id}">راجع</button></div>`).join('')}</div>` : ''}

@@ -1,17 +1,19 @@
 'use strict';
-/* MONO — مكالمة صوتية مع وكيل (المرحلة الأولى: زرار تكلم).
-   إنت بتتكلم → المتصفح بيحوّل كلامك نص (SpeechRecognition) → الوكيل يرد → الرد بيتقرا بصوت الوكيل من أصوات جهازك.
-   مفيش ElevenLabs ولا أي رصيد هنا: الأصوات أصوات الجهاز، والتحويل بيحصل على خدمة الكلام في تليفونك. */
+/* MONO — مكالمة صوتية مستمرة مع وكيل (نسخة ١٣٩).
+   تفتح المكالمة → الوكيل بيسلم بصوته → بيتسمع تلقائيًا → تسكت → يبعت النص → يرد بصوت → يرجع يسمع لوحده.
+   مفيش ElevenLabs ولا رصيد: التعرف على الكلام من المتصفح (Web Speech) والصوت من أصوات الجهاز (speechSynthesis). */
 
 const CALL_LANG = 'ar-EG';
 const CALL_AUTO = 'mono_call_auto';
 const CALL_TURNS = 10;
-const CALL_MIC = '<svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>';
-const CALL_STOP = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/></svg>';      // أقصى عدد رسائل بنبعتها كسياق للموديل
-let CL = null;              // { agentId, msgs, state, rec, final, interim, err, empties }
+const CALL_MIC = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>';
+const CALL_MUTE = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" focusable="false"><path fill="currentColor" d="M3.3 4.7 4.7 3.3l16 16-1.4 1.4-4.1-4.1A7 7 0 0 1 13 17.92V21h-2v-3.08A7 7 0 0 1 5 11h2a5 5 0 0 0 7.6 4.3l-1.5-1.5A3 3 0 0 1 9 11V9.8L3.3 4.7zM15 6v5.2L9.9 6.1A3 3 0 0 1 15 6z"/></svg>';
+const CALL_END = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.956.956 0 0 1-.29-.7c0-.28.11-.53.29-.71C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .27-.11.52-.29.7l-2.48 2.48a.996.996 0 0 1-1.41 0 11.6 11.6 0 0 0-2.66-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg>';
+
+let CL = null;   // { agentId, msgs, state, rec, final, interim, err, empties, muted, started }
 
 function callSupported() { return !!(window.SpeechRecognition || window.webkitSpeechRecognition); }
-function callAuto() { return localStorage.getItem(CALL_AUTO) === '1'; }
+function callAuto() { const v = localStorage.getItem(CALL_AUTO); return v === null ? true : v === '1'; }
 
 function callEl() {
   let el = document.getElementById('call');
@@ -20,33 +22,38 @@ function callEl() {
 }
 
 function callHTML(a) {
-  const auto = callAuto();
-  return `<div class="call-top">
-    <button class="icon-btn" data-cact="close" aria-label="اقفل المكالمة">✕</button>
-    <div class="row" style="gap:10px;flex-wrap:nowrap;min-width:0">
-      ${avHTML(a, 42)}
-      <div style="min-width:0">
-        <b style="display:block">${esc(a.name)}</b>
-        <span class="muted" style="font-size:12px">${esc(a.role || '')} • 🔊 ${esc(voiceLabel(a))}</span>
+  return `<div class="vc-top">
+    <div class="vc-who">
+      ${avHTML(a, 34)}
+      <div class="vc-who-txt">
+        <b>${esc(a.name)}</b>
+        <span id="vcVoice">🔊 ${esc(voiceLabel(a))}</span>
       </div>
     </div>
+    <span class="vc-badge" id="vcBadge">مكالمة</span>
   </div>
-  <div class="call-status" id="callStatus">بنجهّز المايك…</div>
-  <div class="call-body" id="callBody"></div>
-  <div class="call-live hidden" id="callLive"></div>
-  <div class="call-type hidden" id="callType">
+
+  <div class="vc-stage">
+    <div class="vc-av" id="vcAv">${avHTML(a, 116)}</div>
+    <div class="vc-name">${esc(a.name)}</div>
+    <div class="vc-pill" id="vcPill"><i></i><span id="callStatus">بنجهّز المايك…</span></div>
+  </div>
+
+  <div class="vc-body" id="callBody"></div>
+
+  <div class="vc-live hidden" id="callLive"></div>
+
+  <div class="vc-type hidden" id="callType">
     <div class="row" style="gap:8px;flex-wrap:nowrap">
       <input id="callInput" placeholder="اكتب رسالتك…" autocomplete="off" enterkeyhint="send">
       <button class="primary" data-cact="send">إرسال</button>
     </div>
   </div>
-  <div class="call-bar">
-    <button class="call-mic" id="callMic" data-cact="mic" aria-label="تكلم">${CALL_MIC}</button>
-    <div class="row" style="gap:8px;justify-content:center">
-      <button class="call-mini" data-cact="type">اكتب</button>
-      <button class="call-mini${auto ? ' on' : ''}" id="callAutoBtn" data-cact="auto">كلام متواصل: ${auto ? 'شغال' : 'مقفول'}</button>
-      <button class="call-mini" data-cact="save">احفظ المكالمة</button>
-    </div>
+
+  <div class="vc-bar">
+    <button class="vc-btn vc-mute" id="callMic" data-cact="mic" aria-label="كتم المايك">${CALL_MIC}</button>
+    <button class="vc-end" data-cact="close">${CALL_END}<span>إنهاء المكالمة</span></button>
+    <button class="vc-btn vc-type-b" data-cact="type" aria-label="اكتب بدل الكلام">⌨</button>
   </div>`;
 }
 
@@ -55,29 +62,35 @@ function callOpen(agentId) {
   const a = agent(agentId);
   if (!a) return toast('اختار وكيل الأول');
   speakStop();
-  CL = { agentId: a.id, msgs: [], state: 'idle', rec: null, final: '', interim: '', err: '', empties: 0, started: Date.now() };
+  CL = { agentId: a.id, msgs: [], state: 'prep', rec: null, final: '', interim: '', err: '', empties: 0, muted: false, started: Date.now() };
   const el = callEl();
   el.innerHTML = callHTML(a);
   el.classList.remove('hidden');
   document.body.style.overflow = 'hidden';
-  callSetState('idle');
+  callSetState('prep', 'بنجهّز المايك…');
+
   if (!callSupported()) {
     callShowType(true);
-    callStatus('المتصفح ده مش بيحوّل الكلام لنص. اكتب رسالتك تحت، والوكيل هيرد عليك بصوته.');
-  } else {
-    callStatus('دوس على المايك واتكلم — لما تسكت الوكيل هيرد عليك.');
+    callSetState('muted', 'المتصفح ده مش بيحوّل الكلام لنص — اكتب رسالتك تحت والوكيل هيرد بصوته.');
   }
   if (!loadVoices().length) setTimeout(loadVoices, 400);
-  /* الوكيل بيسلّم عليك بصوته أول ما المكالمة تفتح */
+
+  /* الوكيل بيسلّم بصوته، وبعدها المكالمة بتبدأ تسمع لوحدها */
   const greet = (typeof greetOf === 'function') ? greetOf(a) : '';
+  const startListening = () => {
+    if (!CL || CL.muted) return;
+    if (!callSupported()) return;
+    callStart();
+  };
   if (greet) {
     callSetState('speaking', 'بيسلم عليك…');
     setTimeout(() => {
       if (!CL) return;
-      try {
-        say(greet, a, () => { if (CL) callSetState('idle', callSupported() ? 'دوس على المايك واتكلم.' : 'اكتب رسالتك تحت.'); });
-      } catch (e) { if (CL) callSetState('idle'); }
+      try { say(greet, a, () => { if (CL) setTimeout(startListening, 250); }); }
+      catch (e) { startListening(); }
     }, 380);
+  } else {
+    setTimeout(startListening, 300);
   }
 }
 
@@ -93,19 +106,30 @@ function callClose() {
   document.body.style.overflow = '';
 }
 
-/* ---------- الشكل والحالة ---------- */
+/* ---------- الحالة ---------- */
 function callStatus(msg) { const el = document.getElementById('callStatus'); if (el) el.textContent = msg || ''; }
 
 function callSetState(state, msg) {
   if (!CL) return;
   CL.state = state;
+  const pill = document.getElementById('vcPill');
+  if (pill) pill.className = 'vc-pill ' + (state === 'prep' ? 'wait' : state);
+  const av = document.getElementById('vcAv');
+  if (av) av.className = 'vc-av ' + (state === 'prep' ? 'wait' : state);
   const mic = document.getElementById('callMic');
   if (mic) {
-    mic.className = 'call-mic' + (state === 'listening' ? ' on' : state === 'thinking' ? ' think' : '');
-    mic.innerHTML = state === 'listening' ? CALL_STOP : CALL_MIC;
-    mic.style.background = state === 'listening' ? '#DC2626' : '';
+    const muted = state === 'muted';
+    mic.className = 'vc-btn vc-mute' + (muted ? ' off' : state === 'listening' ? ' on' : state === 'thinking' ? ' think' : state === 'speaking' ? ' interrupt' : '');
+    mic.innerHTML = muted ? CALL_MUTE : CALL_MIC;
+    mic.setAttribute('aria-label', muted ? 'شغّل المايك' : 'كتم المايك');
   }
-  const line = { idle: 'دوس على المايك واتكلم', listening: 'بسمعك… اتكلم، ولما تسكت هبعت', thinking: 'بيفكر…', speaking: 'بيتكلم… دوس على المايك لو عايز تقاطعه' }[state];
+  const line = {
+    prep: 'بنجهّز المايك…',
+    listening: 'بيسمعك… اتكلم عادي',
+    thinking: 'بيفكر…',
+    speaking: 'بيتكلم… دوس على المايك لو عايز تقاطعه',
+    muted: 'المايك مكتوم'
+  }[state];
   callStatus(msg || line || '');
 }
 
@@ -135,11 +159,12 @@ function callShowType(show) {
 /* ---------- الاستماع ---------- */
 function callStart() {
   if (!CL) return;
-  if (!callSupported()) { callShowType(true); callStatus('اكتب رسالتك هنا — المتصفح ده مش بيحوّل الكلام لنص.'); return; }
+  if (CL.muted) return;
+  if (!callSupported()) { callShowType(true); callSetState('muted', 'اكتب رسالتك هنا — المتصفح ده مش بيحوّل الكلام لنص.'); return; }
   speakStop();
   let rec = null;
   try { rec = callRec(); } catch (e) { rec = null; }
-  if (!rec) { callShowType(true); callStatus('مش قادر أشغّل المايك. اكتب رسالتك.'); return; }
+  if (!rec) { callShowType(true); callSetState('muted', 'مش قادر أشغّل المايك — اكتب رسالتك.'); return; }
   CL.final = ''; CL.interim = ''; CL.err = '';
   rec.lang = CALL_LANG;
   rec.continuous = false;          // المتصفح بيوقف لوحده لما تسكت
@@ -166,18 +191,22 @@ function callStart() {
     const msg = {
       'not-allowed': 'لازم تسمح للمتصفح بالميكروفون من إعدادات الموقع، وبعدها جرّب تاني.',
       'service-not-allowed': 'خدمة الكلام مقفولة للموقع ده. افتح الصفحة في Chrome أو اكتب رسالتك.',
-      'no-speech': 'مسمعتش حاجة — قرّب من المايك وجرّب تاني.',
+      'no-speech': 'مسمعتش حاجة — قرّب من المايك، والمكالمة لسه شغالة.',
       'network': 'تحويل الكلام محتاج إنترنت وخدمة كلام على تليفونك. اتأكد من الاتصال، أو اكتب رسالتك.',
       'audio-capture': 'مفيش ميكروفون متاح للصفحة.'
     }[CL.err];
     if (['not-allowed', 'service-not-allowed', 'network', 'audio-capture'].indexOf(CL.err) !== -1) callShowType(true);
     CL.empties++;
-    callSetState('idle', msg || 'مسمعتش حاجة — دوس واتكلم تاني.');
-    if (CL && callAuto() && CL.empties >= 3) { callAutoSet(false); toast('قفلت الكلام المتواصل: مفيش صوت واضح'); }
+    /* مفيش صوت: بيفضل سامع لوحده (مكالمة) لحد ٣ مرات، وبعدها يقف ويقول السبب */
+    if (CL.empties >= 3) { callSetState('muted', msg || 'مفيش صوت واضح — دوس على المايك تاني.'); return; }
+    callSetState('listening', msg || 'مسمعتش حاجة — لسه بسمعك.');
+    if (CL.err !== 'not-allowed' && CL.err !== 'service-not-allowed' && CL.err !== 'audio-capture') {
+      setTimeout(() => { if (CL && CL.state === 'listening' && !CL.muted) callStart(); }, 900);
+    }
   };
   CL.rec = rec;
   try { rec.start(); callSetState('listening'); }
-  catch (e) { CL.rec = null; callSetState('idle', 'مش قادر أشغّل المايك. جرّب تاني.'); }
+  catch (e) { CL.rec = null; callSetState('listening', 'مش قادر أشغّل المايك — جرّب تاني.'); }
 }
 
 function callRec() {
@@ -195,9 +224,11 @@ function callHalt(send) {
 
 function callMicTap() {
   if (!CL) return;
-  if (CL.state === 'speaking') { speakStop(); callSetState('idle', 'وقفت الكلام. دوس على المايك واتكلم.'); return; }
-  if (CL.state === 'listening') { callHalt(true); return; }
+  /* بيتكلم؟ المايك بيقاطعه ويسمعك */
+  if (CL.state === 'speaking') { speakStop(); CL.muted = false; callStart(); return; }
+  if (CL.state === 'listening') { CL.muted = true; callHalt(false); callLive('', false); callSetState('muted', 'المايك مكتوم — دوس تاني عشان يرجع يسمعك.'); return; }
   if (CL.state === 'thinking') return toast('استنى رد الوكيل');
+  CL.muted = false;
   callStart();
 }
 
@@ -241,7 +272,9 @@ async function callSend(text) {
     if (!CL) return;
     CL.msgs.pop();
     callBubble('bad', e.message || 'حصل خطأ');
-    return callSetState('idle', 'مردش عليك — جرّب تاني');
+    callSetState('listening', 'مردش عليك — لسه بسمعك، جرّب تاني');
+    setTimeout(() => { if (CL && CL.state === 'listening' && !CL.muted) callStart(); }, 1200);
+    return;
   }
   if (!CL) return;
   CL.msgs.push({ who: 'ag', text: raw });
@@ -251,18 +284,18 @@ async function callSend(text) {
   const spoken = (typeof deckPlain === 'function' ? deckPlain(raw) : raw).trim() || raw;
   const after = () => {
     if (!CL) return;
-    callSetState('idle', callAuto() ? 'بسمعك تاني…' : 'دوس على المايك لو عايز تكمل.');
-    if (callAuto() && CL.empties < 3) setTimeout(() => { if (CL && CL.state === 'idle' && callAuto()) callStart(); }, 400);
+    callSetState('listening', 'بيسمعك… اتكلم عادي');
+    if (callAuto() && !CL.muted && callSupported()) setTimeout(() => { if (CL && CL.state === 'listening' && !CL.muted) callStart(); }, 350);
   };
   try { say(spoken, a, after); }
   catch (e) { toast('الصوت مش متاح على الجهاز — الرد مكتوب قدامك'); after(); }
 }
 
-/* ---------- الكلام المتواصل ---------- */
+/* ---------- الكلام المتواصل (تجهيز/إيقاف) ---------- */
 function callAutoSet(on) {
   localStorage.setItem(CALL_AUTO, on ? '1' : '0');
-  const b = document.getElementById('callAutoBtn');
-  if (b) { b.classList.toggle('on', on); b.textContent = '🔁 كلام متواصل: ' + (on ? 'شغال' : 'مقفول'); }
+  if (on && CL && !CL.muted) callStart();
+  if (!on && CL && CL.state === 'listening') { CL.muted = true; callHalt(false); callSetState('muted'); }
 }
 
 /* ---------- حفظ المكالمة كمهمة ---------- */
@@ -289,7 +322,6 @@ document.addEventListener('click', e => {
   if (act === 'mic') return callMicTap();
   if (act === 'close') return callClose();
   if (act === 'type') { const box = document.getElementById('callType'); callShowType(box.classList.contains('hidden')); return; }
-  if (act === 'auto') { callAutoSet(!callAuto()); if (callAuto()) toast('الكلام المتواصل شغال: هسمعك لوحدي بعد كل رد'); return; }
   if (act === 'save') return callSave();
   if (act === 'send') {
     const i = document.getElementById('callInput');
