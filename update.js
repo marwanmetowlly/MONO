@@ -68,6 +68,8 @@ function updTries(v) {
 /* هل التحديث التلقائي آمن؟ لازم مفيش إدخال جاري ولا نافذة مفتوحة ولا مهمة شغالة */
 function updSafe() {
   if (document.visibilityState && document.visibilityState !== 'visible') return false;
+  /* ممنوع التحديث التلقائي واحنا جوه لعبة شغالة — بيقفل المرحلة على اللاعب */
+  if (window.__monoPlaying && window.__monoPlaying()) return false;
   const a = document.activeElement;
   if (a) {
     const tag = (a.tagName || '').toUpperCase();

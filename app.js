@@ -64,11 +64,12 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '77';
+const APP_V = '130';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
     sessionStorage.setItem('mono_vfix', '1');
+    try { localStorage.removeItem('mono_pf_offline_v1'); } catch (e) {}
     if ('caches' in window) caches.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))).then(() => location.reload());
     else location.reload();
   }
