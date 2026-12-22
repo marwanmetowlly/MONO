@@ -50,7 +50,7 @@ function fbBucketSync(uid, email) {
     /* المالك بس هو اللي بيورث بيانات الجهاز القديمة — الإيميل بييجي من الحساب نفسه،
        مش من حالة الدلو الحالي (وإلا أي حساب جديد هياخد بيانات اللي قبله). */
     const isOwner = String(email || '').toLowerCase() === MONO_OWNER;
-    if (isOwner && typeof monoAdoptGuest === 'function') monoAdoptGuest(uid, { legacy: true });
+    if (isOwner && typeof monoAdoptGuest === 'function') monoAdoptGuest(uid, { owner: true });
   }
   return monoSetBucket(want);
 }

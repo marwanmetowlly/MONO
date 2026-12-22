@@ -7,7 +7,9 @@
 (function () {
   var ACTIVE = 'mono_active_uid';            /* المفتاح الوحيد اللي مش متسكوب */
   var SCOPED = /^mono_/;
-  var EXEMPT = { mono_active_uid: 1 };
+  var EXEMPT = { mono_active_uid: 1, mono_scope_v: 1 };
+  var OWN_UID = 'hkYClv32ZYVUCEfM2eVWAvwsI8T2';   /* حساب المالك — الوحيد اللي بيورث بيانات الجهاز القديمة */
+  var SV = 'mono_scope_v', SCOPE_V = '2';
 
   var ls = null;
   try { ls = window.localStorage; } catch (e) { ls = null; }
@@ -73,12 +75,45 @@
 
   /* دلو الحساب فاضي والجهاز فيه بيانات قديمة → ناخدها للحساب ده.
      المالك بس هو اللي بياخد المفاتيح القديمة غير المتسكوبة، وبعدها بتتمسح. */
+  function clearBucket(bucket) {
+    if (!ls) return 0;
+    try {
+      var suf = '::' + bucket, keys = [];
+      for (var i = 0; i < ls.length; i++) {
+        var kk = ls.key(i);
+        if (kk && SCOPED.test(kk) && !EXEMPT[kk] && kk.slice(-suf.length) === suf) keys.push(kk);
+      }
+      keys.forEach(function (kk) { rawDel(kk); });
+      return keys.length;
+    } catch (e) { return 0; }
+  }
+  /* أي دلو مش بتاع المالك ومش الضيف = نسخة قديمة غلط من بيانات المالك (باج v163) → يتمسح */
+  function purgeOtherBuckets() {
+    if (!ls) return 0;
+    try {
+      var keys = [];
+      for (var i = 0; i < ls.length; i++) {
+        var kk = ls.key(i);
+        if (!kk || !SCOPED.test(kk) || EXEMPT[kk]) continue;
+        var at = kk.indexOf('::');
+        if (at === -1) continue;
+        var b = kk.slice(at + 2);
+        if (b !== OWN_UID) keys.push(kk);
+      }
+      keys.forEach(function (kk) { rawDel(kk); });
+      return keys.length;
+    } catch (e) { return 0; }
+  }
+
   window.monoAdoptGuest = function (uid, opts) {
     if (!uid) return 0;
+    /* المالك بس هو اللي بيورث. أي حساب تاني بيبدأ فاضي دايمًا. */
+    if (!opts || !opts.owner) return 0;
     try {
       if (rawGet('mono_state_v1::' + uid) != null) return 0;
-      var n = copyFrom('guest', uid);
-      if (opts && opts.legacy) { n += copyFrom('', uid); clearLegacy(); }
+      var n = copyFrom('guest', uid) + copyFrom('', uid);
+      clearLegacy();
+      clearBucket('guest');       /* بعد النقل مفيش نسخة في دلو الضيف */
       return n;
     } catch (e) { return 0; }
   };
@@ -96,6 +131,14 @@
     try { location.reload(); } catch (e) {}
     return true;
   };
+
+  /* ترقية الإصدار: نمسح كل دلو مش بتاع المالك (كان فيه نسخة غلط من بياناته) */
+  try {
+    if (rawGet(SV) !== SCOPE_V) {
+      purgeOtherBuckets();
+      rawSet(SV, SCOPE_V);
+    }
+  } catch (e) {}
 
   /* أول تحميل بعد التحديث: ناخد البيانات القديمة في دلو الضيف (المستخدم مش مسجل دخول للحظة) */
   try { if (BUCKET === 'guest') copyFrom('', 'guest'); } catch (e) {}
