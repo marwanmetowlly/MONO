@@ -1857,7 +1857,7 @@ async function onProjectButton(env, chatId, cb) {
 
 /* ================= v78: أزرار + قايمة أوامر + تطبيقات + رصيد + بحث/حفظ/تذكير/ملخص ================= */
 
-const APP_URL = 'https://mono-preview.pages.dev/';
+const APP_URL = 'https://marwanmetowlly.github.io/MONO/';
 const WORKER_URL = 'https://mono-telegram.mono-telegram-bot.workers.dev';
 const KB_OPEN = '☰ القائمة';
 const KB_HIDE = '🙈 إخفاء';
