@@ -741,7 +741,8 @@ function fbIsOwnerAcct() {
 function intgOn(id) {
   try {
     if (S && S.settings && S.settings.intg) return !!S.settings.intg[id];
-    return fbIsOwnerAcct();
+    var u = (fbAuth && fbAuth.currentUser) || null;
+    return !!(u && fbAllowedEmail(u.email));
   } catch (e) { return false; }
 }
 function intgAny() {
@@ -755,11 +756,13 @@ function intgSet(id, v) {
   } catch (e) {}
   try { render(); } catch (e) {}
 }
-/* المالك بيبدأ مربوط بكل حاجة — مرة واحدة بس، والحسابات التانية بتبدأ مش مربوطة */
+/* كل حساب مسموح بيبدأ مربوط بكل حاجة — مرة واحدة بس لكل حساب.
+   الفصل بين البيانات مش من هنا: الدلو لكل uid والقواعد uid==auth.uid.
+   مفاتيح الخدمات مشتركة على السيرفر أصلًا، والسيرفر هو البوابة (ALLOWED_APP_EMAILS). */
 function intgOwnerDefaults(email) {
   try {
-    if (String(email || '').toLowerCase() !== MONO_OWNER) return;
-    if (S.settings.intg) return;
+    if (!fbAllowedEmail(email)) return;
+    if (S.settings.intg && Object.keys(S.settings.intg).length) return;
     S.settings.intg = {};
     INTG_LIST.forEach(function (x) { S.settings.intg[x.id] = true; });
     save();
