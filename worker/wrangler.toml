@@ -1,0 +1,11 @@
+name = "mono-telegram"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# المتغيّر الوحيد غير السري على الوركر (الباقي أسرار محفوظة على كلاودفلير)
+[vars]
+ALLOWED_CHAT_ID = "6715274332"
+
+[[kv_namespaces]]
+binding = "MONO_KV"
+id = "51efc5043eeb4397b3d976b2df385c21"

@@ -1856,7 +1856,7 @@ async function onProjectButton(env, chatId, cb) {
 
 /* ================= v78: أزرار + قايمة أوامر + تطبيقات + رصيد + بحث/حفظ/تذكير/ملخص ================= */
 
-const APP_URL = 'https://marwanmetowlly.github.io/MONO/';
+const APP_URL = 'https://mono-preview.pages.dev/';
 const WORKER_URL = 'https://mono-telegram.mono-telegram-bot.workers.dev';
 const KB_OPEN = '☰ القائمة';
 const KB_HIDE = '🙈 إخفاء';
@@ -5920,6 +5920,7 @@ async function toolBufferConfirm(env, chatId, a) {
 
 const APP_ALLOWED_ORIGINS = new Set([
   'https://marwanmetowlly.github.io',
+  'https://mono-preview.pages.dev',
   'http://localhost:8080', 'http://127.0.0.1:8080',
   'http://localhost:8000', 'http://127.0.0.1:8000'
 ]);
@@ -6202,5 +6203,3 @@ async function appRoute(request, env, url) {
   out.set('Cache-Control', 'no-store');
   return new Response(upstream.body, { status: upstream.status, headers: out });
 }
-
---21c9768543bc06cf3136ab2ef90b20b5fda358e2f34566145d5731556514--
