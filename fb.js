@@ -104,6 +104,8 @@ async function fbLoad() {
         if (u && !was && fbOn()) { fbAutoStart(); fbSync({ quiet: true }); }
       });
       try { await au.getRedirectResult(fbAuth); } catch (e) {}
+      /* رجوع من تحويل جوجل المباشر (متصفحات التطبيقات) */
+      try { await fbOauthFinish(); } catch (e) { window.__fbErr = 'oauth:' + String(e && e.message || e).slice(0, 80); }
       try { if (fbAuth.authStateReady) await fbAuth.authStateReady(); } catch (e) {}
       fbUser = fbAuth.currentUser || null;
       fbRenderAcct();
@@ -140,6 +142,65 @@ function fbLoadGis() {
   });
 }
 
+/* متصفح جوه تطبيق (تيليجرام/انستجرام/فيسبوك...) — النوافذ المنبثقة وصفحة handler بتفشل فيه،
+   فبنستخدم تحويل جوجل المباشر (implicit) اللي بيرجع على نفس أصل التطبيق. */
+function fbIsWebview() {
+  try {
+    const ua = String(navigator.userAgent || '');
+    if (/Telegram|TelegramBot|FBAN|FBAV|Instagram|Line\/|WhatsApp|Twitter/i.test(ua)) return true;
+    /* أندرويد WebView بيحط "; wv)" في الـUA */
+    if (/; wv\)/i.test(ua)) return true;
+    return false;
+  } catch (e) { return false; }
+}
+
+const FB_OAUTH_FLAG = 'mono_fb_oauth';
+const FB_GCLIENT_ID = '1005599326622-qv84gdor1m4q3q9gfomp26of464503rq.apps.googleusercontent.com';
+
+function fbRedirectUri() {
+  /* لازم يطابق حرفيًا واحد من Authorized redirect URIs في عميل جوجل */
+  return location.origin + location.pathname;
+}
+
+function fbOauthStart() {
+  try { sessionStorage.setItem(FB_OAUTH_FLAG, String(Date.now())); } catch (e) {}
+  const u = 'https://accounts.google.com/o/oauth2/v2/auth' +
+    '?client_id=' + encodeURIComponent(FB_GCLIENT_ID) +
+    '&redirect_uri=' + encodeURIComponent(fbRedirectUri()) +
+    '&response_type=token' +
+    '&scope=' + encodeURIComponent('openid email profile') +
+    '&prompt=select_account' +
+    '&include_granted_scopes=true';
+  location.href = u;
+}
+
+/* بيلتقط الرجوع من جوجل: #access_token=... أو #error=... */
+async function fbOauthFinish() {
+  const h = String(location.hash || '');
+  if (!h || h.indexOf('access_token') < 0 && h.indexOf('error') < 0) return null;
+  const q = new URLSearchParams(h.replace(/^#/, ''));
+  const at = q.get('access_token');
+  const err = q.get('error');
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  try { sessionStorage.removeItem(FB_OAUTH_FLAG); } catch (e) {}
+  if (!at) { if (err) toast('جوجل ماأكملش الدخول (' + err + ')'); return null; }
+  /* مش بننده fbLoad هنا — إحنا أصلاً جواه، والنداء المتداخل بيعمل تعليق */
+  if (!fbAuth || !fbM) return null;
+  const cred = fbM.auth.GoogleAuthProvider.credential(null, at);
+  const res = await fbM.auth.signInWithCredential(fbAuth, cred);
+  const user = res && res.user ? res.user : fbAuth.currentUser;
+  if (user) {
+    fbUser = user;
+    fbSetOff(false);
+    fbSaveState({ on: true, uid: user.uid, email: user.email || '' });
+    fbRenderStatus(); fbRenderAcct();
+    toast('اتسجلت بجوجل: ' + (user.email || ''));
+    fbAutoStart();
+    fbSync({ quiet: true, forceOn: true }).catch(() => {});
+  }
+  return user;
+}
+
 async function fbSignInGis() {
   /* عميل مشروع فايربيز نفسه (مش عميل درايف القديم) — النطاق متضاف عليه */
   const CID = '1005599326622-qv84gdor1m4q3q9gfomp26of464503rq.apps.googleusercontent.com';
@@ -166,6 +227,8 @@ async function fbSignInGis() {
 async function fbSignIn() {
   await fbLoad();
   let user = null, lastErr = null;
+  /* 0) جوه متصفح تطبيق: النوافذ المنبثقة مش بتشتغل وصفحة handler بتطلع بيضا → تحويل مباشر */
+  if (fbIsWebview()) { fbOauthStart(); return; }
   /* 1) GIS الأول — بدون صفحة handler وبدون كوكيز طرف تالت (بيشتغل على الموبايل) */
   try { user = await fbSignInGis(); }
   catch (e) { lastErr = e; window.__fbErr = 'gis:' + String(e && e.message || e).slice(0, 90); }
