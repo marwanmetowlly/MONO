@@ -60,11 +60,19 @@ function migrateChats(s) {
   return s;
 }
 function load() {
-  try { const s = JSON.parse(localStorage.getItem(ST)); if (s && Array.isArray(s.agents) && Array.isArray(s.projects) && s.projects.length) return migrate(s); } catch (e) {}
+  try {
+    const s = JSON.parse(localStorage.getItem(ST));
+    if (s && Array.isArray(s.agents) && Array.isArray(s.projects) && s.projects.length) {
+      /* حارس: ملف الحالة لازم يكون بتاع نفس الحساب المفتوح */
+      const b = (typeof window.monoBucket === 'function') ? window.monoBucket() : 'guest';
+      if (s._bucket && s._bucket !== b) return fresh();
+      return migrate(s);
+    }
+  } catch (e) {}
   return fresh();
 }
 let S = load();
-const APP_V = '164';
+const APP_V = '165';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -83,6 +91,7 @@ function save() {
   try {
     /* updatedAt بيتغيّر بس لما المحتوى نفسه يتغيّر — مش مع كل حفظ، عشان مزامنة
        درايف ماتفتكرش إن النسخة المحلية أحدث وهي ماهياش (مثلاً عند فتح التطبيق). */
+    try { S._bucket = (typeof window.monoBucket === 'function') ? window.monoBucket() : 'guest'; } catch (e) {}
     let json = JSON.stringify(S);
     /* المقارنة من غير تبويب الواجهة (tab) — التنقل بين التبويبات مش تغيير في البيانات */
     let cmp = json;

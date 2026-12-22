@@ -136,6 +136,9 @@
   try {
     if (rawGet(SV) !== SCOPE_V) {
       purgeOtherBuckets();
+      /* لو المالك اتنقل خلاص لدلوه، المفاتيح القديمة غير المتسكوبة بقت نسخة مكررة
+         وبتعمل تسريب لأي حساب جديد → تتمسح. لو لسه، بنسيبها للترحيل. */
+      if (rawGet('mono_state_v1::' + OWN_UID) != null) clearLegacy();
       rawSet(SV, SCOPE_V);
     }
   } catch (e) {}
