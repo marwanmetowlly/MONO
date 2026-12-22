@@ -56,11 +56,19 @@ function fbStamp(ts) {
   try { return new Date(ts).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' }); }
   catch (e) { return new Date(ts).toISOString().slice(0, 16); }
 }
+/* «محتوى حقيقي» = وكلاء + مهام + مشاريع غير المشروع الافتراضي الفاضي */
 function fbSubstance(state) {
   const s = state || {};
   const n = k => (Array.isArray(s[k]) ? s[k].length : 0);
-  return n('agents') + n('tasks');
+  const realProjects = (Array.isArray(s.projects) ? s.projects : []).filter(p => {
+    const name = String((p && p.name) || '').trim();
+    const brief = String((p && p.brief) || '').trim();
+    return !!name && !(name === 'مشروع تجريبي' && !brief);
+  }).length;
+  return n('agents') + n('tasks') + realProjects;
 }
+/* حالة فاضية زي أول تشغيل — مفيش أي شغل فيها */
+function fbIsFresh(state) { return fbSubstance(state) === 0; }
 
 /* ---------- تحميل الـSDK ---------- */
 async function fbLoad() {
@@ -319,13 +327,20 @@ async function fbPushLocal(uid) {
 async function fbBackupRemote(uid) {
   try {
     const meta = await fbReadMeta(uid);
-    if (!meta) return;
+    if (!meta) return false;
     const payload = await fbReadJson(fbPathMeta(uid), meta);
-    if (!payload) return;
+    if (!payload) return false;
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const base = 'users/' + uid + '/backups/' + stamp;
     const json = JSON.stringify(payload);
-    const n = await fbWriteJson(fbPathBak(uid, stamp), json);
-    await fbWriteMeta(uid + '/backups/' + stamp, { v: 1, n: n, len: json.length, updatedAt: Number(payload.updatedAt || 0), at: Date.now() });
+    const n = await fbWriteJson(base, json);
+    const { doc, setDoc } = fbM.db;
+    await setDoc(doc(fbDb, base), {
+      v: 1, n: n, len: json.length,
+      updatedAt: Number(payload.updatedAt || 0),
+      device: String((payload.device && payload.device.label) || ''),
+      at: Date.now()
+    });
     /* نسيب آخر نسختين بس */
     try {
       const { collection, getDocs, deleteDoc } = fbM.db;
@@ -333,7 +348,8 @@ async function fbBackupRemote(uid) {
       const docs = snap.docs.slice().sort((a, b) => Number((b.data() || {}).at || 0) - Number((a.data() || {}).at || 0));
       for (const d of docs.slice(FB_BAK_KEEP)) { try { await deleteDoc(d.ref); } catch (e) {} }
     } catch (e) {}
-  } catch (e) { /* النسخة الاحتياطية مش حرجة */ }
+    return true;
+  } catch (e) { return false; }
 }
 
 /* نسخة محلية قبل أي استبدال (احتياط أخير لو حصل خطأ) */
@@ -387,8 +403,9 @@ async function fbSync(opts) {
     const remoteSub = Number((meta && meta.substance) || 0);
     let merged = false;
 
-    /* 1) السحابة أحدث (أو أول مزامنة على الجهاز) → بنطبّقها محليًا */
-    if (meta && (firstSync || remoteAt > localAt + 1000)) {
+    /* 1) السحابة أحدث (أو أول مزامنة على الجهاز، أو المحلي فاضي والسحابة فيها شغل) → بنطبّقها محليًا */
+    const localFresh = fbIsFresh(S);
+    if (meta && (firstSync || remoteAt > localAt + 1000 || (localFresh && remoteSub > 0))) {
       const payload = await fbReadJson(fbPathMeta(uid), meta);
       if (payload && payload.state) {
         merged = fbApplyRemote(payload);
@@ -544,6 +561,7 @@ function fbCard() {
   return `<div class="card g-card">
     <div class="row between"><h3>مزامنة فايربيز (جوجل)</h3><span class="g-dot${on ? ' on' : ''}"></span></div>
     <p class="muted" style="margin:2px 0 6px">النسخة: <b dir="ltr">v${(typeof APP_V !== 'undefined' ? APP_V : '?')}</b></p>
+    ${(typeof window !== 'undefined' && window.MONO_DRIVE_OFF) ? '<p class="muted" style="margin:0 0 8px">مزامنة درايف القديمة: <b>مقفولة</b> في هذه النسخة — المزامنة هنا بفايربيز بس.</p>' : ''}
     <p class="muted">نفس حساب جوجل على أي جهاز أو متصفح بيدخلك على نفس المستند — مفيش تاني «نسخة تليفون» و«نسخة لابتوب». البيانات محفوظة على الجهاز كمان، فالتطبيق بيفضل شغال لو النت قطع أو خرجت من الحساب.</p>
     <div class="row" style="margin-top:10px">
       ${signed

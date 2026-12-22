@@ -464,7 +464,14 @@ async function memRepairOnce(list) {
 }
 
 /* ---------- المزامنة ---------- */
+/* النسخة الجديدة (فايربيز) بتقفل مزامنة درايف القديمة تمامًا:
+   جهاز عمره ما استخدم المزامنة القديمة كان بيلاقي ربط جوجل فيشغّلها لوحده وينزّل حالة درايف القديمة. */
+function memHardOff() {
+  try { return typeof window !== 'undefined' && !!window.MONO_DRIVE_OFF; } catch (e) { return false; }
+}
+
 async function memSync(opts) {
+  if (memHardOff()) return;
   const o = opts || {};
   if (!memOn() && !o.forceOn) return;
   if (memBusy) return;
@@ -542,6 +549,7 @@ function memTouched() {
 
 /* ---------- التشغيل / الإيقاف ---------- */
 async function memEnable() {
+  if (memHardOff()) { toast('مزامنة درايف القديمة مقفولة في هذه النسخة — استخدم مزامنة فايربيز'); return; }
   memSetDisabled(false);
   try {
     await memToken(false);
@@ -574,6 +582,7 @@ function memDisable() {
 
 /* ---------- المزامنة التلقائية ---------- */
 function memAutoStart() {
+  if (memHardOff()) return;
   if (memAutoTimer) return;
   memAutoTimer = setInterval(() => {
     if (document.hidden) return;
@@ -585,6 +594,7 @@ function memAutoStart() {
 
 /* أول ما التطبيق يفتح: لو فيه ربط جوجل بنشغّل المزامنة ونزامن على طول من غير أي زرار */
 async function memAutoBoot() {
+  if (memHardOff()) return;
   if (memDisabledByUser()) return;
   if (!memOn()) {
     let ready = false;
