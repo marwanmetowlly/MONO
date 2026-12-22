@@ -5,6 +5,8 @@
    الملف ده لازم يتحمّل الأول، قبل أي موديول بيقرا localStorage.
    التبديل بين الحسابات بيعمل إعادة تحميل، فكل موديول بيبدأ بالدلو الصح. */
 (function () {
+  if (window.__monoScopeLoaded) return;          /* الملف يتركب مرة واحدة بس */
+  window.__monoScopeLoaded = 1;
   var ACTIVE = 'mono_active_uid';            /* المفتاح الوحيد اللي مش متسكوب */
   var SCOPED = /^mono_/;
   var EXEMPT = { mono_active_uid: 1, mono_scope_v: 1 };
@@ -22,10 +24,14 @@
   var BUCKET = 'guest';
   try { BUCKET = rawGet(ACTIVE) || 'guest'; } catch (e) {}
 
+  function curBucket() { try { return rawGet(ACTIVE) || 'guest'; } catch (e) { return 'guest'; } }
+  window.monoBucket = curBucket;
   if (ls && !ls.__monoScoped) {
     var k = function (key) {
       key = String(key);
-      return (SCOPED.test(key) && !EXEMPT[key]) ? key + '::' + BUCKET : key;
+      /* الدلو بيتقرا وقت الاستخدام، مش وقت التحميل — عشان أي تغيير في الحساب
+         يتطبق فورًا من غير ما نعتمد على إعادة تحميل */
+      return (SCOPED.test(key) && !EXEMPT[key]) ? key + '::' + curBucket() : key;
     };
     var g = rawGet, s = rawSet, r = rawDel;
     ls.getItem = function (key) { try { return g(k(key)); } catch (e) { return null; } };
@@ -35,7 +41,6 @@
   }
 
   window.MONO_BUCKET = BUCKET;
-  window.monoBucket = function () { return BUCKET; };
 
   /* نسخ بيانات قديمة (قبل العزل) من دلو لدلو — مرة واحدة، وبيتخطى أي مفتاح موجود */
   function copyFrom(fromSuffix, toSuffix) {
