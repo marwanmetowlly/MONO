@@ -11,7 +11,7 @@
   var SCOPED = /^mono_/;
   var EXEMPT = { mono_active_uid: 1, mono_scope_v: 1 };
   var OWN_UID = 'hkYClv32ZYVUCEfM2eVWAvwsI8T2';   /* حساب المالك — الوحيد اللي بيورث بيانات الجهاز القديمة */
-  var SV = 'mono_scope_v', SCOPE_V = '2';
+  var SV = 'mono_scope_v', SCOPE_V = '3';
 
   var ls = null;
   try { ls = window.localStorage; } catch (e) { ls = null; }
