@@ -56,10 +56,72 @@ const CALL_GENDERS = [['all', 'الكل'], ['male', 'راجل'], ['female', 'ب�
 const GM_F = ['Achernar', 'Aoede', 'Autonoe', 'Callirrhoe', 'Despina', 'Erinome', 'Gacrux', 'Kore', 'Laomedeia', 'Leda', 'Pulcherrima', 'Sulafat', 'Vindemiatrix', 'Zephyr'];
 const GM_M = ['Achird', 'Algenib', 'Algieba', 'Alnilam', 'Charon', 'Enceladus', 'Fenrir', 'Iapetus', 'Orus', 'Puck', 'Rasalgethi', 'Sadachbia', 'Sadaltager', 'Schedar', 'Umbriel', 'Zubenelgenubi'];
 
+/* أصوات Edge (Microsoft) عبر الـworker — مجانية وبتشتغل لكل اللغات، ومش بتاكل حصة Gemini */
+const EDGE_VOICES = {
+  ar: [
+    { id: 'ar-EG-SalmaNeural', name: 'سلمى', gender: 'بنت', meta: 'مصري' },
+    { id: 'ar-EG-ShakirNeural', name: 'شاكر', gender: 'راجل', meta: 'مصري' },
+    { id: 'ar-SA-ZariyahNeural', name: 'زارية', gender: 'بنت', meta: 'سعودي' },
+    { id: 'ar-SA-HamedNeural', name: 'حامد', gender: 'راجل', meta: 'سعودي' }
+  ],
+  en: [
+    { id: 'en-US-AriaNeural', name: 'Aria', gender: 'بنت', meta: 'US' },
+    { id: 'en-US-GuyNeural', name: 'Guy', gender: 'راجل', meta: 'US' },
+    { id: 'en-GB-SoniaNeural', name: 'Sonia', gender: 'بنت', meta: 'UK' },
+    { id: 'en-GB-RyanNeural', name: 'Ryan', gender: 'راجل', meta: 'UK' }
+  ],
+  fr: [
+    { id: 'fr-FR-DeniseNeural', name: 'Denise', gender: 'بنت', meta: 'FR' },
+    { id: 'fr-FR-HenriNeural', name: 'Henri', gender: 'راجل', meta: 'FR' }
+  ],
+  de: [
+    { id: 'de-DE-KatjaNeural', name: 'Katja', gender: 'بنت', meta: 'DE' },
+    { id: 'de-DE-ConradNeural', name: 'Conrad', gender: 'راجل', meta: 'DE' }
+  ],
+  es: [
+    { id: 'es-ES-ElviraNeural', name: 'Elvira', gender: 'بنت', meta: 'ES' },
+    { id: 'es-ES-AlvaroNeural', name: 'Alvaro', gender: 'راجل', meta: 'ES' }
+  ],
+  it: [
+    { id: 'it-IT-ElsaNeural', name: 'Elsa', gender: 'بنت', meta: 'IT' },
+    { id: 'it-IT-DiegoNeural', name: 'Diego', gender: 'راجل', meta: 'IT' }
+  ],
+  tr: [
+    { id: 'tr-TR-EmelNeural', name: 'Emel', gender: 'بنت', meta: 'TR' },
+    { id: 'tr-TR-AhmetNeural', name: 'Ahmet', gender: 'راجل', meta: 'TR' }
+  ]
+};
+function callEdgeVoices() {
+  const p = String(callLang() || 'ar').slice(0, 2).toLowerCase();
+  const list = EDGE_VOICES[p] || EDGE_VOICES.en;
+  return list.map(v => ({ id: v.id, name: v.name, gender: gmLabelGender(v.gender), meta: 'Edge · ' + String(v.meta || '') }));
+}
+async function callEdgeSay(text, voiceId) {
+  if (typeof srvLinked === 'function' && !srvLinked()) return false;
+  const parts = (typeof ttsChunks === 'function' ? ttsChunks(text) : [String(text || '')]);
+  for (const part of parts) {
+    let blob = null;
+    try {
+      const u = (typeof SRV_BASE !== 'undefined' ? SRV_BASE : 'https://mono-telegram.mono-telegram-bot.workers.dev')
+        + '/app/tts/edge?voice=' + encodeURIComponent(voiceId || 'ar-EG-SalmaNeural')
+        + '&text=' + encodeURIComponent(String(part || '').slice(0, 900));
+      const r = await srvFetch(u, { method: 'GET' });
+      if (!r || !r.ok) return false;
+      blob = await r.blob();
+      if (!blob || !blob.size) return false;
+    } catch (e) { return false; }
+    const played = await callPlay(blob, 3000 + String(part || '').length * 160);
+    if (!played) return false;
+  }
+  return true;
+}
+
 const CALL_PROVIDERS = [
   /* def:true = المرشّح الافتراضي لو متاح. langs = اللغات اللي المزوّد بيشتغل بيها (بادئة كود اللغة).
      الترتيب فوق هو ترتيب الاحتياط، وصوت الجهاز آخر واحد دايماً. */
   { id: 'hf', name: 'piper', def: true, langs: ['ar'], on: () => !!callHfConf(), voices: callHfVoices, say: callHfSay },
+  /* Edge: الكود جاهز لكن endpoint مايكروسوفت بيرجّع 403 دلوقتي (اتأكدت ٢٢ ديسمبر) — معطّل لحد ما يتصلح */
+  { id: 'edge', name: 'Edge', def: false, on: () => false, voices: callEdgeVoices, say: callEdgeSay },
   { id: 'gemini', name: 'Gemini', def: false, on: () => (typeof srvLinked === 'function' && srvLinked()), voices: callGmVoices, say: callGmSay },
   { id: 'device', name: 'صوت الجهاز', def: true, on: () => true, langOk: l => callDevLangOk(l), voices: callDevVoices, say: callDevSay }
 ];
@@ -299,7 +361,8 @@ function callDevHasLang() {
 }
 function callSetupNote(p) {
   const all = (p.voices() || []);
-  if (p.id === 'gemini') return 'Gemini بياخد حوالي ٨ ثواني للرد وبيستهلك حصة يومية. لو الحصة خلصت بيرجع لصوت الجهاز لوحده.' + (callLangCode().indexOf('ar') === 0 ? '' : ' بيرد بأي لغة بنفس الأصوات الـ٣٠.');
+  if (p.id === 'edge') return 'Edge مجاني ومش بيستهلك حصة، بس اتصاله بمايكروسوفت بيرجّع 403 حاليًا فمعطّل لحد ما يتصلح.'
+  if (p.id === 'gemini') return 'Gemini احتياطي أخير: صوته أحلى (٣٠ صوت) بس بيستهلك حصة يومية صغيرة. لو الحصة خلصت بيرجع لصوت الجهاز لوحده.' + (callLangCode().indexOf('ar') === 0 ? '' : ' بيرد بأي لغة بنفس الأصوات الـ٣٠.');
   if (p.id === 'device') {
     if (!all.length) return 'مفيش أي صوت على الجهاز — نزّل صوت من إعدادات الجهاز، أو اختار مزوّد تاني.';
     if (!callDevHasLang()) return 'الجهاز مش منزّل صوت للغة «' + callLangObj().name + '» — الاستماع شغال، بس النطق هيطلع بصوت افتراضي. نزّل صوت من إعدادات الجهاز أو اختار مزوّد تاني.';

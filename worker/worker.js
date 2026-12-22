@@ -237,6 +237,11 @@ function edgeEscape(t) {
 async function ttsEdge(url, env) {
   const k = url.searchParams.get('key') || '';
   if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  return await ttsEdgeSynth(url, env);
+}
+
+/* التوليد نفسه بدون فحص المفتاح — بيتنادى من /app/tts/edge بعد التحقق من توكن المستخدم */
+async function ttsEdgeSynth(url, env) {
   const voice = url.searchParams.get('voice') || 'ar-EG-SalmaNeural';
   const rate = url.searchParams.get('rate') || '+10%';
   const pitch = url.searchParams.get('pitch') || '+0Hz';
@@ -6162,6 +6167,16 @@ async function appRoute(request, env, url) {
   const slash = rest.indexOf('/');
   const name = slash === -1 ? rest : rest.slice(0, slash);
   const tail = slash === -1 ? '' : rest.slice(slash + 1);
+
+  /* صوت Edge من التطبيق (مصادق عليه بتوكن جوجل) — بيرجّع صوت mp3 مباشرة.
+     الراوت العام /tts/edge محمي بسكرت الويبهوك، والتطبيق مابيعرفوش. */
+  if (name === 'tts' && tail.split('?')[0] === 'edge') {
+    const r = await ttsEdgeSynth(url, env);
+    const out = new Headers(r.headers);
+    out.set('Access-Control-Allow-Origin', origin);
+    out.set('Access-Control-Allow-Headers', APP_SERVICE_HEADERS);
+    return new Response(r.body, { status: r.status, headers: out });
+  }
 
   /* قراءة لينك من التطبيق: نفس أداة web_read بتاعة البوت (بحدود وحماية SSRF) */
   if (name === 'webread') {
