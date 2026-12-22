@@ -5,6 +5,7 @@ compatibility_date = "2026-01-01"
 # المتغيّر الوحيد غير السري على الوركر (الباقي أسرار محفوظة على كلاودفلير)
 [vars]
 ALLOWED_CHAT_ID = "6715274332"
+ALLOWED_APP_EMAILS = "digital.mktg.journey@gmail.com,marwanmetowlly500@gmail.com,marwanmetowlly@gmail.com,farismagdi500@gmail.com,adambusiness500@gmail.com,farismohmed500@gmail.com,sushi.awel.marra@gmail.com,marwanmktg500@gmail.com,fabelforge.studio@gmail.com"
 
 [[kv_namespaces]]
 binding = "MONO_KV"
