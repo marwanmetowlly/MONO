@@ -141,6 +141,7 @@ export default {
       if (request.method === 'GET') {
         if (url.pathname === '/setup') return await setupWebhook(url, env);
         if (url.pathname === '/status') return await webhookStatus(url, env);
+        if (url.pathname === '/menu') return await menuRoute(url, env);
         if (url.pathname === '/auth') return await startAuth(url, env);
         if (url.pathname === '/auth/callback') return await authCallback(url, env, ctx);
         if (url.pathname === '/ticktick/start') return await ticktickStart(url, env);
@@ -3529,6 +3530,23 @@ function chunk(text, size) {
 }
 
 /* ---------- ضبط الويبهوك من المتصفح ---------- */
+/* فحص/ضبط زرار القايمة (Mini App) — ?key=WEBHOOK_SECRET و?set=1 للضبط */
+async function menuRoute(url, env) {
+  if (!env.WEBHOOK_SECRET || url.searchParams.get('key') !== env.WEBHOOK_SECRET) return text('ممنوع. لازم ?key=', 403);
+  const chat = env.ALLOWED_CHAT_ID ? Number(env.ALLOWED_CHAT_ID) : null;
+  const out = { appUrl: APP_URL };
+  try { out.defaultBefore = await tg(env, 'getChatMenuButton', {}); } catch (e) { out.defaultErr = String((e && e.message) || e); }
+  if (chat) { try { out.chatBefore = await tg(env, 'getChatMenuButton', { chat_id: chat }); } catch (e) { out.chatErr = String((e && e.message) || e); } }
+  if (url.searchParams.get('set') === '1') {
+    const btn = { menu_button: { type: 'web_app', text: 'MONO', web_app: { url: APP_URL } } };
+    try { await tg(env, 'setChatMenuButton', btn); out.setDefault = 'ok'; } catch (e) { out.setDefaultErr = String((e && e.message) || e); }
+    if (chat) { try { await tg(env, 'setChatMenuButton', Object.assign({ chat_id: chat }, btn)); out.setChat = 'ok'; } catch (e) { out.setChatErr = String((e && e.message) || e); } }
+    try { out.defaultAfter = await tg(env, 'getChatMenuButton', {}); } catch (e) {}
+    if (chat) { try { out.chatAfter = await tg(env, 'getChatMenuButton', { chat_id: chat }); } catch (e) {} }
+  }
+  return new Response(JSON.stringify(out, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
 async function setupWebhook(url, env) {
   if (!env.WEBHOOK_SECRET || url.searchParams.get('key') !== env.WEBHOOK_SECRET) {
     return text('ممنوع. لازم ?key= بنفس WEBHOOK_SECRET.', 403);
