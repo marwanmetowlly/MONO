@@ -543,6 +543,7 @@ function fbCard() {
   const on = !!st.on && signed;
   return `<div class="card g-card">
     <div class="row between"><h3>مزامنة فايربيز (جوجل)</h3><span class="g-dot${on ? ' on' : ''}"></span></div>
+    <p class="muted" style="margin:2px 0 6px">النسخة: <b dir="ltr">v${(typeof APP_V !== 'undefined' ? APP_V : '?')}</b></p>
     <p class="muted">نفس حساب جوجل على أي جهاز أو متصفح بيدخلك على نفس المستند — مفيش تاني «نسخة تليفون» و«نسخة لابتوب». البيانات محفوظة على الجهاز كمان، فالتطبيق بيفضل شغال لو النت قطع أو خرجت من الحساب.</p>
     <div class="row" style="margin-top:10px">
       ${signed
