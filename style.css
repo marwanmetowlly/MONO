@@ -658,3 +658,14 @@ button{touch-action:manipulation}
 .vc-lang.off{opacity:.5;cursor:not-allowed}
 .vc-hint{margin:0;font-size:11.5px;color:var(--muted);line-height:1.6}
 .vc-hint.hidden{display:none}
+
+/* مؤشر حساب فايربيز في الهيدر */
+.fb-acct{display:inline-flex;align-items:center;gap:6px;border:1px solid #e3e6ee;background:#fff;border-radius:999px;padding:3px 9px 3px 3px;cursor:pointer;max-width:220px;font:inherit}
+.fb-acct img,.fb-acct .fb-av{width:26px;height:26px;border-radius:50%;object-fit:cover;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;background:#5b5bd6;color:#fff;flex:0 0 26px}
+.fb-acct .fb-av.off{background:#9aa0b4}
+.fb-acct .fb-mail{font-size:12px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fb-acct.on{border-color:#cfe6d5}
+.fb-acct.off{border-color:#f0d9d9;background:#fff7f7}
+.fb-acct.off .fb-mail{color:#a33}
+body.dark .fb-acct{background:#1b2033;border-color:#2a3350}
+body.dark .fb-acct .fb-mail{color:#dfe4f2}

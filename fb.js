@@ -86,13 +86,19 @@ async function fbLoad() {
       au.onAuthStateChanged(fbAuth, u => {
         const was = fbUser;
         fbUser = u || null;
-        if (u) fbSaveState({ uid: u.uid, email: u.email || '' });
+        if (u) {
+          fbSaveState({ uid: u.uid, email: u.email || '' });
+          /* الدخول نفسه بيفعّل المزامنة (مهم في مسار التحويل: الصفحة بترجع من جوجل من غير أي زرار) */
+          if (!fbOn() && !fbOffByUser()) fbSaveState({ on: true });
+        }
         fbRenderStatus();
-        if (u && !was && fbOn()) fbSync({ quiet: true });
+        fbRenderAcct();
+        if (u && !was && fbOn()) { fbAutoStart(); fbSync({ quiet: true }); }
       });
       try { await au.getRedirectResult(fbAuth); } catch (e) {}
       try { if (fbAuth.authStateReady) await fbAuth.authStateReady(); } catch (e) {}
       fbUser = fbAuth.currentUser || null;
+      fbRenderAcct();
       return true;
     } catch (e) {
       fbReady = null;
@@ -132,6 +138,7 @@ async function fbSignIn() {
     fbSetOff(false);
     fbSaveState({ on: true, uid: fbUser.uid, email: fbUser.email || '' });
     fbRenderStatus();
+    fbRenderAcct();
     toast('اتسجلت بجوجل: ' + (fbUser.email || ''));
     fbAutoStart();
     await fbSync({ quiet: true, forceOn: true });
@@ -149,6 +156,7 @@ async function fbSignOut() {
   clearTimeout(fbTimer);
   if (fbAutoTimer) { clearInterval(fbAutoTimer); fbAutoTimer = null; }
   fbRenderStatus();
+  fbRenderAcct();
   toast('خرجت من فايربيز — البيانات على الجهاز زي ما هي');
 }
 
@@ -397,6 +405,39 @@ function fbRenderStatus() {
   const bad = st.on && st.last && st.last.ok === false;
   el.className = 't-status t-status-' + (st.on ? (bad ? 'error' : 'ok') : 'info');
   el.innerHTML = '<p>' + esc(fbStatusLine()) + '</p>';
+}
+
+/* ---------- مؤشر الحساب في الهيدر (زي يوتيوب) ---------- */
+function fbRenderAcct() {
+  const host = document.querySelector('.top-actions');
+  if (!host) return;
+  let el = document.getElementById('fbAcct');
+  if (!el) {
+    el = document.createElement('button');
+    el.id = 'fbAcct';
+    el.type = 'button';
+    el.addEventListener('click', () => {
+      if (fbAuth && fbAuth.currentUser) {
+        try { S.tab = 'settings'; render(); } catch (e) {}
+      } else {
+        fbSignIn().catch(err => toast('الدخول ماحصلش: ' + ((err && err.message) || '')));
+      }
+    });
+    host.insertBefore(el, host.firstChild);
+  }
+  const u = fbAuth && fbAuth.currentUser;
+  if (u) {
+    const label = u.email || 'مسجل دخول';
+    const initial = (label[0] || '?').toUpperCase();
+    el.className = 'fb-acct on';
+    el.innerHTML = (u.photoURL ? '<img src="' + esc(u.photoURL) + '" alt="">' : '<span class="fb-av">' + esc(initial) + '</span>') +
+      '<span class="fb-mail" dir="ltr">' + esc(label) + '</span>';
+    el.title = 'مسجل دخول: ' + label + ' — دوس للإعدادات';
+  } else {
+    el.className = 'fb-acct off';
+    el.innerHTML = '<span class="fb-av off">?</span><span class="fb-mail">مش مسجل دخول</span>';
+    el.title = 'مش مسجل دخول — دوس عشان تدخل بجوجل';
+  }
 }
 
 function fbCard() {
