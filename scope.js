@@ -1,0 +1,85 @@
+'use strict';
+/* ---------- عزل حالة كل حساب جوجل (v163) ----------
+   كل مفاتيح MONO في localStorage بتتخزن باسم الحساب اللي فاتح التطبيق:
+   mono_state_v1::<uid> بدل mono_state_v1. الحساب المش مسجل دخول بياخد دلو 'guest'.
+   الملف ده لازم يتحمّل الأول، قبل أي موديول بيقرا localStorage.
+   التبديل بين الحسابات بيعمل إعادة تحميل، فكل موديول بيبدأ بالدلو الصح. */
+(function () {
+  var ACTIVE = 'mono_active_uid';            /* المفتاح الوحيد اللي مش متسكوب */
+  var SCOPED = /^mono_/;
+  var EXEMPT = { mono_active_uid: 1 };
+
+  var ls = null;
+  try { ls = window.localStorage; } catch (e) { ls = null; }
+
+  /* وصول خام (من غير تسكوب) — بنستخدمه في الترحيل والتبديل بس */
+  var rawGet = ls ? ls.getItem.bind(ls) : function () { return null; };
+  var rawSet = ls ? ls.setItem.bind(ls) : function () {};
+  var rawDel = ls ? ls.removeItem.bind(ls) : function () {};
+
+  var BUCKET = 'guest';
+  try { BUCKET = rawGet(ACTIVE) || 'guest'; } catch (e) {}
+
+  if (ls && !ls.__monoScoped) {
+    var k = function (key) {
+      key = String(key);
+      return (SCOPED.test(key) && !EXEMPT[key]) ? key + '::' + BUCKET : key;
+    };
+    var g = rawGet, s = rawSet, r = rawDel;
+    ls.getItem = function (key) { try { return g(k(key)); } catch (e) { return null; } };
+    ls.setItem = function (key, v) { return s(k(key), v); };
+    ls.removeItem = function (key) { try { return r(k(key)); } catch (e) {} };
+    try { Object.defineProperty(ls, '__monoScoped', { value: BUCKET, enumerable: false }); } catch (e) {}
+  }
+
+  window.MONO_BUCKET = BUCKET;
+  window.monoBucket = function () { return BUCKET; };
+
+  /* نسخ بيانات قديمة (قبل العزل) من دلو لدلو — مرة واحدة، وبيتخطى أي مفتاح موجود */
+  function copyFrom(fromSuffix, toSuffix) {
+    if (!ls) return 0;
+    try {
+      var keys = [];
+      for (var i = 0; i < ls.length; i++) {
+        var kk = ls.key(i);
+        if (kk && SCOPED.test(kk) && !EXEMPT[kk] && kk.indexOf('::') === -1) keys.push(kk);
+      }
+      var n = 0;
+      keys.forEach(function (kk) {
+        var src = fromSuffix ? kk + '::' + fromSuffix : kk;
+        var dst = toSuffix ? kk + '::' + toSuffix : kk;
+        var v = rawGet(src);
+        if (v == null) return;
+        if (rawGet(dst) == null) { rawSet(dst, v); n++; }
+      });
+      return n;
+    } catch (e) { return 0; }
+  }
+  window.monoCopyLegacy = copyFrom;
+
+  /* دلو الحساب فاضي والجهاز فيه بيانات قديمة → ناخدها للحساب ده (المالك بس بينده) */
+  window.monoAdoptGuest = function (uid) {
+    if (!uid) return 0;
+    try {
+      if (rawGet('mono_state_v1::' + uid) != null) return 0;
+      return copyFrom('', uid) + copyFrom('guest', uid);
+    } catch (e) { return 0; }
+  };
+
+  /* تبديل الدلو + إعادة تحميل. بيرجع false لو مفيش تغيير. */
+  window.monoSetBucket = function (uid) {
+    var want = uid || 'guest';
+    if (want === BUCKET) return false;
+    try { if (uid) rawSet(ACTIVE, String(uid)); else rawDel(ACTIVE); } catch (e) { return false; }
+    try {
+      var n = parseInt(sessionStorage.getItem('mono_switch_n') || '0', 10) || 0;
+      if (n >= 3) { sessionStorage.removeItem('mono_switch_n'); return false; }  /* حماية من حلقة تحميل */
+      sessionStorage.setItem('mono_switch_n', String(n + 1));
+    } catch (e) {}
+    try { location.reload(); } catch (e) {}
+    return true;
+  };
+
+  /* أول تحميل بعد التحديث: ناخد البيانات القديمة في دلو الضيف (المستخدم مش مسجل دخول للحظة) */
+  try { if (BUCKET === 'guest') copyFrom('', 'guest'); } catch (e) {}
+})();

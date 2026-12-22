@@ -64,7 +64,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '162';
+const APP_V = '163';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -866,11 +866,12 @@ function vSettings() {
   const s = S.settings, hasKey = srvLinked();
   return `
   <h2>الإعدادات</h2>
-  ${googleCard()}
-  ${trelloCard()}
-  ${pixabayCard()}
-  ${githubCard()}
-  ${notionCard()}
+  ${typeof intgCard === 'function' ? intgCard() : ''}
+  ${intgOn('google') ? googleCard() : intgLocked('google')}
+  ${intgOn('trello') ? trelloCard() : intgLocked('trello')}
+  ${intgOn('pixabay') ? pixabayCard() : intgLocked('pixabay')}
+  ${intgOn('github') ? githubCard() : intgLocked('github')}
+  ${intgOn('notion') ? notionCard() : intgLocked('notion')}
   ${voSection()}
   <div class="card">
     <h3>مزود الذكاء الاصطناعي</h3>

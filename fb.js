@@ -25,6 +25,35 @@ const FB_AUTO_EVERY = 3 * 60 * 1000;
 const FB_CHUNK = 700000;          /* حد آمن تحت 1MB للمستند الواحد */
 const FB_BAK_KEEP = 2;
 
+/* ---------- الحسابات (v163) ----------
+   نفس قائمة قواعد Firestore. الحسابات دي بس بتشتغل، وكل واحد بيشوف بياناته هو بس. */
+const MONO_OWNER = 'digital.mktg.journey@gmail.com';
+const MONO_ALLOWED = [
+  'digital.mktg.journey@gmail.com',
+  'marwanmetowlly500@gmail.com',
+  'marwanmetowlly@gmail.com',
+  'farismagdi500@gmail.com',
+  'adambusiness500@gmail.com',
+  'farismohmed500@gmail.com',
+  'sushi.awel.marra@gmail.com',
+  'marwanmktg500@gmail.com',
+  'fabelforge.studio@gmail.com'
+];
+function fbAllowedEmail(email) { return MONO_ALLOWED.indexOf(String(email || '').toLowerCase()) !== -1; }
+/* دلو الحالة لازم يطابق الحساب الحالي — التبديل بيعمل إعادة تحميل */
+function fbBucketSync(uid) {
+  if (typeof monoSetBucket !== 'function') return false;
+  const cur = (typeof monoBucket === 'function') ? monoBucket() : 'guest';
+  const want = uid || 'guest';
+  if (cur === want) return false;
+  if (uid && uid !== 'guest') {
+    const st = fbLoadState();
+    const isOwner = fbAllowedEmail(st.email) && String(st.email || '').toLowerCase() === MONO_OWNER;
+    if (isOwner && typeof monoAdoptGuest === 'function') monoAdoptGuest(uid);
+  }
+  return monoSetBucket(want);
+}
+
 const FB_ERR = {
   auth: 'محتاج تدوس «الدخول بجوجل» الأول.',
   offline: 'مفيش نت — بياناتك على الجهاز وهنحاول تاني.',
@@ -99,6 +128,9 @@ async function fbLoad() {
           /* الدخول نفسه بيفعّل المزامنة (مهم في مسار التحويل: الصفحة بترجع من جوجل من غير أي زرار) */
           if (!fbOn() && !fbOffByUser()) fbSaveState({ on: true });
         }
+        /* حساب مختلف عن الدلو المفتوح = إعادة تحميل على دلو الحساب */
+        if (u && fbBucketSync(u.uid)) return;
+        fbGuardAccount();
         fbRenderStatus();
         fbRenderAcct();
         if (u && !was && fbOn()) { fbAutoStart(); fbSync({ quiet: true }); }
@@ -226,6 +258,7 @@ async function fbSignInGis() {
 
 async function fbSignIn() {
   await fbLoad();
+  try { sessionStorage.setItem('mono_just_signed_in', '1'); } catch (e) {}
   let user = null, lastErr = null;
   /* 0) جوه متصفح تطبيق: النوافذ المنبثقة مش بتشتغل وصفحة handler بتطلع بيضا → تحويل مباشر */
   if (fbIsWebview()) { fbOauthStart(); return; }
@@ -374,6 +407,11 @@ function fbPayload() {
 }
 
 async function fbPushLocal(uid) {
+  if (S._uid && String(S._uid) !== String(uid)) {
+    /* الحالة دي مش بتاعة الحساب اللي بنزامنه — منرفعش حاجة */
+    throw new Error('owner-mismatch');
+  }
+  S._uid = String(uid);
   const payload = fbPayload();
   const json = JSON.stringify(payload);
   const n = await fbWriteJson(fbPathMeta(uid), json);
@@ -426,7 +464,7 @@ function fbLocalBackup() {
   } catch (e) {}
 }
 
-function fbApplyRemote(payload) {
+function fbApplyRemote(payload, uid) {
   if (!payload || !payload.state) return false;
   fbLocalBackup();
   fbApplying = true;
@@ -434,6 +472,7 @@ function fbApplyRemote(payload) {
     S = (typeof migrate === 'function') ? migrate(Object.assign((typeof fresh === 'function' ? fresh() : {}), payload.state))
                                         : Object.assign({}, payload.state);
     S.updatedAt = Number(payload.updatedAt || Date.now());
+    if (uid) S._uid = String(uid);          /* صاحب الحالة — حارس ضد التسريب بين الحسابات */
     try { const c = Object.assign({}, S); delete c.tab; save.__cmp = JSON.stringify(c); } catch (e) {}
     save();
   } finally { fbApplying = false; }
@@ -471,7 +510,7 @@ async function fbSync(opts) {
     if (meta && (firstSync || remoteAt > localAt + 1000 || (localFresh && remoteSub > 0))) {
       const payload = await fbReadJson(fbPathMeta(uid), meta);
       if (payload && payload.state) {
-        merged = fbApplyRemote(payload);
+        merged = fbApplyRemote(payload, uid);
       }
     }
 
@@ -520,7 +559,19 @@ async function fbBoot() {
   /* المؤشر لازم يظهر على طول — حتى لو المزامنة مقفولة أو لسه مفيش حساب */
   let uid = null;
   try { uid = await fbUid(); } catch (e) { fbRenderAcct(); return; }
+  if (uid && fbBucketSync(uid)) return;
+  try { sessionStorage.removeItem('mono_switch_n'); } catch (e) {}   /* تحميل مستقر = نسمح بتبديل جديد */
+  fbGuardAccount();
   fbRenderAcct();
+  /* الدخول الصريح بيفتح المزامنة من جديد، حتى لو كانت متقفولة قبل كده بنفس الحساب */
+  try {
+    if (sessionStorage.getItem('mono_just_signed_in') === '1') {
+      sessionStorage.removeItem('mono_just_signed_in');
+      fbSetOff(false);
+      if (!fbOn()) fbSaveState({ on: true });
+      fbRenderStatus();
+    }
+  } catch (e) {}
   if (fbOffByUser()) return;
   if (!uid) return;
   if (!fbOn()) {
@@ -667,4 +718,106 @@ document.addEventListener('visibilitychange', () => {
   if (Date.now() - fbLastVisible < 60000) return;
   fbLastVisible = Date.now();
   fbSync({ quiet: true });
+});
+
+/* ---------- الحساب والربط لكل حساب (v163) ---------- */
+const INTG_LIST = [
+  { id: 'google', name: 'جوجل (درايف ودوكس وشيتس)', note: 'ربط حقيقي بحساب جوجل — كل حساب بيربط درايفه هو.' },
+  { id: 'ai', name: 'مزود الذكاء الاصطناعي', note: 'المفاتيح على سيرفر MONO — الربط بيفعّل الخدمة للحساب ده.' },
+  { id: 'notion', name: 'Notion', note: 'بيستخدم حساب نوشن المربوط على سيرفر MONO.' },
+  { id: 'trello', name: 'Trello', note: 'بيستخدم حساب تريلو المربوط على سيرفر MONO.' },
+  { id: 'github', name: 'GitHub', note: 'بيستخدم توكن GitHub الموجود على سيرفر MONO.' },
+  { id: 'pixabay', name: 'Pixabay', note: 'المفتاح على سيرفر MONO.' },
+  { id: 'eleven', name: 'ElevenLabs (صوت)', note: 'المفتاح على سيرفر MONO — الرصيد مشترك.' }
+];
+function intgOn(id) {
+  try { return !!(S && S.settings && S.settings.intg && S.settings.intg[id]); } catch (e) { return false; }
+}
+function intgAny() {
+  return INTG_LIST.some(function (x) { return intgOn(x.id); });
+}
+function intgSet(id, v) {
+  try {
+    if (!S.settings.intg) S.settings.intg = {};
+    S.settings.intg[id] = !!v;
+    save();
+  } catch (e) {}
+  try { render(); } catch (e) {}
+}
+/* المالك بيبدأ مربوط بكل حاجة — مرة واحدة بس، والحسابات التانية بتبدأ مش مربوطة */
+function intgOwnerDefaults(email) {
+  try {
+    if (String(email || '').toLowerCase() !== MONO_OWNER) return;
+    if (S.settings.intg) return;
+    S.settings.intg = {};
+    INTG_LIST.forEach(function (x) { S.settings.intg[x.id] = true; });
+    save();
+    try { render(); } catch (e) {}
+  } catch (e) {}
+}
+function intgLocked(id) {
+  const it = INTG_LIST.filter(function (x) { return x.id === id; })[0] || { id: id, name: id, note: '' };
+  return '<div class="card g-card"><div class="row between"><h3>' + esc(it.name) + '</h3><span class="g-dot"></span></div>' +
+    '<p class="muted" style="margin:2px 0 8px">مش مربوط في الحساب ده.</p>' +
+    '<button class="primary" data-iact="' + esc(it.id) + '">ربط</button></div>';
+}
+function intgCard() {
+  const u = fbAuth && fbAuth.currentUser;
+  const mail = u ? String(u.email || '') : '';
+  const rows = INTG_LIST.map(function (x) {
+    const on = intgOn(x.id);
+    return '<div class="row between" style="align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(127,127,127,.15)">' +
+      '<div><b>' + esc(x.name) + '</b><div class="muted" style="font-size:12px">' + (on ? esc(x.note) : 'مش مربوط') + '</div></div>' +
+      (on ? '<button data-iact="off:' + esc(x.id) + '">قطع</button>' : '<button class="primary" data-iact="' + esc(x.id) + '">ربط</button>') +
+      '</div>';
+  }).join('');
+  return '<div class="card g-card">' +
+    '<div class="row between"><h3>الحساب والربط</h3><span class="g-dot' + (u ? ' on' : '') + '"></span></div>' +
+    (u
+      ? '<p class="muted" style="margin:2px 0 10px">الحساب الحالي: <b dir="ltr">' + esc(mail) + '</b><br>كل حساب ليه مشاريعه ووكلاؤه ومهامه وإعداداته لوحده.</p>' +
+        '<div class="row"><button data-iact="switch">تبديل الحساب</button></div>'
+      : '<p class="muted" style="margin:2px 0 10px">مش مسجل دخول — البيانات على الجهاز بس. سجّل دخول بجوجل عشان كل حساب يبقى مساحة لوحده.</p>' +
+        '<div class="row"><button class="primary" data-iact="signin">الدخول بجوجل</button></div>') +
+    '<div style="margin-top:10px">' + rows + '</div>' +
+    '<p class="muted" style="margin:10px 0 0">الربط هنا بيفعّل الخدمة للحساب ده. مفاتيح الخدمات على سيرفر MONO ومشتركة بين الحسابات، فحساب نوشن/تريلو اللي وراها هو حسابك.</p>' +
+    '</div>';
+}
+function fbGuardAccount() {
+  let u = null;
+  try { u = (fbAuth && fbAuth.currentUser) || null; } catch (e) {}
+  const host = document.getElementById('monoBlock');
+  if (!u) { if (host) host.remove(); return; }
+  const email = String(u.email || '').toLowerCase();
+  if (fbAllowedEmail(email)) {
+    if (host) host.remove();
+    intgOwnerDefaults(email);
+    return;
+  }
+  if (host) return;
+  const d = document.createElement('div');
+  d.id = 'monoBlock';
+  d.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#0B1020;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:28px;text-align:center;font-family:inherit';
+  d.innerHTML = '<div style="font-size:34px">🔒</div><h2 style="margin:0">الحساب ده مش متاح</h2>' +
+    '<p style="margin:0;max-width:340px;line-height:1.7;opacity:.85">التطبيق شغال على حسابات محددة بس. الحساب الحالي <b dir="ltr">' + esc(email) + '</b> مش من ضمنهم.</p>' +
+    '<button class="primary" id="monoBlockOut">تسجيل الخروج والدخول بحساب تاني</button>';
+  document.body.appendChild(d);
+  const b = document.getElementById('monoBlockOut');
+  if (b) b.onclick = function () {
+    fbSignOut().then(function () { try { monoSetBucket(null); } catch (e) {} }).catch(function () {});
+  };
+}
+document.addEventListener('click', function (e) {
+  const el = e.target.closest ? e.target.closest('[data-iact]') : null;
+  if (!el) return;
+  const a = String(el.dataset.iact || '');
+  if (a === 'switch') {
+    fbSignOut().then(function () { fbSignIn().catch(function (err) { toast('الدخول ماحصلش: ' + ((err && err.message) || '')); }); }).catch(function () {});
+    return;
+  }
+  if (a === 'signin') { fbSignIn().catch(function (err) { toast('الدخول ماحصلش: ' + ((err && err.message) || '')); }); return; }
+  if (a.indexOf('off:') === 0) { intgSet(a.slice(4), false); return; }
+  if (INTG_LIST.some(function (x) { return x.id === a; })) {
+    if (a === 'google' && typeof gConnect === 'function') { intgSet('google', true); try { gConnect(); } catch (er) {} return; }
+    intgSet(a, true);
+  }
 });

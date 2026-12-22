@@ -6075,12 +6075,14 @@ async function appIdentity(request, env) {
   const token = m[1].trim();
   const clientId = envStr(env, 'GOOGLE_CLIENT_ID');
   if (!clientId) return { error: 'server_misconfigured' };
-  const allowed = (envStr(env, 'ALLOWED_APP_EMAIL') || APP_DEFAULT_EMAIL).toLowerCase();
+  /* قائمة إيميلات مفصولة بفاصلة (ALLOWED_APP_EMAILS)، ولو مش موجودة نرجع للمتغير القديم بإيميل واحد */
+  const rawAllowed = String(envStr(env, 'ALLOWED_APP_EMAILS') || envStr(env, 'ALLOWED_APP_EMAIL') || APP_DEFAULT_EMAIL).toLowerCase();
+  const allowedList = rawAllowed.split(/[,\s;]+/).filter(Boolean);
   let who = await appVerifyIdToken(token, clientId).catch(() => null);
   if (!who && String(token).split('.').length === 3) who = await appTokenInfoIdToken(token, clientId).catch(() => null);
   if (!who) who = await appAccessTokenInfo(token, clientId).catch(() => null);
   if (!who) return { error: 'invalid_token' };
-  if (who.email !== allowed) return { error: 'wrong_account', email: who.email };
+  if (allowedList.indexOf(who.email) === -1) return { error: 'wrong_account', email: who.email };
   return who;
 }
 
