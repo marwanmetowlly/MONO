@@ -267,7 +267,27 @@ async function fbReadJson(basePath, meta) {
   try { return JSON.parse(out); } catch (e) { return null; }
 }
 
+/* اختبار ذاتي: يكتب مستند مؤقت تحت حساب المستخدم، يقراه، يمسحه */
+async function fbSelftest() {
+  await fbLoad();
+  const uid = await fbUid();
+  if (!uid) throw new Error('not-signed-in');
+  const { doc, setDoc, getDoc, deleteDoc } = fbM.db;
+  const ref = doc(fbDb, 'users/' + uid + '/selftest/ping');
+  const t = Date.now();
+  await setDoc(ref, { t: t, note: 'mono selftest' });
+  const s = await getDoc(ref);
+  const got = s.exists() ? s.data().t : null;
+  await deleteDoc(ref);
+  let gone = false;
+  try { const a = await getDoc(ref); gone = !a.exists(); } catch (e) { gone = true; }
+  return { uid: uid, wrote: t, readBack: got, match: got === t, deleted: gone };
+}
+window.fbSelftest = fbSelftest;
+
 async function fbReadMeta(uid) {
+  if (!uid) uid = await fbUid();          /* بدون uid كان الطلب بيرجع permission-denied مضللة */
+  if (!uid) return null;
   const { doc, getDoc } = fbM.db;
   const s = await getDoc(doc(fbDb, fbPathMeta(uid)));
   return s.exists() ? (s.data() || null) : null;
