@@ -1,0 +1,54 @@
+name: Deploy Pages (guarded)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Guard - refuse stale deploys
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          TIP=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/$REPO/commits/main" | jq -r '.sha')
+          echo "run sha:  $SHA"
+          echo "main tip: $TIP"
+          if [ "$TIP" != "$SHA" ]; then
+            echo "::error::Refusing to deploy stale commit $SHA (main is $TIP)"
+            exit 1
+          fi
+
+      - name: Trim repo metadata from artifact
+        run: rm -rf .git .wrangler
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
