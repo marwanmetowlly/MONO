@@ -57,12 +57,29 @@
   }
   window.monoCopyLegacy = copyFrom;
 
-  /* دلو الحساب فاضي والجهاز فيه بيانات قديمة → ناخدها للحساب ده (المالك بس بينده) */
-  window.monoAdoptGuest = function (uid) {
+  /* مسح المفاتيح القديمة (غير المتسكوبة) بعد ما اتنقلت لدلو المالك —
+     لازم تختفي عشان مفيش حساب تاني ياخدها بالغلط */
+  function clearLegacy() {
+    if (!ls) return;
+    try {
+      var keys = [];
+      for (var i = 0; i < ls.length; i++) {
+        var kk = ls.key(i);
+        if (kk && SCOPED.test(kk) && !EXEMPT[kk] && kk.indexOf('::') === -1) keys.push(kk);
+      }
+      keys.forEach(function (kk) { rawDel(kk); });
+    } catch (e) {}
+  }
+
+  /* دلو الحساب فاضي والجهاز فيه بيانات قديمة → ناخدها للحساب ده.
+     المالك بس هو اللي بياخد المفاتيح القديمة غير المتسكوبة، وبعدها بتتمسح. */
+  window.monoAdoptGuest = function (uid, opts) {
     if (!uid) return 0;
     try {
       if (rawGet('mono_state_v1::' + uid) != null) return 0;
-      return copyFrom('', uid) + copyFrom('guest', uid);
+      var n = copyFrom('guest', uid);
+      if (opts && opts.legacy) { n += copyFrom('', uid); clearLegacy(); }
+      return n;
     } catch (e) { return 0; }
   };
 

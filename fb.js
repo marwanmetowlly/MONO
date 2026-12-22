@@ -41,15 +41,16 @@ const MONO_ALLOWED = [
 ];
 function fbAllowedEmail(email) { return MONO_ALLOWED.indexOf(String(email || '').toLowerCase()) !== -1; }
 /* دلو الحالة لازم يطابق الحساب الحالي — التبديل بيعمل إعادة تحميل */
-function fbBucketSync(uid) {
+function fbBucketSync(uid, email) {
   if (typeof monoSetBucket !== 'function') return false;
   const cur = (typeof monoBucket === 'function') ? monoBucket() : 'guest';
   const want = uid || 'guest';
   if (cur === want) return false;
   if (uid && uid !== 'guest') {
-    const st = fbLoadState();
-    const isOwner = fbAllowedEmail(st.email) && String(st.email || '').toLowerCase() === MONO_OWNER;
-    if (isOwner && typeof monoAdoptGuest === 'function') monoAdoptGuest(uid);
+    /* المالك بس هو اللي بيورث بيانات الجهاز القديمة — الإيميل بييجي من الحساب نفسه،
+       مش من حالة الدلو الحالي (وإلا أي حساب جديد هياخد بيانات اللي قبله). */
+    const isOwner = String(email || '').toLowerCase() === MONO_OWNER;
+    if (isOwner && typeof monoAdoptGuest === 'function') monoAdoptGuest(uid, { legacy: true });
   }
   return monoSetBucket(want);
 }
@@ -129,7 +130,7 @@ async function fbLoad() {
           if (!fbOn() && !fbOffByUser()) fbSaveState({ on: true });
         }
         /* حساب مختلف عن الدلو المفتوح = إعادة تحميل على دلو الحساب */
-        if (u && fbBucketSync(u.uid)) return;
+        if (u && fbBucketSync(u.uid, u.email)) return;
         fbGuardAccount();
         fbRenderStatus();
         fbRenderAcct();
@@ -559,7 +560,7 @@ async function fbBoot() {
   /* المؤشر لازم يظهر على طول — حتى لو المزامنة مقفولة أو لسه مفيش حساب */
   let uid = null;
   try { uid = await fbUid(); } catch (e) { fbRenderAcct(); return; }
-  if (uid && fbBucketSync(uid)) return;
+  if (uid && fbBucketSync(uid, fbUser && fbUser.email)) return;
   try { sessionStorage.removeItem('mono_switch_n'); } catch (e) {}   /* تحميل مستقر = نسمح بتبديل جديد */
   fbGuardAccount();
   fbRenderAcct();
@@ -730,8 +731,18 @@ const INTG_LIST = [
   { id: 'pixabay', name: 'Pixabay', note: 'المفتاح على سيرفر MONO.' },
   { id: 'eleven', name: 'ElevenLabs (صوت)', note: 'المفتاح على سيرفر MONO — الرصيد مشترك.' }
 ];
+/* هل الحساب الحالي هو المالك؟ (بيتقرا من الحساب نفسه مش من الحالة) */
+function fbIsOwnerAcct() {
+  try { return String((fbAuth && fbAuth.currentUser && fbAuth.currentUser.email) || '').toLowerCase() === MONO_OWNER; }
+  catch (e) { return false; }
+}
+/* حالة الربط: لو الحساب لسه ملهوش flags محفوظة، المالك بيبقى مربوط افتراضيًا.
+   كده مزامنة السحابة (اللي بتستبدل الحالة) مش بتلغي الربط. */
 function intgOn(id) {
-  try { return !!(S && S.settings && S.settings.intg && S.settings.intg[id]); } catch (e) { return false; }
+  try {
+    if (S && S.settings && S.settings.intg) return !!S.settings.intg[id];
+    return fbIsOwnerAcct();
+  } catch (e) { return false; }
 }
 function intgAny() {
   return INTG_LIST.some(function (x) { return intgOn(x.id); });
