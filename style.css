@@ -669,3 +669,9 @@ button{touch-action:manipulation}
 .fb-acct.off .fb-mail{color:#a33}
 body.dark .fb-acct{background:#1b2033;border-color:#2a3350}
 body.dark .fb-acct .fb-mail{color:#dfe4f2}
+
+@media (max-width: 560px){
+  .fb-acct{max-width:132px;padding:2px 7px 2px 2px}
+  .fb-acct img,.fb-acct .fb-av{width:22px;height:22px;flex:0 0 22px;font-size:11px}
+  .fb-acct .fb-mail{font-size:11px}
+}

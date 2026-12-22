@@ -6,7 +6,7 @@
    - لو فايربيز مش متاح (مفيش نت / لسه مسجلش دخول / الـSDK مفتحش): مفيش أي كسر،
      بنكمل من الجهاز وبنسجّل «آخر مزامنة فشلت».
    - قبل أي كتابة فوق النسخة السحابية بنعمل نسخة احتياطية سحابية (آخر نسختين).
-   - القواعد: كل مستخدم على مستنده هو بس (users/{uid}).
+   - القواعد: كل مستخدم على مستنده هو بس (users/{uid}/{document=**}) — مستندات فرعية بس، مش المستند الأب.
    - المستند بيتقسم لِ chunks لو كبر عن حد فايرستور (1MB). */
 
 const FB_CFG = {
@@ -118,7 +118,82 @@ async function fbUid() {
 }
 
 /* ---------- الدخول والخروج ---------- */
+/* ترتيب المحاولات: GIS (نفس اللي التطبيق بيستخدمه لدرايف — بيشتغل على الموبايل
+   ومابيعتمدش على كوكيز الطرف التالت) → popup → تحويل الصفحة.
+   ده اللي بيمنع الشاشة البيضا اللي بتحصل على الموبايل. */
+function fbLoadGis() {
+  return new Promise((resolve, reject) => {
+    if (window.google && google.accounts && google.accounts.oauth2) return resolve();
+    const sc = document.createElement('script');
+    sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true;
+    sc.onload = () => (window.google && google.accounts) ? resolve() : reject(new Error('gis'));
+    sc.onerror = () => reject(new Error('gis'));
+    document.head.appendChild(sc);
+  });
+}
+
+async function fbSignInGis() {
+  /* عميل مشروع فايربيز نفسه (مش عميل درايف القديم) — النطاق متضاف عليه */
+  const CID = '1005599326622-qv84gdor1m4q3q9gfomp26of464503rq.apps.googleusercontent.com';
+  await fbLoadGis();
+  const tok = await new Promise(resolve => {
+    let done = false;
+    const fin = v => { if (!done) { done = true; resolve(v); } };
+    const c = google.accounts.oauth2.initTokenClient({
+      client_id: CID,
+      scope: 'openid email profile',
+      callback: r => fin(r),
+      error_callback: e => fin({ error: String((e && (e.type || e.message)) || 'popup') })
+    });
+    try { c.requestAccessToken({ prompt: '' }); }
+    catch (e) { fin({ error: 'popup' }); }
+    setTimeout(() => fin({ error: 'timeout' }), 120000);
+  });
+  if (!tok || !tok.access_token) throw new Error('gis:' + ((tok && tok.error) || 'no-token'));
+  const cred = fbM.auth.GoogleAuthProvider.credential(null, tok.access_token);
+  const res = await fbM.auth.signInWithCredential(fbAuth, cred);
+  return res && res.user ? res.user : null;
+}
+
 async function fbSignIn() {
+  await fbLoad();
+  let user = null, lastErr = null;
+  /* 1) GIS الأول — بدون صفحة handler وبدون كوكيز طرف تالت (بيشتغل على الموبايل) */
+  try { user = await fbSignInGis(); }
+  catch (e) { lastErr = e; window.__fbErr = 'gis:' + String(e && e.message || e).slice(0, 90); }
+  if (user) { fbRenderAcct(); return; }
+  /* 2) popup على عميل فايربيز */
+  try {
+    const provider = new fbM.auth.GoogleAuthProvider();
+    try { provider.setCustomParameters({ prompt: 'select_account' }); } catch (e) {}
+    const r = await fbM.auth.signInWithPopup(fbAuth, provider);
+    user = r && r.user ? r.user : fbAuth.currentUser;
+  } catch (e) { lastErr = e; }
+  /* 2b) GIS تاني لو popup فشل قبل ما يوصل */
+  if (!user && !window.__fbErr) {
+    try { user = await fbSignInGis(); }
+    catch (e) { lastErr = lastErr || e; }
+  }
+  /* 3) تحويل الصفحة — آخر حل */
+  if (!user) {
+    try {
+      const provider = new fbM.auth.GoogleAuthProvider();
+      await fbM.auth.signInWithRedirect(fbAuth, provider);
+      return;
+    } catch (e) { lastErr = e; }
+  }
+  if (!user) throw new Error(String((lastErr && lastErr.message) || 'sign-in failed'));
+  fbUser = user;
+  fbSetOff(false);
+  fbSaveState({ on: true, uid: user.uid, email: user.email || '' });
+  fbRenderStatus();
+  fbRenderAcct();
+  toast('اتسجلت بجوجل: ' + (user.email || ''));
+  fbAutoStart();
+  await fbSync({ quiet: true, forceOn: true });
+}
+
+async function fbSignInLegacy() {
   await fbLoad();
   const provider = new fbM.auth.GoogleAuthProvider();
   try { provider.setCustomParameters({ prompt: 'select_account' }); } catch (e) {}
@@ -161,7 +236,7 @@ async function fbSignOut() {
 }
 
 /* ---------- الكتابة والقراءة (مع تقسيم) ---------- */
-function fbPathMeta(uid) { return 'users/' + uid; }
+function fbPathMeta(uid) { return 'users/' + uid + '/meta/main'; }
 function fbPathBak(uid, stamp) { return 'users/' + uid + '/backups/' + stamp; }
 
 async function fbWriteJson(basePath, json) {
@@ -342,9 +417,11 @@ function fbAutoStart() {
 }
 
 async function fbBoot() {
-  if (fbOffByUser()) return;
+  /* المؤشر لازم يظهر على طول — حتى لو المزامنة مقفولة أو لسه مفيش حساب */
   let uid = null;
-  try { uid = await fbUid(); } catch (e) { return; }
+  try { uid = await fbUid(); } catch (e) { fbRenderAcct(); return; }
+  fbRenderAcct();
+  if (fbOffByUser()) return;
   if (!uid) return;
   if (!fbOn()) {
     fbSaveState({ on: true, uid: uid, email: (fbUser && fbUser.email) || '' });
@@ -455,7 +532,7 @@ function fbCard() {
     </div>
     <input id="fbImpFile" type="file" accept="application/json" style="display:none">
     <div id="fbStatus" class="t-status t-status-${on ? (st.last && st.last.ok === false ? 'error' : 'ok') : 'info'}"><p>${esc(fbStatusLine())}</p></div>
-    <p class="muted" style="margin:8px 0 0">المستند: <b dir="ltr">users/&lt;حسابك&gt;</b> في فايرستور — كل حساب بيشوف مستنده هو بس. قبل أي كتابة فوق النسخة السحابية بتتحفظ نسخة احتياطية (آخر نسختين).</p>
+    <p class="muted" style="margin:8px 0 0">المستند: <b dir="ltr">users/&lt;حسابك&gt;/meta</b> في فايرستور — كل حساب بيشوف مستنده هو بس. قبل أي كتابة فوق النسخة السحابية بتتحفظ نسخة احتياطية (آخر نسختين).</p>
   </div>`;
 }
 
@@ -476,7 +553,10 @@ document.addEventListener('change', e => {
   }
 });
 
-window.addEventListener('load', () => { setTimeout(() => { fbBoot(); }, 1600); });
+window.addEventListener('load', () => {
+  fbRenderAcct();
+  setTimeout(() => { fbBoot(); }, 1600);
+});
 
 let fbLastVisible = 0;
 document.addEventListener('visibilitychange', () => {
