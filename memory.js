@@ -355,23 +355,42 @@ function memRecord(ok, extra) {
 
 /* بنسيب آخر ٥ نسخ احتياطية بس (الباقي بيتحول لسلة المهملات، مش بيتمسح نهائي) */
 const MEM_BACKUP_KEEP = 5;
+const MEM_DAILY_DAYS = 14;   /* نحتفظ بأقدم كتابة في كل يوم لآخر ١٤ يوم */
+/* الاحتفاظ: آخر ٥ كتابات + أقدم كتابة في كل يوم لآخر ١٤ يوم.
+   لازم spaces=appDataFolder في الاستعلام، وإلا بيرجع فاضي ومابيتشالش حاجة أبدًا. */
 async function memPruneBackups(keep) {
   const n = Number(keep || MEM_BACKUP_KEEP);
   try {
     const q = encodeURIComponent("name contains '" + MEM_BACKUP_PREFIX + "' and trashed=false");
-    const r = await memFetch('/drive/v3/files?spaces=appDataFolder&fields=files(id,name,createdTime)&orderBy=createdTime desc&pageSize=100&q=' + q);
+    const r = await memFetch('/drive/v3/files?spaces=appDataFolder&fields=files(id,name,createdTime)&orderBy=createdTime desc&pageSize=1000&q=' + q);
     const d = await r.json().catch(() => null);
     const files = (d && d.files) || [];
-    for (const f of files.slice(n)) {
+    if (!files.length) return 0;
+    const keepIds = new Set();
+    files.slice(0, n).forEach(f => keepIds.add(f.id));          /* آخر n كتابات */
+    const byDay = new Map();                                     /* أقدم كتابة في كل يوم */
+    for (const f of files) {
+      const ms = Date.parse(f.createdTime || '');
+      if (!ms) continue;
+      const day = new Date(ms).toISOString().slice(0, 10);
+      const cur = byDay.get(day);
+      if (!cur || ms < cur.ms) byDay.set(day, { id: f.id, ms: ms });
+    }
+    Array.from(byDay.keys()).sort().reverse().slice(0, MEM_DAILY_DAYS)
+      .forEach(day => keepIds.add(byDay.get(day).id));
+    let deleted = 0;
+    for (const f of files) {
+      if (keepIds.has(f.id)) continue;
       try {
         await memFetch('/drive/v3/files/' + encodeURIComponent(f.id), {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ trashed: true })
         });
+        deleted++;
       } catch (e) {}
     }
-    return Math.max(0, files.length - n);
+    return deleted;
   } catch (e) { return 0; }
 }
 
