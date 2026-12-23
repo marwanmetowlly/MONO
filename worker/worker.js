@@ -250,6 +250,7 @@ export default {
       if (url.pathname === '/diag/tt-clear') return await diagTtClear(url, env);
       if (url.pathname === '/diag/tt-shortcut') return await diagTtShortcut(request, url, env);
       if (url.pathname === '/diag/tt-sanitize') return await diagTtSanitize(request, url, env);
+      if (url.pathname === '/diag/canva-api') return await diagCanvaApi(request, url, env);
       if (url.pathname === '/diag/tt-selftest') return await diagTtSelfTest(url, env);
       /* تشخيص داخلي: محاكاة رسالة كاملة من غير تليجرام (dry) */
       if (url.pathname === '/diag/sim') return await diagSim(request, url, env);
@@ -3405,6 +3406,25 @@ async function diagSim(request, url, env) {
   }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
+/* تشخيص داخلي: نداء Canva API بتوكن حساب معيّن (استكشاف/تحقق) */
+async function diagCanvaApi(request, url, env) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  const email = String(url.searchParams.get('email') || 'fabelforge.studio@gmail.com');
+  const path = String(url.searchParams.get('path') || 'designs');
+  const rec = await canvaToken(env, email);
+  if (!rec || !rec.access_token) return new Response(JSON.stringify({ error: 'not_connected' }), { headers: { 'content-type': 'application/json' } });
+  let body = null;
+  try { body = await request.text(); } catch (e) { body = null; }
+  const method = String(url.searchParams.get('method') || (body ? 'POST' : 'GET')).toUpperCase();
+  const init = { method: method, headers: { Authorization: 'Bearer ' + rec.access_token, 'Content-Type': 'application/json' } };
+  if (body && method !== 'GET') init.body = body;
+  let r, d;
+  try { r = await fetch(CANVA_API_BASE + path, init); d = await r.json().catch(() => null); }
+  catch (e) { return new Response(JSON.stringify({ error: String((e && e.message) || e) }), { headers: { 'content-type': 'application/json' } }); }
+  return new Response(JSON.stringify({ status: r.status, data: d }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
 /* تشخيص داخلي: تنضيف الرد حسب المعاينة المعلّقة (من غير أي إرسال) */
 async function diagTtSanitize(request, url, env) {
   const k = url.searchParams.get('key') || '';
@@ -4384,6 +4404,9 @@ const TOOL_DECLS = [
   { name: 'ticktick_projects', description: 'مشاريع TickTick (قوايم المهام) بتاعة مروان.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'ticktick_tasks', description: 'مهام قايمة معيّنة في TickTick. «اليوم» أو Today مش قايمة — دي فلتر، وبتنفع تمررها هنا وترجّع المستحق النهارده من كل القوايم.', parameters: { type: 'OBJECT', properties: { project: { type: 'STRING', description: 'اسم المشروع' } }, required: ['project'] } },
   { name: 'ticktick_add_task', description: 'إضافة مهمة جديدة في TickTick — بتتسجل كمعاينة وبتتعرض على مروان بأزرار، ومفيش كتابة قبل موافقته. لمهمة موجودة استخدم ticktick_update_task — متعملش نسخة جديدة.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING', description: 'عنوان المهمة' }, project: { type: 'STRING', description: 'اسم المشروع، الافتراضي Inbox' }, content: { type: 'STRING', description: 'تفاصيل اختيارية' }, due: { type: 'STRING', description: 'تاريخ الاستحقاق ISO 8601 زي 2026-12-25T09:00:00+0200' }, repeat: { type: 'STRING', description: 'تكرار: daily / weekdays / weekly / monthly / yearly، أو RRULE كامل. سيبه فاضي لو مفيش تكرار.' } }, required: ['title'] } },
+  { name: 'canva_status', description: 'حالة ربط كانفا: متصل ولا لأ واسم الحساب.', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'canva_designs', description: 'يعرض تصميمات مروان في كانفا (آخر ١٠) بالاسم ولينك التعديل.', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'canva_create', description: 'ينشئ تصميم جديد فاضي في كانفا بالمقاس المطلوب ويرجّع لينك التعديل. المقاسات: square (1080×1080) / story (1080×1920) / landscape (1920×1080) / a4 / أو width وheight. المحتوى بيتضاف من محرر كانفا — الـAPI مش بيسمح بكتابة نصوص جوه التصميم.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING', description: 'اسم التصميم' }, size: { type: 'STRING', description: 'square / story / landscape / a4' }, width: { type: 'NUMBER' }, height: { type: 'NUMBER' } }, required: ['title'] } },
   { name: 'arteza_image', description: 'توليد صورة بـArteza. أول نداء (من غير confirm) بيرجّع السعر بالكريدت من غير أي خصم — اعرضه على مروان واستنى موافقته. النداء اللي بعده بـconfirm:true بيولّد فعليًا ويرجّع لينك الصورة.', parameters: { type: 'OBJECT', properties: { prompt: { type: 'STRING', description: 'وصف الصورة' }, model: { type: 'STRING', description: 'اختياري: flux-schnell (أرخص) أو nano-banana-3 (أعلى جودة)' }, aspect_ratio: { type: 'STRING', description: 'اختياري: 1:1 أو 4:5 أو 16:9 ...' }, confirm: { type: 'BOOLEAN', description: 'true بعد موافقة مروان' } }, required: ['prompt'] } },
   { name: 'memory_add', description: 'يسجّل حقيقة دائمة عن مروان (مشروع، حساب، تفضيل، قرار) بكلامه هو. استخدمها لما يقول حاجة دائمة عن نفسه أو شغله. ممنوع تخترع أو تستنتج — انقل اللي اتقال بس. ممنوع تخزّن باسوردات أو مفاتيح أو أكواد.', parameters: { type: 'OBJECT', properties: { text: { type: 'STRING', description: 'الحقيقة بكلام مروان نفسه، سطر واحد قصير' } }, required: ['text'] } },
   { name: 'memory_list', description: 'يعرض كل الحاجات الدائمة اللي متسجلة عن مروان بأرقامها. استخدمها لما يقول «إيه اللي فاكره عني».', parameters: { type: 'OBJECT', properties: {} } },
@@ -4846,6 +4869,56 @@ async function ttConfirm(env, chatId, ok, cb) {
   await tg(env, 'sendMessage', { chat_id: chatId, text: done.join('\n') }).catch(() => {});
 }
 
+/* ---------- كانفا من البوت ---------- */
+const CANVA_BOT_EMAIL = 'fabelforge.studio@gmail.com';
+
+async function canvaBotCall(env, path, opts) {
+  const rec = await canvaToken(env, CANVA_BOT_EMAIL);
+  if (!rec || !rec.access_token) throw new Error('كانفا مش مربوطة على السيرفر — اربطها من كارت Canva في إعدادات تطبيق MONO.');
+  const init = { method: (opts && opts.method) || 'GET', headers: { Authorization: 'Bearer ' + rec.access_token, 'Content-Type': 'application/json' } };
+  if (opts && opts.body) init.body = JSON.stringify(opts.body);
+  let r, d;
+  try { r = await fetch(CANVA_API_BASE + path, init); d = await r.json().catch(() => null); }
+  catch (e) { throw new Error('تعذر الاتصال بكانفا'); }
+  if (!r.ok) {
+    const msg = (d && d.message) || (d && d.code) || ('HTTP ' + r.status);
+    throw new Error('كانفا رفضت الطلب: ' + String(msg).slice(0, 140));
+  }
+  return d || {};
+}
+
+async function toolCanvaStatus(env) {
+  const st = await canvaStatus(env, CANVA_BOT_EMAIL);
+  return { connected: !!st.connected, account: st.canva_name || '', email: CANVA_BOT_EMAIL };
+}
+
+async function toolCanvaDesigns(env) {
+  const d = await canvaBotCall(env, 'designs?limit=10');
+  const items = (d && d.items) || [];
+  return {
+    count: items.length,
+    designs: items.map((x) => ({ id: x.id, title: x.title || '', edit_url: (x.urls && x.urls.edit_url) || '', view_url: (x.urls && x.urls.view_url) || '' }))
+  };
+}
+
+async function toolCanvaCreate(env, a) {
+  const title = String(a.title || '').trim();
+  if (!title) throw new Error('محتاج اسم للتصميم');
+  const sizes = { square: [1080, 1080], story: [1080, 1920], landscape: [1920, 1080], a4: [2480, 3508], portrait: [1080, 1350] };
+  let w = Number(a.width || 0), h = Number(a.height || 0);
+  const key = String(a.size || 'square').toLowerCase().trim();
+  if (!w || !h) { const sz = sizes[key] || sizes.square; w = sz[0]; h = sz[1]; }
+  const d = await canvaBotCall(env, 'designs', { method: 'POST', body: { design_type: { type: 'custom', width: w, height: h }, title: title } });
+  const dz = (d && d.design) || {};
+  const edit = (dz.urls && dz.urls.edit_url) || '';
+  const view = (dz.urls && dz.urls.view_url) || '';
+  return {
+    ok: !!dz.id, id: dz.id || '', title: dz.title || title, width: w, height: h,
+    edit_url: edit, view_url: view,
+    note: 'التصميم اتعمل في حساب كانفا. الـAPI مش بيسمح بإضافة نصوص أو صور جوه التصميم — المحتوى بيتضاف من لينك التعديل.'
+  };
+}
+
 /* توليد صورة: تقدير أول (من غير خصم)، وبعد الموافقة توليد حقيقي */
 async function toolArtezaImage(env, a) {
   const prompt = String(a.prompt || '').trim();
@@ -5017,6 +5090,9 @@ async function runTool(env, name, args, chatId, userText) {
     if (name === 'ticktick_projects') return { ok: true, result: await toolTickProjects(env) };
     if (name === 'ticktick_tasks') return { ok: true, result: await toolTickTasks(env, a.project) };
     if (name === 'ticktick_add_task') return { ok: true, result: await toolTickAddTask(env, a) };
+    if (name === 'canva_status') return { ok: true, result: await toolCanvaStatus(env) };
+    if (name === 'canva_designs') return { ok: true, result: await toolCanvaDesigns(env) };
+    if (name === 'canva_create') return { ok: true, result: await toolCanvaCreate(env, a) };
     if (name === 'arteza_image') return { ok: true, result: await toolArtezaImage(env, a) };
     if (name === 'memory_add') return { ok: true, result: await toolMemoryAdd(env, chatId, a.text) };
     if (name === 'memory_list') return { ok: true, result: await toolMemoryList(env, chatId) };
