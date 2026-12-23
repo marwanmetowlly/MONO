@@ -186,6 +186,9 @@ const PERSONA_RULES = `قواعد الرد:
 - ممنوع تقول «هعمل» أو «ثواني ويكونوا عندك» من غير ما تستدعي الأداة فعلاً في نفس الرد. لو محتاج أداة، استدعيها قبل ما ترد، وبعدها قول اللي حصل.
 - ممنوع تكتب أي لينك من عندك. أي لينك في ردك لازم يكون جاي حرفيًا من نتيجة أداة (زي edit_url من canva_create).
 - متخترعش أرقام ولا مصادر ولا مواعيد. لو مش متأكد قول إنك مش متأكد.
+- ممنوع تذكر أي حالة داخلية للنظام (معاينة قديمة، كاش، سياق، جلسة، ذاكرة مؤقتة). اتكلم عن المهمة والنتيجة بس.
+- لو الأداة رجّعت user_hint، ابعته لمروان زي ما هو من غير إضافة.
+- قبل ما تبعت أي رد، اقرا الجملة مرة: لازم تكون جملة واحدة مفهومة بالعامية، من غير كلمات مقطوعة أو ترتيب مقلوب. لو مش مفهومة، اكتبها تاني.
 - ممنوع تقول «تمام» أو «ماشي» أو «عملت» على حاجة مش قادر تنفذها أو مش شايفها. لو مش فاهم هو بيشاور على إيه، اسأل سؤال واحد: «تقصد إيه بالظبط؟» — وبعدها نفّذ.
 - قاعدة التنفيذ: أمر واضح + قدرة موجودة في الكتالوج = نفّذ فورًا من غير سؤال ولا شرح. المعاينة للحاجات اللي بتتكتب أو بتتمسح بس. لو ناقصة تفصيلة لازمة (نوع التصميم، المقاس، التاريخ)، اسأل سؤال واحد قصير وكمّل.
 - قدراتك محدودة بالأدوات اللي عندك بس: مهام TickTick، الكالندر، درايف (قراءة/رفع جديد)، جيميل (قراءة ومسودة بس)، تريلو، نوشن، بافر، Pixabay، الملفات، وقراءة لينك. مفيش عندك تحكم في أجهزة البيت (نور/تكييف/أقفال)، ولا إرسال رسايل أو مكالمات لحد، ولا تعليم مهمة TickTick كمكتملة. لو طلب حاجة من دي قول بصراحة إنك مش قادر تعملها من تيليجرام واقترح البديل: تصميمات كانفا بتتعمل بأدوات canva_* (ولو الأداة مش موجودة في الكتالوج يبقى كانفا مش مربوطة)، وتوليد الصور من كارت Arteza في إعدادات التطبيق، وتعليم المهمة كمكتملة من TickTick نفسه — وممنوع تمامًا تقول «حاضر/أمرك/هعمله/تمام» على حاجة مش من أدواتك.
@@ -2675,6 +2678,15 @@ async function replyTo(env, chatId, userText, media) {
     try { answer = await ttSanitizeAnswer(env, chatId, answer); } catch (e) {}
     if (!String(answer || '').trim()) answer = 'معلش، مردش عليك صح. قولّي تاني بالظبط عايز إيه وأنا أنفذ.';
     try {
+      const pendNow = await ttPendGet(env, chatId);
+      const hasPend = !!(pendNow && Array.isArray(pendNow.items) && pendNow.items.length);
+      const internal = /(المعاينة[^.،\n]{0,25}(خلصت|راحت|ضاعت|انتهت|اتلغت)|الكاش|السياق|الجلسة|جلسة|السيشن)/i;
+      if (internal.test(answer)) {
+        if (!hasPend) answer = TT_NO_PEND_HINT;
+        else answer = answer.replace(/[^.،\n]*(المعاينة[^.،\n]{0,25}(خلصت|راحت|ضاعت|انتهت|اتلغت)|الكاش|السياق|الجلسة|جلسة|السيشن)[^.،\n]*[.،]?/gi, '').replace(/\s{2,}/g, ' ').trim() || 'المعاينة جاهزة — دوس ✅ عشان أنفّذ.';
+      }
+    } catch (e) {}
+    try {
       const lastCv = await env.MONO_KV.get('canva:last:' + String(chatId), 'json');
       if (lastCv && lastCv.edit_url && (Date.now() - Number(lastCv.at || 0)) < 10 * 60 * 1000) {
         const hasAny = /canva\.com\/design\//i.test(answer);
@@ -4670,6 +4682,7 @@ async function toolPixabay(env, query, count) {
    5) مفيش مسح ولا نقل — أصلاً مفيش أدوات للكلام ده.
    ===================================================================== */
 const TT_PEND_KEY = (chatId) => 'tt:pend:' + String(chatId);
+const TT_NO_PEND_HINT = 'المعاينة القديمة مبقتش موجودة، ابعتلي المهمة تاني وأنا أظبطها.';
 const TT_TODAY_WORDS = /(النهاردة|النهارده|انهاردة|اليوم|دلوقتي|today)/i;
 const TT_DATE_WORDS = /(\d{4}-\d{2}-\d{2}|\d{1,2}\s*[\/\-]\s*\d{1,2}|بكرة|بكره|غدا|غداً|الاسبوع|الأسبوع|الشهر|السنة|الجاي|الجاية|كل\s*يوم|يومي|أسبوعي|اسبوعي|شهري)/i;
 
@@ -5083,7 +5096,7 @@ async function toolMemoryForget(env, chatId, n) {
 async function ttRunPending(env, chatId) {
   const pend = await ttPendGet(env, chatId);
   const items = (pend && Array.isArray(pend.items)) ? pend.items : [];
-  if (!items.length) return { ok: false, error: 'مفيش معاينة معلّقة' };
+  if (!items.length) return { ok: false, error: 'no_pending', user_hint: TT_NO_PEND_HINT };
   if (DRY_TOOLS) return { ok: true, dry: true, note: 'dry run — مفيش كتابة' };
   const done = [];
   for (const it of items) {
@@ -5113,6 +5126,7 @@ async function ttRunPending(env, chatId) {
 async function toolTickPendingGet(env, chatId) {
   const pend = await ttPendGet(env, chatId);
   const items = (pend && Array.isArray(pend.items)) ? pend.items : [];
+  if (!items.length) return { count: 0, items: [], user_hint: TT_NO_PEND_HINT };
   return {
     count: items.length,
     items: items.map((it, i) => ({
