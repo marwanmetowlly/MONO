@@ -255,6 +255,7 @@ export default {
       if (url.pathname === '/diag/tt-sanitize') return await diagTtSanitize(request, url, env);
       if (url.pathname === '/diag/canva-api') return await diagCanvaApi(request, url, env);
       if (url.pathname === '/diag/tt-allday') return await diagTtAllDay(url, env);
+      if (url.pathname === '/diag/tt-fix-midnight') return await diagTtFixMidnight(url, env);
       if (url.pathname === '/diag/canva-create') {
         const k = url.searchParams.get('key') || '';
         if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
@@ -3431,6 +3432,28 @@ async function diagSim(request, url, env) {
   }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
+/* تشخيص داخلي: تجهيز معاينة تعديل للمهام اللي وقتها ١٢ بالليل (من غير كتابة) */
+async function diagTtFixMidnight(url, env) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  const chatId = String(url.searchParams.get('chat') || envStr(env, 'ALLOWED_CHAT_ID'));
+  const scan = await diagTtAllDay(url, env);
+  let data = {};
+  try { data = JSON.parse(await scan.text()); } catch (e) { data = {}; }
+  const items = [];
+  for (const t of (data.midnight_tasks || [])) {
+    if (String(t.dueDate).slice(11, 13) === '00') continue;
+    const cairoDate = new Date(t.dueDate).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+    items.push({
+      kind: 'update', id: t.id, projectId: t.projectId, title: t.title, project: t.project,
+      before: { title: t.title, due: t.dueDate, repeat: t.repeatFlag },
+      after: { due: cairoDate + 'T00:00:00+0000', repeat: t.repeatFlag || '', allDay: true }
+    });
+  }
+  await ttPendSet(env, chatId, { items: items, at: Date.now(), sent: false });
+  return new Response(JSON.stringify({ staged: items.length, preview: items.length ? ttPreviewText(items) : '' }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
 /* تشخيص داخلي: المهام اللي وقتها ١٢ بالليل + اختبار إنشاء all-day */
 async function diagTtAllDay(url, env) {
   const k = url.searchParams.get('key') || '';
@@ -4669,7 +4692,8 @@ function ttHasTimeWords(userText) { return TT_TIME_WORDS.test(String(userText ||
 function ttDateOnly(due) {
   const d = String(due || '').trim();
   if (!d) return '';
-  return d.slice(0, 10) + 'T00:00:00+0200';
+  /* TickTick: المهمة اللي من غير وقت = نص الليل UTC + isAllDay (مش ١٢:٠٠ ص بتوقيت القاهرة) */
+  return d.slice(0, 10) + 'T00:00:00+0000';
 }
 
 function ttDueGuard(due, repeat, userText) {
@@ -4776,7 +4800,8 @@ async function ttStageUpdate(env, a, userText) {
   /* لو مروان ماذكرش وقت، بنحافظ على وقت المهمة القديم وبنغيّر اليوم بس */
   if (after.due && !ttHasTimeWords(userText)) {
     const oldT = String(cur.dueDate || '').slice(11, 16);
-    after.due = after.due.slice(0, 10) + 'T' + (oldT || '00:00') + ':00+0200';
+    const t0 = oldT || '00:00';
+    after.due = after.due.slice(0, 10) + 'T' + t0 + ':00' + (t0 === '00:00' ? '+0000' : '+0200');
   }
   return {
     kind: 'update', id: taskId, projectId: projectId, title: after.title || String(cur.title || ''),
@@ -4915,7 +4940,7 @@ async function ttConfirm(env, chatId, ok, cb) {
       } else {
         const args = { id: it.id, project_id: it.projectId };
         if (it.after.title) args.title = it.after.title;
-        if (it.after.due) args.due = it.after.due;
+        if (it.after.due) { args.due = it.after.due; args.allDay = true; }
         if (it.after.repeat !== undefined) args.repeat = it.after.repeat;
         if (it.after.content !== undefined) args.content = it.after.content;
         if (it.after.priority !== undefined) args.priority = it.after.priority;
@@ -5062,7 +5087,7 @@ async function ttRunPending(env, chatId) {
       } else {
         const args = { id: it.id, project_id: it.projectId };
         if (it.after.title) args.title = it.after.title;
-        if (it.after.due) args.due = it.after.due;
+        if (it.after.due) { args.due = it.after.due; args.allDay = true; }
         if (it.after.repeat !== undefined) args.repeat = it.after.repeat;
         if (it.after.content !== undefined) args.content = it.after.content;
         if (it.after.priority !== undefined) args.priority = it.after.priority;
