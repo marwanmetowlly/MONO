@@ -72,7 +72,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '179';
+const APP_V = '180';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -633,8 +633,8 @@ function voiceNote() {
   const lib = (typeof gmAgentVoices === 'function' ? (gmAgentVoices() || []) : []);
   const diag = (typeof gmVoicesDiag === 'function' ? gmVoicesDiag() : null);
   const parts = [];
-  parts.push(list.length ? 'على جهازك ' + list.length + ' صوت، منهم ' + ar + ' عربي — مجاني.'
-    : (ssOK() ? 'المتصفح مش بيوري أصوات جهازك — الصوت التلقائي شغال.' : 'المتصفح ده مش بيدعم صوت الجهاز — افتح MONO من Chrome.'));
+  /* لو مفيش أصوات، الرسالة اللي فوق القايمة بتوضّح السبب — منكرّرهاش هنا */
+  if (list.length) parts.push('على جهازك ' + list.length + ' صوت، منهم ' + ar + ' عربي — مجاني.');
   if (hasGm) {
     if (lib.length) parts.push('Gemini: ' + lib.length + ' صوت مصري.');
     else if (diag && diag.tries && diag.tries.length) parts.push('Gemini رجّع ' + (diag.tries[0].status || 'خطأ') + ' — مفيش أصوات مصرية، فبنعرض الأصوات العامة.');
