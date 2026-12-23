@@ -3442,12 +3442,12 @@ async function diagTtFixMidnight(url, env) {
   try { data = JSON.parse(await scan.text()); } catch (e) { data = {}; }
   const items = [];
   for (const t of (data.midnight_tasks || [])) {
-    if (String(t.dueDate).slice(11, 13) === '00') continue;
+    if (t.startDate === null) continue;
     const cairoDate = new Date(t.dueDate).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
     items.push({
       kind: 'update', id: t.id, projectId: t.projectId, title: t.title, project: t.project,
       before: { title: t.title, due: t.dueDate, repeat: t.repeatFlag },
-      after: { due: cairoDate + 'T00:00:00+0000', repeat: t.repeatFlag || '', allDay: true }
+      after: { startDate: null, allDay: true }
     });
   }
   await ttPendSet(env, chatId, { items: items, at: Date.now(), sent: false });
@@ -3475,7 +3475,7 @@ async function diagTtAllDay(url, env) {
       for (const t of tasks) {
         if (!t.dueDate) continue;
         const hm = cairo(t.dueDate);
-        if (hm === '00:00') out.midnight_tasks.push({ id: t.id, title: t.title, project: p.name, projectId: p.id, dueDate: t.dueDate, isAllDay: !!t.isAllDay, repeatFlag: t.repeatFlag || '' });
+        if (hm === '00:00') out.midnight_tasks.push({ id: t.id, title: t.title, project: p.name, projectId: p.id, dueDate: t.dueDate, startDate: (t.startDate === undefined ? 'undef' : t.startDate), isAllDay: !!t.isAllDay, repeatFlag: t.repeatFlag || '' });
       }
     }
     if (url.searchParams.get('test') === '1') {
@@ -5499,6 +5499,8 @@ async function toolTickUpdateTask(env, a) {
     body.dueDate = String(a.due);
     if (a.allDay === true || /T00:00(:00)?([+-]\d{4})?$/.test(String(a.due))) body.isAllDay = true;
   }
+  /* مهمة من غير وقت: مفيش startDate — وجوده بيخلي التطبيق يعرضها بوقت (١٢:٠٠ ص) */
+  if (a.allDay === true) { body.isAllDay = true; body.startDate = null; }
   if (a.priority !== undefined && a.priority !== '') body.priority = Number(a.priority);
   const rep = tickRepeatFlag(a.repeat);
   if (rep) body.repeatFlag = rep;
@@ -5526,7 +5528,7 @@ async function toolTickAddTask(env, a) {
   if (a.due) {
     body.dueDate = String(a.due);
     /* مهمة بتاريخ بس (من غير ساعة) = all-day في TickTick، مش ١٢ بالليل */
-    if (a.allDay === true || /T00:00(:00)?([+-]\d{4})?$/.test(String(a.due))) body.isAllDay = true;
+    if (a.allDay === true || /T00:00(:00)?([+-]\d{4})?$/.test(String(a.due))) { body.isAllDay = true; body.startDate = null; }
   }
   const rep = tickRepeatFlag(a.repeat);
   if (rep) body.repeatFlag = rep;
