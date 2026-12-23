@@ -72,7 +72,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '187';
+const APP_V = '188';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -492,6 +492,10 @@ function arFirst(list) {
 function voiceLabel(a) {
   if (!a || !a.voice) return 'صوت تلقائي';
   if (String(a.voice).indexOf('gm:') === 0) return gmAgentVoiceName(String(a.voice).slice(3));
+  if (String(a.voice).indexOf('hf:') === 0) {
+    const pv = piperVoices().find(x => 'hf:' + x.id === String(a.voice));
+    return pv ? pv.name + ' — مصري' : 'صوت piper';
+  }
   const v = voiceByURI(a.voice);
   return v ? v.name : 'الصوت مش موجود — تلقائي';
 }
@@ -501,6 +505,11 @@ function vG(g) {
   if (x === 'male' || x === 'm' || x === 'راجل' || x === 'ذكر') return 'راجل';
   if (x === 'female' || x === 'f' || x === 'بنت' || x === 'أنثى' || x === 'ست') return 'ست';
   return '';   // محايد أو مش معروف
+}
+/* أصوات piper المصرية المجانية (نفس اللي في المكالمات) — بتظهر في قايمة أصوات الوكيل كمان */
+function piperVoices() {
+  if (typeof CALL_HF_DEFAULT === 'undefined' || !CALL_HF_DEFAULT || !CALL_HF_DEFAULT.voices) return [];
+  return CALL_HF_DEFAULT.voices.map(v => ({ id: String(v.id || ''), name: String(v.name || ''), gender: String(v.gender || ''), meta: String(v.meta || '') })).filter(v => v.id);
 }
 /* الجنس لازم يبان في كل صف: لو مصدره مش بيقول، بنقول ده صريح بدل ما نسيبها فاضية */
 const VG_UNK = 'جنس غير محدد';
@@ -544,7 +553,7 @@ function vCounts() {
   const pre = (typeof GM_VOICES !== 'undefined' ? GM_VOICES : []);
   const elOn = (typeof eReady === 'function' && typeof eVoiceList === 'function') ? eReady() : false;
   const el = (EL_OFF || !elOn) ? [] : (eVoiceList() || []);
-  return { free: list.length + 1, paid: el.length + (lib.length || pre.length) };   /* Gemini بتتحسب حتى قبل الربط — بتتعرض مقفولة */
+  return { free: list.length + 1 + piperVoices().length, paid: el.length + (lib.length || pre.length) };   /* Gemini بتتحسب حتى قبل الربط — بتتعرض مقفولة */
 }
 
 function voiceRows(sel) {
@@ -577,6 +586,9 @@ function voiceRows(sel) {
   const devMeta = v => vMeta(vG(devG(v.name)) || VG_UNK, vLang(v.lang));
   const devRows = ar.map(v => row(v.voiceURI, v.name, devMeta(v), v.voiceURI === sel, 'free')).join('') +
     other.map(v => row(v.voiceURI, v.name, devMeta(v), v.voiceURI === sel, 'free')).join('');
+  const pv = piperVoices();
+  const piperRows = pv.map(v => row('hf:' + v.id, v.name + ' — مصري', vMeta(vG(v.gender) || VG_UNK, 'مصري · piper'), ('hf:' + v.id) === sel, 'free')).join('');
+  const piperNote = '<div class="vsub">أصوات piper المصرية — مجانية، بس بتحتاج نت وبتاخد ثانية أو اتنين قبل ما تسمع.</div>';
   const noDevMsg = ssOK()
     ? '<div class="vgroup">المتصفح ده مش بيوري أصوات الجهاز. اختار «صوت جهازك» التلقائي — بيشتغل عادي، ودوس «جرّب الصوت» تسمعه.</div>'
     : '<div class="vgroup">المتصفح ده مش بيدعم صوت الجهاز خالص. افتح MONO من Chrome أو Safari.</div>';
@@ -588,7 +600,8 @@ function voiceRows(sel) {
 
   /* تبويب المجاني: صوت جهازك التلقائي + أصوات المتصفح */
   if (f === 'free') {
-    return sum + auto + (devRows ? head('أصوات المتصفح — مجانية بالكامل، مش بتاخد رصيد') + devRows : noDevMsg);
+    return sum + auto + (devRows ? head('أصوات المتصفح — مجانية بالكامل، مش بتاخد رصيد') + devRows : noDevMsg) +
+      (piperRows ? head('أصوات مصرية مجانية (piper)') + piperNote + piperRows : '');
   }
 
   /* تبويب بالرصيد: Gemini (رصيد بيتجدد) + أصوات الشغل */
@@ -608,6 +621,7 @@ function voiceRows(sel) {
   /* تبويب الكل: مجاني وبالرصيد مع بعض */
   let agents = '';
   if (gmRows) agents += sub(hasGmKey ? 'Gemini — بالرصيد (بيتجدد)' : 'Gemini — بالرصيد (بيتفعّل بعد ربط جوجل)') + gmRows;
+  if (piperRows) agents += sub('piper — مصري ومجاني (بيحتاج نت)') + piperRows;
   if (devRows) agents += sub('من المتصفح — مجاني وشغال دايماً') + devRows;
   if (agents) agents = head('أصوات الوكلاء') + agents;
   let work = '';
@@ -729,6 +743,18 @@ function ttsChunks(text, max) {
 function say(text, a, onDone) {
   let vsel = String((a && a.voice) || '');
   if (vsel.indexOf('gm:') === 0) return gmSay(text, a, onDone);
+  if (vsel.indexOf('hf:') === 0) {
+    /* صوت piper مصري: بيتولد على النت — لو فشل بننزل لصوت الجهاز بدل ما نسيب الشاشة معلقة */
+    if (typeof callHfSay === 'function') {
+      toast('بجهّز صوت piper… ممكن ياخد ثانية');
+      callHfSay(text, vsel.slice(3)).then(ok => {
+        if (!ok) { toast('صوت piper مش راضي يشتغل — جربت صوت الجهاز'); say(text, Object.assign({}, a || {}, { voice: '' }), onDone); return; }
+        if (onDone) onDone();
+      }).catch(() => { if (onDone) onDone(); });
+      return;
+    }
+    vsel = '';
+  }
   if (vsel.indexOf('el:') === 0) { if (EL_OFF) vsel = ''; else return elSay(text, a, onDone); }
   if (!('speechSynthesis' in window)) { toast('الصوت مش متاح على الجهاز ده'); if (onDone) onDone(); return; }
   const parts = ttsChunks(text);
