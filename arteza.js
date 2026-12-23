@@ -119,7 +119,11 @@ function arCredits(est) {
 function arUsd(est) {
   try { return Number(est.price.usd.amount) || 0; } catch (e) { return 0; }
 }
-function arMoney(n) { return (Math.round(Number(n || 0) * 100) / 100).toFixed(2); }
+function arMoney(n) {
+  const v = Number(n || 0);
+  if (v > 0 && v < 0.01) return v.toFixed(3);
+  return (Math.round(v * 100) / 100).toFixed(2);
+}
 
 /* ---------- الكارت ---------- */
 function artezaCard() {
@@ -205,7 +209,11 @@ async function arDoBalance() {
     if (typeof render === 'function') render();
   } catch (e) {
     arOut(esc(e.message || String(e)));
-  } finally { arBusy = false; }
+  } finally {
+    arBusy = false;
+    const b = document.querySelector('[data-aact="bal"]');
+    if (b) b.disabled = false;
+  }
 }
 
 async function arDoEstimate() {
@@ -224,7 +232,14 @@ async function arDoEstimate() {
   } catch (e) {
     arSave({ est: null });
     arOut(esc(e.message || String(e)));
-  } finally { arBusy = false; }
+  } finally {
+    arBusy = false;
+    /* إعادة الرسم بتحصل وarBusy لسه true، فبنفكّ الزرار بعده */
+    const g = document.querySelector('[data-aact="gen"]');
+    if (g) { g.disabled = !arGet().est; g.textContent = 'ولّد الصورة'; }
+    const b = document.querySelector('[data-aact="est"]');
+    if (b) b.disabled = false;
+  }
 }
 
 async function arDoGenerate() {
