@@ -3484,7 +3484,13 @@ async function diagTtAllDay(url, env) {
       out.created = made;
       const data = await ticktickApi(env, '/project/inbox/data');
       const t = ((data && data.tasks) || []).find((x) => String(x.id) === String(made.id));
-      out.readback = t ? { id: t.id, title: t.title, dueDate: t.dueDate || '', isAllDay: !!t.isAllDay, cairoTime: cairo(t.dueDate), repeatFlag: t.repeatFlag || '' } : null;
+      out.readback = t ? { id: t.id, title: t.title, dueDate: t.dueDate || '', startDate: (t.startDate === undefined ? 'undef' : t.startDate), isAllDay: !!t.isAllDay, cairoTime: cairo(t.dueDate), repeatFlag: t.repeatFlag || '' } : null;
+      if (url.searchParams.get('update') === '1' && made.id) {
+        await toolTickUpdateTask(env, { id: made.id, project_id: made.projectId, due: ttCairoToday() + 'T00:00:00+0000', allDay: true, repeat: 'daily' });
+        const data2 = await ticktickApi(env, '/project/inbox/data');
+        const t2 = ((data2 && data2.tasks) || []).find((x) => String(x.id) === String(made.id));
+        out.afterUpdate = t2 ? { dueDate: t2.dueDate || '', startDate: (t2.startDate === undefined ? 'undef' : t2.startDate), isAllDay: !!t2.isAllDay, cairoTime: cairo(t2.dueDate), repeatFlag: t2.repeatFlag || '' } : null;
+      }
       try { await ticktickApi(env, '/project/inbox/task/' + encodeURIComponent(made.id), { method: 'DELETE' }); out.deleted = true; } catch (e) { out.deleteError = String((e && e.message) || e); }
     }
   } catch (e) { out.error = String((e && e.message) || e); }
@@ -4692,8 +4698,9 @@ function ttHasTimeWords(userText) { return TT_TIME_WORDS.test(String(userText ||
 function ttDateOnly(due) {
   const d = String(due || '').trim();
   if (!d) return '';
-  /* TickTick: المهمة اللي من غير وقت = نص الليل UTC + isAllDay (مش ١٢:٠٠ ص بتوقيت القاهرة) */
-  return d.slice(0, 10) + 'T00:00:00+0000';
+  /* TickTick بياخد الساعة كما هي بتوقيت المستخدم ويخزنها UTC،
+     فـ+0200 = نص الليل بتوقيت القاهرة = التمثيل الصح للمهمة اللي من غير وقت (isAllDay=true). */
+  return d.slice(0, 10) + 'T00:00:00+0200';
 }
 
 function ttDueGuard(due, repeat, userText) {
@@ -4801,7 +4808,7 @@ async function ttStageUpdate(env, a, userText) {
   if (after.due && !ttHasTimeWords(userText)) {
     const oldT = String(cur.dueDate || '').slice(11, 16);
     const t0 = oldT || '00:00';
-    after.due = after.due.slice(0, 10) + 'T' + t0 + ':00' + (t0 === '00:00' ? '+0000' : '+0200');
+    after.due = after.due.slice(0, 10) + 'T' + t0 + ':00+0200';
   }
   return {
     kind: 'update', id: taskId, projectId: projectId, title: after.title || String(cur.title || ''),
