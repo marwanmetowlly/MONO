@@ -140,6 +140,16 @@ export default {
         if ((request.headers.get('Origin') || '') !== GOOGLE_APP_ORIGIN) return googleJson({ error: 'bad_origin' }, 403);
         return url.pathname === '/google/exchange' ? await googleExchange(request, env) : await googleRefresh(request, env);
       }
+      /* تشخيص داخلي: توليد لينك موافقة كانفا لإيميل معيّن (بسكرت الويبهوك) —
+         بيتنادى من غير توكن جوجل عشان نقدر نبعت اللينك لمروان يدوس عليه بنفسه. */
+      if (url.pathname === '/diag/canva-link') {
+        const k = url.searchParams.get('key') || '';
+        if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+        const em = String(url.searchParams.get('email') || envStr(env, 'ALLOWED_APP_EMAILS').split(',')[0] || '').trim().toLowerCase();
+        const st = await canvaStart(env, em);
+        return new Response(JSON.stringify(st.url ? { ok: true, email: em, url: st.url } : { ok: false, error: st.error || 'unknown' }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+      }
+
       /* تشخيص داخلي للميديا (POST، بسكرت الويبهوك) — للتأكد إن الصوت/الفيديو بيتقروا */
       if (url.pathname === '/diag/media') return await diagMedia(request, url, env);
       /* كانفا: رجوع الـOAuth من صفحة كانفا (مفتوح للتحويل بس، والحماية في الـstate) */
