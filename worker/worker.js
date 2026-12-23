@@ -209,6 +209,7 @@ export default {
       /* تشخيص داخلي: اختبار دورة مهمة TickTick كاملة */
       if (url.pathname === '/diag/tt-hist') return await diagTtHist(url, env);
       if (url.pathname === '/diag/mem') return await diagMem(request, url, env);
+      if (url.pathname === '/diag/tt-inbox') return await diagTtInbox(url, env);
       if (url.pathname === '/diag/tt-selftest') return await diagTtSelfTest(url, env);
       /* تشخيص داخلي: محاكاة رسالة كاملة من غير تليجرام (dry) */
       if (url.pathname === '/diag/sim') return await diagSim(request, url, env);
@@ -3348,6 +3349,27 @@ async function diagSim(request, url, env) {
   }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
+/* تشخيص داخلي: إضافة/قراءة/مسح مهمة في صندوق الوارد بتاريخ النهاردة */
+async function diagTtInbox(url, env) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  const out = {};
+  try {
+    const title = 'MONO INBOX TEST ' + Date.now();
+    const due = ttCairoToday() + 'T00:00:00+0200';
+    const made = await toolTickAddTask(env, { title: title, project: 'صندوق الوارد', due: due });
+    out.created = made;
+    const data = await ticktickApi(env, '/project/inbox/data');
+    const t = ((data && data.tasks) || []).find((x) => String(x.id) === String(made.id));
+    out.readback = t ? { id: t.id, title: t.title, dueDate: t.dueDate || '', projectId: t.projectId || '' } : null;
+    try {
+      await ticktickApi(env, '/project/inbox/task/' + encodeURIComponent(made.id), { method: 'DELETE' });
+      out.deleted = true;
+    } catch (e) { out.deleteError = String((e && e.message) || e); }
+  } catch (e) { out.error = String((e && e.message) || e); }
+  return new Response(JSON.stringify(out, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
 /* تشخيص داخلي: نافذة السياق + الملخص المتراكم (شات تجريبي، مش شات مروان) */
 async function diagMem(request, url, env) {
   const k = url.searchParams.get('key') || '';
@@ -4254,7 +4276,7 @@ function isYoutubeUrl(s) { const t = String(s || '').trim(); YT_RE.lastIndex = 0
 
 /* ---------- أدوات حقيقية: Trello + Pixabay (function calling) ---------- */
 const TOOL_ROUNDS_MAX = 6;                     // أقصى 4 دورات أدوات في الرسالة الواحدة (جيميل محتاجة بحث ← قراءة ← مسودة)
-const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيوصلك مرفق كفيديو، فمتستدعيش web_read عليه أبدًا واستخدم محتواه (الصوت والصورة) في الرد. لو مش شايف محتوى الفيديو لأي سبب، قول صريح: «مقدرتش أشوف الفيديو، وده اللي فهمته من العنوان والوصف بس» — ومتقولش أبدًا إنك شاهدت فيديو مش شايفه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.\n\nعندك كمان جيميل: gmail_inbox (الجديد/غير المقروء)، gmail_search، gmail_read (إيميل كامل + مرفقاته)، gmail_attachment، وgmail_draft. قاعدة صارمة: إنت مابتبعتش إيميل أبدًا ومتقولش إنك بعتت — كل اللي تعمله مسودة، وقبل ما تعملها اعرض النص على مروان واستنى موافقته. ولو مروان طلب ملف (PDF أو وورد أو إكسل أو بوربوينت)، استخدم make_file وحدد format. الملف بيتعمل عربي سليم (RTL) وبيتبعت في تيليجرام على طول. كل الصيغ بتاخد نفس النص المنظم (عنوان، سطر أرقام، أقسام بنقط)، ولو طلب أكتر من صيغة استدعي make_file مرة لكل صيغة. ومهام TickTick: ticktick_projects، ticktick_tasks، ticktick_find_task، ticktick_add_task، ticktick_update_task. قواعد إلزامية في TickTick: (١) ticktick_add_task وticktick_update_task بيعملوا معاينة بس — ممنوع تقول «عملت» أو «عدّلت» أو «ضفت» قبل ما مروان يدوس ✅. (٢) ممنوع تخترع تاريخ أو تكرار: لو مروان ماذكرش تاريخ ولا تكرار، سيب الحقل فاضي (إضافة: من غير تاريخ، تعديل: بيفضل زي ما هو). «النهاردة/اليوم» تتحسب بس لو هو قالها. (٣) مهمة متعلّمة ✅ مابتتلمسش خالص. (٤) لو أكتر من مهمة بنفس الاسم، اسأل سؤال واحد وأنهي واحدة — ممنوع تخمّن. (٥) مفيش مسح ولا نقل ولا رجوع من غير أمر صريح منه، ومفيش أدوات للكلام ده أصلاً. (٦) لو فيه معاينة معلّقة ومروان قال «عدّل» أو «غيّر كذا» من غير ما يكرر المهام: المعاينة نفسها هي المرجع — استخدم ticktick_pending_get، وبعدين عدّل بنفس أسماء المهام (نفس الاسم بيستبدل البند) أو اشيل بند بـticktick_pending_drop. ممنوع تقول «ماشي» من غير ما تعدّل فعلاً، وممنوع تطلب منه يبعت المهام تاني. قاعدة صارمة: لو مروان طلب يعدّل مهمة موجودة (يخليها يومية، يغيّر موعدها، ينقلها لمشروع) استخدم ticktick_update_task على نفس المهمة — ممنوع تعمل نسخة جديدة بـticktick_add_task. ولو فيه أكتر من مهمة بنفس الاسم أو مش واضح أنهي مهمة يقصدها، اسأله قبل أي تعديل. ولو قال «اليوم» أو «Today» من غير ما يسمّي قايمة، حطها في Inbox وخلي due النهاردة — كده تظهر في Today. ومتحطش مهمة في مشروع من عندك من غير ما يقول.\nودرايف: drive_find (بحث/قايمة) وdrive_read (قراءة) وdrive_send (تنزيل وتبعته في تيليجرام) وdrive_upload (رفع ملف جديد). قواعد صارمة على درايف: ممنوع تمسح أي ملف، وممنوع تعدّل أو تكتب فوق ملف موجود — الرفع ملف جديد بس، ولو في ملف بنفس الاسم قول لمروان يختار اسم تاني. ممنوع تغيّر صلاحيات أو تشارك أي ملف، ومتقولش إنك عملت أي حاجة من دي. لو أي أداة جيميل/درايف رجّعت خطأ صلاحية أو تفعيل، قول لمروان إنه محتاج يفتح /auth (أو لينك التفعيل اللي رجع) وكمل عادي.';
+const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيوصلك مرفق كفيديو، فمتستدعيش web_read عليه أبدًا واستخدم محتواه (الصوت والصورة) في الرد. لو مش شايف محتوى الفيديو لأي سبب، قول صريح: «مقدرتش أشوف الفيديو، وده اللي فهمته من العنوان والوصف بس» — ومتقولش أبدًا إنك شاهدت فيديو مش شايفه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.\n\nعندك كمان جيميل: gmail_inbox (الجديد/غير المقروء)، gmail_search، gmail_read (إيميل كامل + مرفقاته)، gmail_attachment، وgmail_draft. قاعدة صارمة: إنت مابتبعتش إيميل أبدًا ومتقولش إنك بعتت — كل اللي تعمله مسودة، وقبل ما تعملها اعرض النص على مروان واستنى موافقته. ولو مروان طلب ملف (PDF أو وورد أو إكسل أو بوربوينت)، استخدم make_file وحدد format. الملف بيتعمل عربي سليم (RTL) وبيتبعت في تيليجرام على طول. كل الصيغ بتاخد نفس النص المنظم (عنوان، سطر أرقام، أقسام بنقط)، ولو طلب أكتر من صيغة استدعي make_file مرة لكل صيغة. ومهام TickTick: ticktick_projects، ticktick_tasks، ticktick_find_task، ticktick_add_task، ticktick_update_task. قواعد إلزامية في TickTick: (١) ticktick_add_task وticktick_update_task بيعملوا معاينة بس — ممنوع تقول «عملت» أو «عدّلت» أو «ضفت» قبل ما مروان يدوس ✅. (٢) ممنوع تخترع تاريخ أو تكرار: لو مروان ماذكرش تاريخ ولا تكرار، سيب الحقل فاضي (إضافة: من غير تاريخ، تعديل: بيفضل زي ما هو). «النهاردة/اليوم» تتحسب بس لو هو قالها. (٣) مهمة متعلّمة ✅ مابتتلمسش خالص. (٤) لو أكتر من مهمة بنفس الاسم، اسأل سؤال واحد وأنهي واحدة — ممنوع تخمّن. (٥) مفيش مسح ولا نقل ولا رجوع من غير أمر صريح منه، ومفيش أدوات للكلام ده أصلاً. (٦) «قائمة اليوم» أو «اليوم» أو «Today» = تاريخ النهاردة (due = النهاردة) والقايمة Inbox، لأن «اليوم» فلتر مش قايمة. «صندوق الوارد» أو «Inbox» = القايمة Inbox. (٧) لو فيه معاينة معلّقة ومروان قال «عدّل» أو «غيّر كذا» من غير ما يكرر المهام: المعاينة نفسها هي المرجع — استخدم ticktick_pending_get، وبعدين عدّل بنفس أسماء المهام (نفس الاسم بيستبدل البند) أو اشيل بند بـticktick_pending_drop. ممنوع تقول «ماشي» من غير ما تعدّل فعلاً، وممنوع تطلب منه يبعت المهام تاني. قاعدة صارمة: لو مروان طلب يعدّل مهمة موجودة (يخليها يومية، يغيّر موعدها، ينقلها لمشروع) استخدم ticktick_update_task على نفس المهمة — ممنوع تعمل نسخة جديدة بـticktick_add_task. ولو فيه أكتر من مهمة بنفس الاسم أو مش واضح أنهي مهمة يقصدها، اسأله قبل أي تعديل. ولو قال «اليوم» أو «Today» من غير ما يسمّي قايمة، حطها في Inbox وخلي due النهاردة — كده تظهر في Today. ومتحطش مهمة في مشروع من عندك من غير ما يقول.\nودرايف: drive_find (بحث/قايمة) وdrive_read (قراءة) وdrive_send (تنزيل وتبعته في تيليجرام) وdrive_upload (رفع ملف جديد). قواعد صارمة على درايف: ممنوع تمسح أي ملف، وممنوع تعدّل أو تكتب فوق ملف موجود — الرفع ملف جديد بس، ولو في ملف بنفس الاسم قول لمروان يختار اسم تاني. ممنوع تغيّر صلاحيات أو تشارك أي ملف، ومتقولش إنك عملت أي حاجة من دي. لو أي أداة جيميل/درايف رجّعت خطأ صلاحية أو تفعيل، قول لمروان إنه محتاج يفتح /auth (أو لينك التفعيل اللي رجع) وكمل عادي.';
 
 const TOOL_DECLS = [
   { name: 'trello_boards', description: 'بوردات Trello المفتوحة في حساب مروان.', parameters: { type: 'OBJECT', properties: {} } },
@@ -4498,14 +4520,22 @@ async function ttPendClear(env, chatId) {
   try { await env.MONO_KV.delete(TT_PEND_KEY(chatId)); } catch (e) {}
 }
 
+/* صندوق الوارد مش بيظهر في /project (قايمة افتراضية في TickTick) — الـid بتاعه الحرفي «inbox» */
+const TT_INBOX = { id: 'inbox', name: 'صندوق الوارد' };
+function ttIsInboxName(v) {
+  const s = tickNorm(String(v || ''));
+  return !!s && (/^(inbox|صندوق الوارد|الوارد|صندوق وارد)$/.test(s) || s === 'inbox');
+}
 async function ttResolveProject(env, a) {
+  const want = String(a.project || 'Inbox').trim();
   const projects = await toolTickProjects(env);
-  const s = String(a.project || 'Inbox').trim().toLowerCase();
-  const p = projects.projects.find((x) => x.id === a.project)
+  const s = want.toLowerCase();
+  const p = projects.projects.find((x) => x.id === want)
     || projects.projects.find((x) => String(x.name || '').toLowerCase() === s)
     || projects.projects.filter((x) => String(x.name || '').toLowerCase().includes(s))[0];
-  if (!p) throw new Error('مش لاقي مشروع بالاسم: ' + a.project + '. المتاح: ' + projects.projects.map((x) => x.name).join(' / '));
-  return p;
+  if (p) return p;
+  if (ttIsInboxName(want)) return TT_INBOX;
+  throw new Error('مش لاقي مشروع بالاسم: ' + want + '. المتاح: ' + projects.projects.map((x) => x.name).join(' / '));
 }
 
 async function ttStageAdd(env, a, userText) {
@@ -4596,6 +4626,9 @@ function ttPreviewText(items) {
       lines.push('   القايمة: ' + (it.project || '—'));
       lines.push('   التاريخ: ' + ttDueLabel(it.due));
       lines.push('   التكرار: ' + ttRepeatLabel(it.repeat));
+      const isToday = String(it.due || '').slice(0, 10) === ttCairoToday();
+      const isInbox = ttIsInboxName(it.project || '') || String(it.projectId || '') === 'inbox';
+      if (isToday || isInbox) lines.push('   هتظهر في: ' + [isToday ? 'اليوم' : '', isInbox ? 'صندوق الوارد' : ''].filter(Boolean).join(' + '));
     } else {
       lines.push(n + 'تعديل مهمة: «' + it.before.title + '»' + (it.project ? ' — ' + it.project : ''));
       if (it.after.title && it.after.title !== it.before.title) lines.push('   الاسم: ' + it.before.title + ' ← ' + it.after.title);
@@ -5105,6 +5138,7 @@ async function toolTickAddTask(env, a) {
     const p = projects.projects.find((x) => x.id === a.project) || projects.projects.find((x) => String(x.name || '').toLowerCase() === s)
       || projects.projects.filter((x) => String(x.name || '').toLowerCase().includes(s))[0];
     if (p) projectId = p.id;
+    else if (ttIsInboxName(a.project || 'Inbox')) projectId = TT_INBOX.id;
     else throw new Error('مش لاقي مشروع بالاسم: ' + a.project + '. المتاح: ' + projects.projects.map((x) => x.name).join(' / '));
   }
   const body = { title, projectId };
