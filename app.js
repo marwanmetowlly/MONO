@@ -72,7 +72,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '185';
+const APP_V = '186';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -559,14 +559,16 @@ function voiceRows(sel) {
   const devG = n => (/\bfemale\b/i.test(n) ? 'أنثى' : (/\bmale\b/i.test(n) ? 'ذكر' : ''));
   /* kind: 'free' = مجاني بالكامل · 'paid' = محتاج رصيد */
   const badge = k => k === 'paid' ? '<span class="vbadge paid">بالرصيد</span>' : '<span class="vbadge free">مجاني</span>';
-  const row = (value, name, meta, on, kind) => `<button type="button" class="vrow${on ? ' on' : ''}" data-act="pickVoice" data-v="${esc(value)}">` +
+  const row = (value, name, meta, on, kind, off) => (off
+    ? `<div class="vrow off" aria-disabled="true">`
+    : `<button type="button" class="vrow${on ? ' on' : ''}" data-act="pickVoice" data-v="${esc(value)}">`) +
     `<span class="vtxt"><span class="vline"><span class="vname">${esc(name)}</span>${kind ? badge(kind) : ''}</span>${meta ? `<span class="vmeta">${esc(meta)}</span>` : ''}</span>` +
-    `<span class="vchk" aria-hidden="true">✓</span></button>`;
+    `<span class="vchk" aria-hidden="true">✓</span>${off ? '</div>' : '</button>'}`;
   const head = t => `<div class="vgroup">${esc(t)}</div>`;
   const sub = t => `<div class="vsub">${esc(t)}</div>`;
   const f = (vFilter === 'free') ? 'free' : ((vFilter === 'paid' || vFilter === 'gm' || vFilter === 'dev') ? 'paid' : 'all');
 
-  const gmCount = hasGmKey ? (libVoices.length || pre.length) : 0;
+  const gmCount = (libVoices.length || pre.length);   /* بتتعرض دايماً، بس مقفولة لحد ما يربط جوجل */
   const nFree = ar.length + other.length + 1;   /* +1 = صوت جهازك التلقائي */
   const nPaid = elVoices.length + gmCount;
   const sum = '';   /* الأرقام بقت على التبويبات نفسها — مش محتاجين سطر تاني */
@@ -578,9 +580,11 @@ function voiceRows(sel) {
   const noDevMsg = ssOK()
     ? '<div class="vgroup">المتصفح ده مش بيوري أصوات الجهاز. اختار «صوت جهازك» التلقائي — بيشتغل عادي، ودوس «جرّب الصوت» تسمعه.</div>'
     : '<div class="vgroup">المتصفح ده مش بيدعم صوت الجهاز خالص. افتح MONO من Chrome أو Safari.</div>';
-  const gmRows = !hasGmKey ? '' : (libVoices.length
-    ? libVoices.map(v => row('gm:' + v.id, v.name, vMeta(vG(v.gender) || VG_UNK, vLang(v.lang || 'ar-EG')), ('gm:' + v.id) === sel, 'paid')).join('')
-    : pre.map(v => row('gm:' + v[0], v[0], vMeta(vG(preG[v[0]]) || VG_UNK, 'متعدد اللغات'), ('gm:' + v[0]) === sel, 'paid')).join(''));
+  const preGenderOf = id => vG(preG[id]) || (typeof GM_F !== 'undefined' && GM_F.indexOf(id) !== -1 ? 'ست' : '') ||
+    (typeof GM_M !== 'undefined' && GM_M.indexOf(id) !== -1 ? 'راجل' : '') || VG_UNK;
+  const gmRows = libVoices.length
+    ? libVoices.map(v => row('gm:' + v.id, v.name, vMeta(vG(v.gender) || VG_UNK, vLang(v.lang || 'ar-EG')), ('gm:' + v.id) === sel, 'paid', !hasGmKey)).join('')
+    : pre.map(v => row('gm:' + v[0], v[0], vMeta(preGenderOf(v[0]), 'متعدد اللغات'), ('gm:' + v[0]) === sel, 'paid', !hasGmKey)).join('');
 
   /* تبويب المجاني: صوت جهازك التلقائي + أصوات المتصفح */
   if (f === 'free') {
@@ -590,11 +594,8 @@ function voiceRows(sel) {
   /* تبويب بالرصيد: Gemini (رصيد بيتجدد) + أصوات الشغل */
   if (f === 'paid') {
     let body = sub('الأصوات دي بتستهلك رصيد بيتجدد — مش مجانية.');
-    if (!hasGmKey) {
-      body += '<div class="vgroup">مفيش أصوات بالرصيد ظاهرة دلوقتي: أصوات Gemini محتاجة تربط حساب جوجل من الإعدادات — أول ما تربطه هتلاقي ' + pre.length + ' صوت هنا.</div>';
-    } else {
-      body += gmRows ? head('Gemini — رصيد بيتجدد') + gmRows : '<div class="vgroup">Gemini لسه بيحمّل الأصوات… اقفل النافذة وافتحها تاني.</div>';
-    }
+    if (!hasGmKey) body += '<div class="vgroup">دول ' + (libVoices.length || pre.length) + ' صوت Gemini — كلهم بالرصيد. بيتفعّلوا بعد ما تربط حساب جوجل من الإعدادات.</div>';
+    body += gmRows ? head('Gemini — بالرصيد') + gmRows : '<div class="vgroup">Gemini لسه بيحمّل الأصوات… اقفل النافذة وافتحها تاني.</div>';
     if (elVoices.length) {
       body += head('أصوات الشغل — رصيد بيتجدد') + elVoices.map(v => {
         const bits = String(v.name || '').split(' — ');
@@ -606,7 +607,7 @@ function voiceRows(sel) {
 
   /* تبويب الكل: مجاني وبالرصيد مع بعض */
   let agents = '';
-  if (hasGmKey) agents += sub('Gemini — بالرصيد (بيتجدد)') + gmRows;
+  if (gmRows) agents += sub(hasGmKey ? 'Gemini — بالرصيد (بيتجدد)' : 'Gemini — بالرصيد (بيتفعّل بعد ربط جوجل)') + gmRows;
   if (devRows) agents += sub('من المتصفح — مجاني وشغال دايماً') + devRows;
   if (agents) agents = head('أصوات الوكلاء') + agents;
   let work = '';
