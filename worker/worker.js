@@ -2619,7 +2619,22 @@ async function replyTo(env, chatId, userText, media) {
     answer = answer.replace(MOOD_TAG, '').replace(/\n{3,}/g, '\n\n').trim();
   }
 
+  /* تنضيف الرد: لو المعاينة المعلّقة كلها في قايمة واحدة، ممنوع الرد يذكر قايمة تانية */
   if (!failed) {
+    try {
+      const pendA = await ttPendGet(env, chatId);
+      const its = (pendA && Array.isArray(pendA.items)) ? pendA.items : [];
+      const want = Array.from(new Set(its.map((x) => String(x.project || '')).filter(Boolean)));
+      if (want.length === 1) {
+        const ps = await toolTickProjects(env);
+        for (const pr of ps.projects) {
+          const nm = String(pr.name || '').trim();
+          if (!nm || nm === want[0] || want[0].includes(nm)) continue;
+          if (answer.includes(nm)) answer = answer.split(nm).join(want[0]);
+        }
+        if (String(want[0]).indexOf('صندوق') === 0 && answer.includes('Inbox')) answer = answer.split('Inbox').join(want[0]);
+      }
+    } catch (e) {}
     history.push({ role: 'model', text: String(answer).slice(0, HISTORY_MSG_MAX) });
     history = await trimHistory(env, chatId, history);
   }
