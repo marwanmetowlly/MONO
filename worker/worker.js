@@ -18,8 +18,9 @@
  *   mem:<id>   الذاكرة الطويلة {notes: [...], summary: "..."}
  */
 
-const HISTORY_LIMIT = 30;                  // آخر 30 رسالة (نصها الكامل) بتروح للموديل
+const HISTORY_LIMIT = 40;                  // آخر 40 رسالة (نصها الكامل) بتروح للموديل
 const HISTORY_MSG_MAX = 6000;              // سقف لكل رسالة عشان الرسالة الطويلة متاكلش السياق كله
+const DIGEST_MAX = 3000;                   // ملخص آلي مختصر للأقدم من الـ40 رسالة (من غير أي نداء موديل)
 const TG_MAX = 4000;                       // أقل من حد تيليجرام (4096) عشان الأمان
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 /* سلسلة بدائل: لو الموديل وقع (ضغط/غير متاح) أو رفض يقرا الميديا، بنكمل بغيره بدل ما نقف.
@@ -27,6 +28,30 @@ const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const MODEL_CHAIN = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-helium'];
 const MEDIA_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash'];
 const KV_KEY = (chatId) => 'chat:' + chatId;
+const DIGEST_KEY = (chatId) => 'chat:digest:' + chatId;
+
+/* سطر ملخص لرسالة خرجت من نافذة السياق الكاملة — بدون أي نداء موديل (توفير للتوكنز) */
+function digestOf(m) {
+  const t = String((m && m.text) || '').replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  return (m && m.role === 'model' ? '· ' : '• ') + t.slice(0, (m && m.role === 'model') ? 120 : 220);
+}
+
+/* بيقصّ الهيستوري على آخر HISTORY_LIMIT رسالة، والقديم بيتحول لملخص متراكم في KV */
+async function trimHistory(env, chatId, history) {
+  const arr = Array.isArray(history) ? history : [];
+  if (arr.length <= HISTORY_LIMIT) return arr;
+  const dropped = arr.slice(0, arr.length - HISTORY_LIMIT);
+  try {
+    const key = DIGEST_KEY(chatId);
+    let digest = (await env.MONO_KV.get(key)) || '';
+    const add = dropped.map(digestOf).filter(Boolean).join('\n');
+    digest = (digest ? digest + '\n' : '') + add;
+    if (digest.length > DIGEST_MAX) digest = digest.slice(digest.length - DIGEST_MAX);
+    await env.MONO_KV.put(key, digest);
+  } catch (e) {}
+  return arr.slice(-HISTORY_LIMIT);
+}
 const MEM_KEY = (chatId) => 'mem:' + chatId;
 const AGENT_KEY = (chatId) => 'agent:' + chatId;
 
@@ -100,6 +125,7 @@ const PERSONA_RULES = `قواعد الرد:
 - ممنوع تقول «هعمل» أو «ثواني ويكونوا عندك» من غير ما تستدعي الأداة فعلاً في نفس الرد. لو محتاج أداة، استدعيها قبل ما ترد، وبعدها قول اللي حصل.
 - متخترعش أرقام ولا مصادر ولا مواعيد. لو مش متأكد قول إنك مش متأكد.
 - ممنوع تقول «تمام» أو «ماشي» أو «عملت» على حاجة مش قادر تنفذها أو مش شايفها. لو مش فاهم هو بيشاور على إيه، اسأل سؤال واحد: «تقصد إيه بالظبط؟» — وبعدها نفّذ.
+- قبل ما ترد، راجع تفاصيل المحادثة (الأسماء، الأرقام، التواريخ، القوائم، الشروط) واستخدمها زي ما هي. لو التفصيلة موجودة في السياق أو في ملخص المحادثة، استخدمها ومتسألش عنها تاني.
 - متكتبش Markdown (نجوم وشرط ومائل) - تليجرام هنا بيعرضه نص عادي. اكتب سطور عادية، والنقط بالشرطة.
 - متقولش اسم موديل أو مزوّد.`;
 
@@ -2513,7 +2539,7 @@ async function replyTo(env, chatId, userText, media) {
   for (const y of youtubeUrls(userText)) mediaParts.push({ fileData: { fileUri: y } });
 
   history.push({ role: 'user', text: String(userText || '').slice(0, HISTORY_MSG_MAX) });
-  history = history.slice(-HISTORY_LIMIT);
+  history = await trimHistory(env, chatId, history);
 
   tg(env, 'sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
 
@@ -2540,8 +2566,8 @@ async function replyTo(env, chatId, userText, media) {
   }
 
   if (!failed) {
-    history.push({ role: 'model', text: answer });
-    history = history.slice(-HISTORY_LIMIT);
+    history.push({ role: 'model', text: String(answer).slice(0, HISTORY_MSG_MAX) });
+    history = await trimHistory(env, chatId, history);
   }
   await kvPut(env, key, JSON.stringify(history));   // كتابة رقم ١
 
@@ -3471,6 +3497,11 @@ async function geminiReply(env, history, mem, appMem, agent, chatId, mediaParts)
         '\nلو رسالته الجديدة بتعدّل في المعاينة دي، عدّل نفس البنود: نفس الاسم بيستبدل البند، وticktick_pending_drop بيشيل بند برقمه، وticktick_pending_get بيرجّع البنود بأرقامها. متطلبش منه يبعت المهام تاني.';
     }
   } catch (e) {}
+  /* ملخص الأقدم من نافذة السياق: عشان التفاصيل القديمة تفضل موجودة */
+  try {
+    const dg = await env.MONO_KV.get(DIGEST_KEY(chatId));
+    if (dg && String(dg).trim()) system += '\n\nملخص المحادثة الأقدم (مختصر آلي من كلامنا السابق):\n' + String(dg).slice(-DIGEST_MAX);
+  } catch (e) {}
   const block = memoryBlock(mem);
   if (block) system += '\n\n' + block;
   if (appMem && appMem.ok && appMem.text && appMem.project) {
@@ -3564,7 +3595,7 @@ function toContents(history) {
 
 function friendlyError(e) {
   const status = e && e.status;
-  if (status === 429) return 'وصلنا لحد الاستخدام المجاني عند Gemini دلوقتي (429)، فالرسالة دي — وأي فيديو أو لينك فيها — مقرتهاش. الحصة اليومية بترجع ١٠ الصبح بتوقيت القاهرة.';
+  if (status === 429) return 'الحصة المجانية بتاعة Gemini خلصت دلوقتي (429)، فالرسالة دي — وأي فيديو أو لينك فيها — مقرتهاش. الحصة بتتجدد ١٠ الصبح بتوقيت القاهرة، وبعدها ابعتلي تاني. ملاحظة: الذاكرة الطويلة بتاكل من نفس الحصة، فلو الحصة قربت تخلص قلّلي الشغل الطويل شوية.';
   if (status === 401 || status === 403) return 'مفتاح Gemini مرفوض. راجع GEMINI_API_KEY في إعدادات الـWorker.';
   if (status === 404) return 'اسم الموديل مش موجود عند Gemini. غيّر GEMINI_MODEL (مثلاً gemini-3.6-flash).';
   return 'معلش، مردش عليك: ' + ((e && e.message) || 'خطأ غير معروف');
