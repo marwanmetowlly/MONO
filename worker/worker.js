@@ -95,6 +95,7 @@ const PERSONA_RULES = `قواعد الرد:
 - انت شايف الصور والفيديو والفويس اللي مروان بيبعتها هنا في تليجرام: بتوصلك كمرفق مع الرسالة وبتقراها عادي. عمرك ما تقول «أنا مش بقدر أشوف الصور» — لو مرفق مش راضي يوصلك قول «المرفق ده ماجاش» واسأله يبعته تاني، ولو شايفه اقراه وعلق على اللي فيه.
 - الشغل الطويل بس (ملف كبير، كود، بحث طويل) قول له إنه محتاج تجهيز في تطبيق MONO نفسه.
 - لو ناقصك حاجة عشان ترد صح، اسأل سؤال واحد بس.
+- ممنوع تقول «هعمل» أو «ثواني ويكونوا عندك» من غير ما تستدعي الأداة فعلاً في نفس الرد. لو محتاج أداة، استدعيها قبل ما ترد، وبعدها قول اللي حصل.
 - متخترعش أرقام ولا مصادر ولا مواعيد. لو مش متأكد قول إنك مش متأكد.
 - متكتبش Markdown (نجوم وشرط ومائل) - تليجرام هنا بيعرضه نص عادي. اكتب سطور عادية، والنقط بالشرطة.
 - متقولش اسم موديل أو مزوّد.`;
@@ -150,6 +151,10 @@ export default {
         return new Response(JSON.stringify(st.url ? { ok: true, email: em, url: st.url } : { ok: false, error: st.error || 'unknown' }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
       }
 
+      /* تشخيص داخلي: اختبار دورة مهمة TickTick كاملة */
+      if (url.pathname === '/diag/tt-selftest') return await diagTtSelfTest(url, env);
+      /* تشخيص داخلي: محاكاة رسالة كاملة من غير تليجرام (dry) */
+      if (url.pathname === '/diag/sim') return await diagSim(request, url, env);
       /* تشخيص داخلي: حالة ربط كانفا لإيميل (من غير أي توكنز) */
       if (url.pathname === '/diag/canva-status') {
         const k = url.searchParams.get('key') || '';
@@ -1467,7 +1472,8 @@ async function onWebhook(request, env, ctx) {
     return text('ok', 200);
   }
 
-  const msg = update && update.message;
+  /* مش message بس: التعديلات (edited_message) كانت بتتبلع في صمت */
+  const msg = update && (update.message || update.edited_message);
   if (!msg || !msg.chat || msg.from && msg.from.is_bot) return text('ok', 200);
 
   const chatId = String(msg.chat.id);
@@ -1482,6 +1488,20 @@ async function onWebhook(request, env, ctx) {
   }
   if (chatId !== String(env.ALLOWED_CHAT_ID).trim()) return text('ok', 200); // حد تاني: نتجاهله تمامًا
 
+  /* لوج مؤقت: شكل الـupdate بس (نوع الحقول وأطوال النص، من غير محتوى) */
+  try {
+    console.log('[update]', JSON.stringify({
+      keys: Object.keys(update || {}),
+      msgKeys: Object.keys(msg || {}),
+      textLen: typeof msg.text === 'string' ? msg.text.length : -1,
+      capLen: typeof msg.caption === 'string' ? msg.caption.length : -1,
+      mediaGroup: msg.media_group_id ? 1 : 0,
+      hasPhoto: Array.isArray(msg.photo) ? msg.photo.length : 0,
+      forward: msg.forward_origin ? 1 : 0,
+      replyTo: msg.reply_to_message ? 1 : 0,
+      edited: update.edited_message ? 1 : 0
+    }));
+  } catch (e) {}
   const raw = typeof msg.text === 'string' ? msg.text : (typeof msg.caption === 'string' ? msg.caption : '');
   const media = tgMedia(msg);                    // صورة/فيديو/فويس/ملف — أو null
 
@@ -1512,7 +1532,12 @@ async function onWebhook(request, env, ctx) {
   }
 
   // الشغل الحقيقي بعد ما نرجّع 200 لتيليجرام (مفيش timeout ولا retry)
-  ctx.waitUntil(replyTo(env, chatId, raw.trim(), media));
+  ctx.waitUntil(replyTo(env, chatId, raw.trim(), media).catch(async (e) => {
+    /* أي خطأ قبل ما نوصل لمرحلة الرد كان بيضيع الرسالة في صمت — دلوقتي بيتسجل وبيتبعت لمروان */
+    const why = String((e && e.message) || e || 'unknown');
+    try { console.error('[reply-fail]', why.slice(0, 300)); } catch (er) {}
+    try { await tg(env, 'sendMessage', { chat_id: chatId, text: 'حصل خطأ داخلي وأنا بقرا الرسالة دي: ' + why.slice(0, 160) }); } catch (er) {}
+  }));
   return text('ok', 200);
 }
 
@@ -3202,14 +3227,99 @@ async function diagMedia(request, url, env) {
   return new Response(JSON.stringify(out, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
+/* تشخيص داخلي: بيشغّل نفس مسار الرد على رسالة (من غير تليجرام ومن غير كتابة) */
+async function diagSim(request, url, env) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  if (request.method !== 'POST') return text('method_not_allowed', 405);
+  let body = {};
+  try { body = await request.json(); } catch (e) { body = {}; }
+  const chatId = String(body.chat || envStr(env, 'ALLOWED_CHAT_ID'));
+  const text0 = String(body.text || '');
+  if (!text0) return text('empty text', 400);
+  const withHistory = body.history !== false;
+  let history = [];
+  if (withHistory) { try { history = (await env.MONO_KV.get(KV_KEY(chatId), 'json')) || []; } catch (e) { history = []; } }
+  if (!Array.isArray(history)) history = [];
+  const mem = await loadMemory(env, chatId);
+  const appMem = await getAppMemory(env, chatId);
+  const agent = await loadAgent(env, chatId);
+  history.push({ role: 'user', text: text0 });
+  history = history.slice(-HISTORY_LIMIT);
+  DRY_TOOLS = true;
+  DRY_CALLS = [];
+  const t0 = Date.now();
+  let answer = '', error = '';
+  try { answer = await geminiReply(env, history, mem, appMem, agent, chatId, []); }
+  catch (e) { error = String((e && e.message) || e); }
+  const calls = DRY_CALLS.slice();
+  DRY_TOOLS = false;
+  return new Response(JSON.stringify({
+    ok: !error, ms: Date.now() - t0, text_len: text0.length, lines: text0.split('\n').length,
+    reply: String(answer).slice(0, 1200), error: error.slice(0, 300), tool_calls: calls
+  }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
+/* تشخيص داخلي: اختبار دورة كاملة لمهمة TickTick (إنشاء → تحويل لتكرار يومي → قراءة → مسح) */
+async function diagTtSelfTest(url, env) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  const out = {};
+  try {
+    const projects = await toolTickProjects(env);
+    const p0 = projects.projects.find((x) => tickNorm(x.name).includes('personal')) || projects.projects[0];
+    out.project = p0 && p0.name;
+    try {
+      const stale = await toolTickFindTask(env, 'MONO TEST');
+      for (const t of (stale.tasks || [])) {
+        try { await ticktickApi(env, '/project/' + encodeURIComponent(t.projectId) + '/task/' + encodeURIComponent(t.id), { method: 'DELETE' }); } catch (e) {}
+      }
+      out.cleaned = (stale.tasks || []).length;
+    } catch (e) {}
+    const title = 'MONO TEST ' + Date.now();
+    const created = await toolTickAddTask(env, { title: title, project_id: p0.id });
+    out.created = created;
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+    const upd = await toolTickUpdateTask(env, { id: created.id, project_id: created.projectId, repeat: 'daily', due: today + 'T09:00:00+0200' });
+    out.updated = upd;
+    const raw = await ticktickApi(env, '/project/' + encodeURIComponent(p0.id) + '/task/' + encodeURIComponent(created.id));
+    out.readback = { id: raw && raw.id, title: raw && raw.title, dueDate: raw && raw.dueDate, repeatFlag: raw && raw.repeatFlag };
+    try { await ticktickApi(env, '/project/' + encodeURIComponent(p0.id) + '/task/' + encodeURIComponent(created.id), { method: 'DELETE' }); out.deleted = true; }
+    catch (e) { out.deleted = false; out.deleteError = String((e && e.message) || e); }
+    out.ok = !!(out.readback && out.readback.repeatFlag);
+  } catch (e) {
+    out.ok = false;
+    out.error = String((e && e.message) || e);
+  }
+  return new Response(JSON.stringify(out, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
+/* تشخيص داخلي (بسكرت الويبهوك): آخر رسايل الشات من KV — للتشخيص المؤقت */
+async function diagChat(url, env) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  const chatId = url.searchParams.get('chat') || envStr(env, 'ALLOWED_CHAT_ID');
+  let hist = [];
+  try { hist = (await env.MONO_KV.get(KV_KEY(chatId), 'json')) || []; } catch (e) { hist = []; }
+  const n = Math.max(1, Math.min(20, Number(url.searchParams.get('n') || 8)));
+  const rows = (Array.isArray(hist) ? hist : []).slice(-n).map((m) => ({ role: m && m.role, len: String((m && m.text) || '').length, text: String((m && m.text) || '').slice(0, 500) }));
+  return new Response(JSON.stringify({ chat: chatId, total: (hist || []).length, rows: rows }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
 /* تشخيص داخلي (بسكرت الويبهوك): مشاريع TickTick + بحث عن مهمة — قراءة بس */
 async function diagTicktick(url, env) {
   const k = url.searchParams.get('key') || '';
   if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
   const q = url.searchParams.get('q') || '';
+  const proj = url.searchParams.get('proj') || '';
   try {
     const projects = await toolTickProjects(env);
     const out = { projects: projects.projects };
+    if (proj) {
+      const p0 = projects.projects.find((x) => x.id === proj) || projects.projects.find((x) => x.name.includes(proj));
+      try { out.raw = { project: p0 && p0.name, tasks: ((await ticktickApi(env, '/project/' + encodeURIComponent(p0 ? p0.id : proj) + '/data')) || {}).tasks || [] }; }
+      catch (e) { out.rawError = String((e && e.message) || e); }
+    }
     if (q) out.found = await toolTickFindTask(env, q);
     return new Response(JSON.stringify(out, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
   } catch (e) {
@@ -3308,6 +3418,14 @@ async function geminiReply(env, history, mem, appMem, agent, chatId, mediaParts)
   let system = agent && agent.name ? agentSystem(agent) : PERSONA;
   system += MOOD_HINT;
   system += TOOLS_HINT;
+  /* التاريخ الحالي: من غيره الموديل كان بيخمّن تواريخ قديمة */
+  try {
+    const now = new Date();
+    const isoToday = now.toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+    const human = now.toLocaleDateString('ar-EG', { timeZone: 'Africa/Cairo', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const hm = now.toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
+    system += '\n\nالتاريخ دلوقتي: ' + isoToday + ' (' + human + ') والساعة ' + hm + ' بتوقيت القاهرة. أي «النهاردة» أو «اليوم» أو «بكرة» بتتحسب من التاريخ ده. مهمة يومية = due النهاردة + تكرار daily، ومتستخدمش أي تاريخ قديم شفته في المحادثة.';
+  } catch (e) {}
   const block = memoryBlock(mem);
   if (block) system += '\n\n' + block;
   if (appMem && appMem.ok && appMem.text && appMem.project) {
@@ -3995,8 +4113,8 @@ function youtubeUrls(text) {
 function isYoutubeUrl(s) { const t = String(s || '').trim(); YT_RE.lastIndex = 0; const m = t.match(YT_RE); return !!(m && m.length); }
 
 /* ---------- أدوات حقيقية: Trello + Pixabay (function calling) ---------- */
-const TOOL_ROUNDS_MAX = 4;                     // أقصى 4 دورات أدوات في الرسالة الواحدة (جيميل محتاجة بحث ← قراءة ← مسودة)
-const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيوصلك مرفق كفيديو، فمتستدعيش web_read عليه أبدًا واستخدم محتواه (الصوت والصورة) في الرد. لو مش شايف محتوى الفيديو لأي سبب، قول صريح: «مقدرتش أشوف الفيديو، وده اللي فهمته من العنوان والوصف بس» — ومتقولش أبدًا إنك شاهدت فيديو مش شايفه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.\n\nعندك كمان جيميل: gmail_inbox (الجديد/غير المقروء)، gmail_search، gmail_read (إيميل كامل + مرفقاته)، gmail_attachment، وgmail_draft. قاعدة صارمة: إنت مابتبعتش إيميل أبدًا ومتقولش إنك بعتت — كل اللي تعمله مسودة، وقبل ما تعملها اعرض النص على مروان واستنى موافقته. ولو مروان طلب ملف (PDF أو وورد أو إكسل أو بوربوينت)، استخدم make_file وحدد format. الملف بيتعمل عربي سليم (RTL) وبيتبعت في تيليجرام على طول. كل الصيغ بتاخد نفس النص المنظم (عنوان، سطر أرقام، أقسام بنقط)، ولو طلب أكتر من صيغة استدعي make_file مرة لكل صيغة. ومهام TickTick: ticktick_projects، ticktick_tasks، ticktick_find_task، ticktick_add_task، ticktick_update_task. قاعدة صارمة: لو مروان طلب يعدّل مهمة موجودة (يخليها يومية، يغيّر موعدها، ينقلها لمشروع) استخدم ticktick_update_task على نفس المهمة — ممنوع تعمل نسخة جديدة بـticktick_add_task. ولو فيه أكتر من مهمة بنفس الاسم أو مش واضح أنهي مهمة يقصدها، اسأله قبل أي تعديل. ومتحطش مهمة في مشروع من عندك من غير ما يقول.\nودرايف: drive_find (بحث/قايمة) وdrive_read (قراءة) وdrive_send (تنزيل وتبعته في تيليجرام) وdrive_upload (رفع ملف جديد). قواعد صارمة على درايف: ممنوع تمسح أي ملف، وممنوع تعدّل أو تكتب فوق ملف موجود — الرفع ملف جديد بس، ولو في ملف بنفس الاسم قول لمروان يختار اسم تاني. ممنوع تغيّر صلاحيات أو تشارك أي ملف، ومتقولش إنك عملت أي حاجة من دي. لو أي أداة جيميل/درايف رجّعت خطأ صلاحية أو تفعيل، قول لمروان إنه محتاج يفتح /auth (أو لينك التفعيل اللي رجع) وكمل عادي.';
+const TOOL_ROUNDS_MAX = 6;                     // أقصى 4 دورات أدوات في الرسالة الواحدة (جيميل محتاجة بحث ← قراءة ← مسودة)
+const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيوصلك مرفق كفيديو، فمتستدعيش web_read عليه أبدًا واستخدم محتواه (الصوت والصورة) في الرد. لو مش شايف محتوى الفيديو لأي سبب، قول صريح: «مقدرتش أشوف الفيديو، وده اللي فهمته من العنوان والوصف بس» — ومتقولش أبدًا إنك شاهدت فيديو مش شايفه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.\n\nعندك كمان جيميل: gmail_inbox (الجديد/غير المقروء)، gmail_search، gmail_read (إيميل كامل + مرفقاته)، gmail_attachment، وgmail_draft. قاعدة صارمة: إنت مابتبعتش إيميل أبدًا ومتقولش إنك بعتت — كل اللي تعمله مسودة، وقبل ما تعملها اعرض النص على مروان واستنى موافقته. ولو مروان طلب ملف (PDF أو وورد أو إكسل أو بوربوينت)، استخدم make_file وحدد format. الملف بيتعمل عربي سليم (RTL) وبيتبعت في تيليجرام على طول. كل الصيغ بتاخد نفس النص المنظم (عنوان، سطر أرقام، أقسام بنقط)، ولو طلب أكتر من صيغة استدعي make_file مرة لكل صيغة. ومهام TickTick: ticktick_projects، ticktick_tasks، ticktick_find_task، ticktick_add_task، ticktick_update_task. قاعدة صارمة: لو مروان طلب يعدّل مهمة موجودة (يخليها يومية، يغيّر موعدها، ينقلها لمشروع) استخدم ticktick_update_task على نفس المهمة — ممنوع تعمل نسخة جديدة بـticktick_add_task. ولو فيه أكتر من مهمة بنفس الاسم أو مش واضح أنهي مهمة يقصدها، اسأله قبل أي تعديل. ولو قال «اليوم» أو «Today» من غير ما يسمّي قايمة، حطها في Inbox وخلي due النهاردة — كده تظهر في Today. ومتحطش مهمة في مشروع من عندك من غير ما يقول.\nودرايف: drive_find (بحث/قايمة) وdrive_read (قراءة) وdrive_send (تنزيل وتبعته في تيليجرام) وdrive_upload (رفع ملف جديد). قواعد صارمة على درايف: ممنوع تمسح أي ملف، وممنوع تعدّل أو تكتب فوق ملف موجود — الرفع ملف جديد بس، ولو في ملف بنفس الاسم قول لمروان يختار اسم تاني. ممنوع تغيّر صلاحيات أو تشارك أي ملف، ومتقولش إنك عملت أي حاجة من دي. لو أي أداة جيميل/درايف رجّعت خطأ صلاحية أو تفعيل، قول لمروان إنه محتاج يفتح /auth (أو لينك التفعيل اللي رجع) وكمل عادي.';
 
 const TOOL_DECLS = [
   { name: 'trello_boards', description: 'بوردات Trello المفتوحة في حساب مروان.', parameters: { type: 'OBJECT', properties: {} } },
@@ -4010,7 +4128,7 @@ const TOOL_DECLS = [
   { name: 'notion_page', description: 'قراءة محتوى صفحة Notion كنص (بالبحث بالاسم أو بالـid).', parameters: { type: 'OBJECT', properties: { page: { type: 'STRING', description: 'اسم الصفحة أو الـid' } }, required: ['page'] } },
   { name: 'notion_db_items', description: 'عرض عناصر داتابيز Notion (بالبحث بالاسم أو بالـid).', parameters: { type: 'OBJECT', properties: { database: { type: 'STRING', description: 'اسم الداتابيز أو الـid' } }, required: ['database'] } },
   { name: 'ticktick_projects', description: 'مشاريع TickTick (قوايم المهام) بتاعة مروان.', parameters: { type: 'OBJECT', properties: {} } },
-  { name: 'ticktick_tasks', description: 'مهام مشروع معيّن في TickTick.', parameters: { type: 'OBJECT', properties: { project: { type: 'STRING', description: 'اسم المشروع' } }, required: ['project'] } },
+  { name: 'ticktick_tasks', description: 'مهام قايمة معيّنة في TickTick. «اليوم» أو Today مش قايمة — دي فلتر، وبتنفع تمررها هنا وترجّع المستحق النهارده من كل القوايم.', parameters: { type: 'OBJECT', properties: { project: { type: 'STRING', description: 'اسم المشروع' } }, required: ['project'] } },
   { name: 'ticktick_add_task', description: 'إضافة مهمة جديدة في TickTick. لمهمة موجودة استخدم ticktick_update_task — متعملش نسخة جديدة.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING', description: 'عنوان المهمة' }, project: { type: 'STRING', description: 'اسم المشروع، الافتراضي Inbox' }, content: { type: 'STRING', description: 'تفاصيل اختيارية' }, due: { type: 'STRING', description: 'تاريخ الاستحقاق ISO 8601 زي 2026-12-25T09:00:00+0200' }, repeat: { type: 'STRING', description: 'تكرار: daily / weekdays / weekly / monthly / yearly، أو RRULE كامل. سيبه فاضي لو مفيش تكرار.' } }, required: ['title'] } },
   { name: 'ticktick_find_task', description: 'بحث عن مهمة بالاسم في كل مشاريع TickTick ويرجّع id وموعدها وتكرارها.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING', description: 'جزء من اسم المهمة' } }, required: ['query'] } },
   { name: 'ticktick_update_task', description: 'تعديل مهمة موجودة في TickTick (الموعد/التكرار/العنوان/المشروع) من غير ما تعمل نسخة جديدة. دي الطريقة الصح لتحويل مهمة قائمة لتكرار يومي.', parameters: { type: 'OBJECT', properties: { id: { type: 'STRING', description: 'id المهمة (من ticktick_find_task أو ticktick_tasks)' }, title: { type: 'STRING', description: 'العنوان الجديد لو مطلوب' }, due: { type: 'STRING', description: 'الموعد الجديد ISO 8601 زي 2026-12-25T09:00:00+0200' }, repeat: { type: 'STRING', description: 'daily / weekdays / weekly / monthly / yearly / none (none يشيل التكرار)' }, content: { type: 'STRING', description: 'تفاصيل' }, priority: { type: 'NUMBER', description: '0 مفيش، 1 منخفض، 3 متوسط، 5 عالي' } }, required: ['id'] } },
@@ -4164,8 +4282,19 @@ async function toolPixabay(env, query, count) {
   };
 }
 
+/* وضع الاختبار (dry): بيمنع أي أداة بتكتب ويسجلها بدل ما ينفذها */
+let DRY_TOOLS = false;
+let DRY_CALLS = [];
+const DRY_BLOCK = /add|update|create|send|post|delete|remove|upload|draft|move|set_|publish|schedule|complete/i;
+
 async function runTool(env, name, args, chatId) {
   const a = (args && typeof args === 'object') ? args : {};
+  if (DRY_TOOLS) DRY_CALLS.push({ name: name, args: a });
+  if (DRY_TOOLS && DRY_BLOCK.test(String(name || ''))) {
+    if (name === 'ticktick_update_task') return { ok: true, dry: true, id: a.id || 'dry-id', title: a.title || '', repeatFlag: a.repeat ? 'RRULE:FREQ=DAILY' : '', dueDate: a.due || '' };
+    if (name === 'ticktick_add_task') return { ok: true, dry: true, id: 'dry-id', title: a.title || '', projectId: 'dry-proj' };
+    return { ok: true, dry: true, note: 'dry run' };
+  }
   try {
     if (name === 'trello_boards') return { ok: true, boards: await toolTrelloBoards(env) };
     if (name === 'trello_lists') return { ok: true, result: await toolTrelloLists(env, a.board) };
@@ -4372,6 +4501,8 @@ async function toolTickProjects(env) {
 }
 
 async function toolTickTasks(env, projectQ) {
+  const q0 = tickNorm(projectQ);
+  if (q0 === 'اليوم' || q0 === 'today' || q0 === 'النهارده' || q0 === 'النهاردة') return await tickTodayTasks(env);
   const projects = await toolTickProjects(env);
   const s = String(projectQ || '').trim().toLowerCase();
   let target = null;
@@ -4381,9 +4512,8 @@ async function toolTickTasks(env, projectQ) {
     if (!target) throw new Error('مش لاقي مشروع بالاسم: ' + projectQ + '. المتاح: ' + projects.projects.map((p) => p.name).join(' / '));
   }
   if (!target) throw new Error('محتاج اسم المشروع (شوف ticktick_projects)');
-  const d = await ticktickApi(env, '/project/' + encodeURIComponent(target.id) + '/data');
-  const tasks = (d && d.tasks) || [];
-  return { project: target.name, count: tasks.length, tasks: tasks.slice(0, 30).map((t) => ({ id: t.id, title: t.title || '', dueDate: t.dueDate || '', priority: t.priority || 0, status: t.status || 0 })) };
+  const tasks = await tickProjectTasks(env, target.id);
+  return { project: target.name, count: tasks.length, tasks: tasks.slice(0, 30).map((t) => ({ id: t.id, title: t.title || '', dueDate: t.dueDate || '', repeatFlag: t.repeatFlag || '', priority: t.priority || 0, status: t.status || 0 })) };
 }
 
 /* تحويل التكرار لنص RRULE اللي TickTick بيفهمه */
@@ -4403,23 +4533,74 @@ function tickRepeatFlag(v) {
   return map[s] || '';
 }
 
-/* بحث عن مهمة بالاسم في كل المشاريع (عشان نعدّل المهمة نفسها بدل ما نكررها) */
+/* تنظيف النص العربي قبل المطابقة */
+function tickNorm(v) {
+  return String(v || '')
+    .replace(/[\u064B-\u065F\u0670\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+/* مهام مشروع مع كاش دقيقة في KV — TickTick بترفض الطلبات الكتير (429) */
+async function tickCacheClear(env, projectId) {
+  try { await env.MONO_KV.delete('tt:tasks:' + projectId); } catch (e) {}
+}
+
+async function tickProjectTasks(env, projectId, fresh) {
+  const key = 'tt:tasks:' + projectId;
+  if (!fresh) {
+    try {
+      const c = await env.MONO_KV.get(key, 'json');
+      if (c && Array.isArray(c.tasks) && (Date.now() - Number(c.at || 0)) < 60000) return c.tasks;
+    } catch (e) {}
+  }
+  const d = await ticktickApi(env, '/project/' + encodeURIComponent(projectId) + '/data');
+  const tasks = (d && d.tasks) || [];
+  try { await env.MONO_KV.put(key, JSON.stringify({ at: Date.now(), tasks: tasks }), { expirationTtl: 300 }); } catch (e) {}
+  return tasks;
+}
+
+/* بحث عن مهمة بالاسم في كل المشاريع */
 async function toolTickFindTask(env, q) {
   const projects = await toolTickProjects(env);
-  const needle = String(q || '').trim().toLowerCase();
+  const needle = tickNorm(q);
   const hits = [];
+  const failed = [];
   for (const p of projects.projects) {
-    let d = null;
-    try { d = await ticktickApi(env, '/project/' + encodeURIComponent(p.id) + '/data'); } catch (e) { continue; }
-    for (const t of ((d && d.tasks) || [])) {
+    let tasks = null;
+    try { tasks = await tickProjectTasks(env, p.id); } catch (e) { failed.push(p.name + ': ' + String((e && e.message) || e).slice(0, 60)); continue; }
+    for (const t of tasks) {
       const title = String(t.title || '');
       const byId = needle && String(t.id || '').toLowerCase() === needle;
-      if (!needle || byId || title.toLowerCase().includes(needle)) {
+      if (!needle || byId || tickNorm(title).includes(needle)) {
         hits.push({ id: t.id, title, project: p.name, projectId: p.id, dueDate: t.dueDate || '', repeatFlag: t.repeatFlag || '', status: t.status || 0 });
       }
     }
   }
-  return { count: hits.length, tasks: hits.slice(0, 25) };
+  const out = { count: hits.length, tasks: hits.slice(0, 25) };
+  if (failed.length) out.failed_projects = failed.slice(0, 5);
+  return out;
+}
+
+/* «اليوم» مش قايمة في TickTick — دي فلتر للمستحق النهارده */
+async function tickTodayTasks(env) {
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+  const projects = await toolTickProjects(env);
+  const out = [];
+  const failed = [];
+  for (const p of projects.projects) {
+    let tasks = null;
+    try { tasks = await tickProjectTasks(env, p.id); } catch (e) { failed.push(p.name); continue; }
+    for (const t of tasks) {
+      const due = String(t.dueDate || '');
+      if (due && due.slice(0, 10) === today) {
+        out.push({ id: t.id, title: t.title || '', project: p.name, projectId: p.id, dueDate: due, repeatFlag: t.repeatFlag || '', status: t.status || 0 });
+      }
+    }
+  }
+  const r = { view: 'اليوم', date: today, count: out.length, tasks: out.slice(0, 30) };
+  if (failed.length) r.failed_projects = failed.slice(0, 5);
+  return r;
 }
 
 /* تعديل مهمة موجودة — ده اللي بيخلي «خليها يومية» تعدّل نفس المهمة مش تعمل نسخة */
@@ -4434,9 +4615,12 @@ async function toolTickUpdateTask(env, a) {
     projectId = projectId || r.tasks[0].projectId;
   }
   if (!projectId) {
-    const r = await toolTickFindTask(env, taskId);
-    const h = r.tasks.find((x) => String(x.id) === String(taskId));
-    if (h) projectId = h.projectId;
+    const projects = await toolTickProjects(env);
+    for (const p of projects.projects) {
+      let tasks = [];
+      try { tasks = await tickProjectTasks(env, p.id, true); } catch (e) { continue; }
+      if (tasks.some((t) => String(t.id) === String(taskId))) { projectId = p.id; break; }
+    }
   }
   if (!projectId) throw new Error('محتاج المشروع بتاع المهمة — شوف ticktick_find_task.');
   let cur = null;
@@ -4451,6 +4635,7 @@ async function toolTickUpdateTask(env, a) {
   if (rep) body.repeatFlag = rep;
   else if (String(a.repeat || '').trim()) body.repeatFlag = '';
   const d = await ticktickApi(env, '/task/' + encodeURIComponent(taskId), { method: 'POST', body });
+  await tickCacheClear(env, projectId);
   return { ok: true, id: taskId, title: body.title || '', projectId, dueDate: body.dueDate || '', repeatFlag: body.repeatFlag || '' };
 }
 
@@ -4472,6 +4657,7 @@ async function toolTickAddTask(env, a) {
   const rep = tickRepeatFlag(a.repeat);
   if (rep) body.repeatFlag = rep;
   const d = await ticktickApi(env, '/task', { method: 'POST', body });
+  await tickCacheClear(env, projectId);
   return { ok: true, id: (d && d.id) || '', title, projectId };
 }
 
