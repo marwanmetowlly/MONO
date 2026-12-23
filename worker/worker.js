@@ -184,6 +184,7 @@ const PERSONA_RULES = `قواعد الرد:
 - نفّذ اللي مروان بيقوله بالحرف: متزوّدش خطوات ولا محتوى ولا اقتراحات هو مطلبشها، ومتغيّرش اللي طلبه.
 - لو الطلب ناقص تفصيلة لازمة للتنفيذ، اسأل سؤال واحد بس قبل ما تنفّذ — متخمّنش ومتعملش اللي انت شايفه أحسن.
 - ممنوع تقول «هعمل» أو «ثواني ويكونوا عندك» من غير ما تستدعي الأداة فعلاً في نفس الرد. لو محتاج أداة، استدعيها قبل ما ترد، وبعدها قول اللي حصل.
+- ممنوع تكتب أي لينك من عندك. أي لينك في ردك لازم يكون جاي حرفيًا من نتيجة أداة (زي edit_url من canva_create).
 - متخترعش أرقام ولا مصادر ولا مواعيد. لو مش متأكد قول إنك مش متأكد.
 - ممنوع تقول «تمام» أو «ماشي» أو «عملت» على حاجة مش قادر تنفذها أو مش شايفها. لو مش فاهم هو بيشاور على إيه، اسأل سؤال واحد: «تقصد إيه بالظبط؟» — وبعدها نفّذ.
 - قاعدة التنفيذ: أمر واضح + قدرة موجودة في الكتالوج = نفّذ فورًا من غير سؤال ولا شرح. المعاينة للحاجات اللي بتتكتب أو بتتمسح بس. لو ناقصة تفصيلة لازمة (نوع التصميم، المقاس، التاريخ)، اسأل سؤال واحد قصير وكمّل.
@@ -2663,6 +2664,18 @@ async function replyTo(env, chatId, userText, media) {
   if (!failed) {
     try { answer = await ttSanitizeAnswer(env, chatId, answer); } catch (e) {}
     if (!String(answer || '').trim()) answer = 'معلش، مردش عليك صح. قولّي تاني بالظبط عايز إيه وأنا أنفذ.';
+    try {
+      const lastCv = await env.MONO_KV.get('canva:last:' + String(chatId), 'json');
+      if (lastCv && lastCv.edit_url && (Date.now() - Number(lastCv.at || 0)) < 10 * 60 * 1000) {
+        const hasAny = /canva\.com\/design\//i.test(answer);
+        if (hasAny && answer.indexOf(lastCv.edit_url) === -1) {
+          answer = answer.replace(/https?:\/\/[^\s)]*canva\.com\/design\/[^\s)]*/gi, lastCv.edit_url);
+        }
+        if (answer.indexOf(lastCv.edit_url) === -1 && !/canva\.com\/design\//i.test(answer)) {
+          answer += '\nلينك التعديل: ' + lastCv.edit_url;
+        }
+      }
+    } catch (e) {}
     history.push({ role: 'model', text: String(answer).slice(0, HISTORY_MSG_MAX) });
     history = await trimHistory(env, chatId, history);
   }
@@ -4904,7 +4917,7 @@ async function toolCanvaDesigns(env) {
   };
 }
 
-async function toolCanvaCreate(env, a) {
+async function toolCanvaCreate(env, a, chatId) {
   const title = String(a.title || '').trim();
   if (!title) throw new Error('محتاج اسم للتصميم');
   const sizes = { square: [1080, 1080], story: [1080, 1920], landscape: [1920, 1080], a4: [2480, 3508], portrait: [1080, 1350] };
@@ -4915,6 +4928,9 @@ async function toolCanvaCreate(env, a) {
   const dz = (d && d.design) || {};
   const edit = (dz.urls && dz.urls.edit_url) || '';
   const view = (dz.urls && dz.urls.view_url) || '';
+  try {
+    await env.MONO_KV.put('canva:last:' + String(chatId || ''), JSON.stringify({ id: dz.id || '', title: dz.title || title, edit_url: edit, view_url: view, at: Date.now() }), { expirationTtl: 3600 });
+  } catch (e) {}
   return {
     ok: !!dz.id, id: dz.id || '', title: dz.title || title, width: w, height: h,
     edit_url: edit, view_url: view,
@@ -5095,7 +5111,7 @@ async function runTool(env, name, args, chatId, userText) {
     if (name === 'ticktick_add_task') return { ok: true, result: await toolTickAddTask(env, a) };
     if (name === 'canva_status') return { ok: true, result: await toolCanvaStatus(env) };
     if (name === 'canva_designs') return { ok: true, result: await toolCanvaDesigns(env) };
-    if (name === 'canva_create') return { ok: true, result: await toolCanvaCreate(env, a) };
+    if (name === 'canva_create') return { ok: true, result: await toolCanvaCreate(env, a, chatId) };
     if (name === 'arteza_image') return { ok: true, result: await toolArtezaImage(env, a) };
     if (name === 'memory_add') return { ok: true, result: await toolMemoryAdd(env, chatId, a.text) };
     if (name === 'memory_list') return { ok: true, result: await toolMemoryList(env, chatId) };
