@@ -72,7 +72,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '178';
+const APP_V = '179';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -559,7 +559,7 @@ function voiceRows(sel) {
     }).join('');
   }
 
-  let agents = head('أصوات الوكلاء');
+  let agents = '';
   if (hasGmKey && vFilter !== 'dev') {
     if (libVoices.length) {
       agents += libVoices.map(v => row('gm:' + v.id, v.name, vMeta(v.gender, vLang(v.lang || 'ar-EG')), ('gm:' + v.id) === sel, 'paid')).join('');
@@ -572,6 +572,8 @@ function voiceRows(sel) {
     agents += ar.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel, 'free')).join('');
     agents += other.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel, 'free')).join('');
   }
+  /* عنوان المجموعة ميتكتبش لو مفيش تحته ولا صوت */
+  if (agents) agents = head('أصوات الوكلاء') + agents;
 
   const auto = row('', 'صوت جهازك', 'تلقائي — مجاني وشغال دايماً', !sel, 'free');
   /* مفيش أي صوت متاح (مش بنقفل الشاشة على «بيجهّز»): بنعرض الصوت التلقائي ورسالة تقول إيه اللي حاصل */
