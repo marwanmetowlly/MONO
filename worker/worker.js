@@ -153,6 +153,7 @@ export default {
       }
 
       /* تشخيص داخلي: اختبار دورة مهمة TickTick كاملة */
+      if (url.pathname === '/diag/tt-hist') return await diagTtHist(url, env);
       if (url.pathname === '/diag/tt-selftest') return await diagTtSelfTest(url, env);
       /* تشخيص داخلي: محاكاة رسالة كاملة من غير تليجرام (dry) */
       if (url.pathname === '/diag/sim') return await diagSim(request, url, env);
@@ -3278,6 +3279,20 @@ async function diagSim(request, url, env) {
   }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
+/* تشخيص داخلي: آخر رسايل مروان في المحادثة (نصه هو، للاختبار dry-run) */
+async function diagTtHist(url, env) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  const chatId = String(url.searchParams.get('chat') || envStr(env, 'ALLOWED_CHAT_ID'));
+  const n = Math.min(Number(url.searchParams.get('n') || 10), 40);
+  let hist = [];
+  try { hist = (await env.MONO_KV.get(KV_KEY(chatId), 'json')) || []; } catch (e) { hist = []; }
+  if (!Array.isArray(hist)) hist = [];
+  const users = hist.filter((h) => h && h.role !== 'model').map((h) => String(h.text || ''));
+  const out = { count: users.length, last: users.slice(-n).map((t) => ({ len: t.length, lines: t.split('\n').length, text: t })) };
+  return new Response(JSON.stringify(out, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
 /* تشخيص داخلي: اختبار دورة كاملة لمهمة TickTick (إنشاء → تحويل لتكرار يومي → قراءة → مسح) */
 async function diagTtSelfTest(url, env) {
   const k = url.searchParams.get('key') || '';
@@ -3441,8 +3456,8 @@ async function geminiReply(env, history, mem, appMem, agent, chatId, mediaParts)
     const now = new Date();
     const isoToday = now.toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
     const human = now.toLocaleDateString('ar-EG', { timeZone: 'Africa/Cairo', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-    const hm = now.toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
-    system += '\n\nالتاريخ دلوقتي: ' + isoToday + ' (' + human + ') والساعة ' + hm + ' بتوقيت القاهرة. أي «النهاردة» أو «اليوم» أو «بكرة» بتتحسب من التاريخ ده. مهمة يومية = due النهاردة + تكرار daily، ومتستخدمش أي تاريخ قديم شفته في المحادثة.';
+    const hm = now.toLocaleTimeString('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false });
+    system += '\n\nالتاريخ دلوقتي: ' + isoToday + ' (' + human + ') والساعة ' + hm + ' بنظام ٢٤ ساعة بتوقيت القاهرة (يعني ١٧:٣٠ = ٥:٣٠ بعد الضهر، مش الصبح). أي «النهاردة» أو «اليوم» أو «بكرة» بتتحسب من التاريخ ده. مهمة يومية = due النهاردة + تكرار daily، ومتستخدمش أي تاريخ قديم شفته في المحادثة.';
   } catch (e) {}
   const block = memoryBlock(mem);
   if (block) system += '\n\n' + block;
@@ -4324,7 +4339,8 @@ function ttDueLabel(due) {
   const d = String(due || '').trim();
   if (!d) return 'من غير تاريخ';
   const day = d.slice(0, 10);
-  const time = d.length > 11 ? ' ' + d.slice(11, 16) : '';
+  const hm = d.slice(11, 16);
+  const time = (hm && hm !== '00:00') ? ' الساعة ' + hm : '';
   return day === ttCairoToday() ? day + ' (النهاردة)' + time : day + time;
 }
 function ttRepeatLabel(flag) {
@@ -4335,6 +4351,15 @@ function ttRepeatLabel(flag) {
   return m ? (map[m[1]] || m[1]) : f;
 }
 /* الحارس: ممنوع تاريخ من عند الموديل */
+const TT_TIME_WORDS = /(الساعة|ساعة|\d{1,2}\s*:\s*\d{2}|\d{1,2}\s*(ص|م)\b|صباح|مساء|ظهر|عصر|بالليل|الفجر|الضهر)/;
+function ttHasTimeWords(userText) { return TT_TIME_WORDS.test(String(userText || '')); }
+/* الوقت اللي مش مذكور بيتشال: تاريخ اليوم بس، من غير ساعة مخترعة */
+function ttDateOnly(due) {
+  const d = String(due || '').trim();
+  if (!d) return '';
+  return d.slice(0, 10) + 'T00:00:00+0200';
+}
+
 function ttDueGuard(due, repeat, userText) {
   const d = String(due || '').trim();
   if (!d) return;
@@ -4378,7 +4403,8 @@ async function ttStageAdd(env, a, userText) {
   const rep = tickRepeatFlag(a.repeat) || '';
   ttDueGuard(a.due, rep, userText);
   const p = await ttResolveProject(env, a);
-  return { kind: 'add', title: title, project: p.name, projectId: p.id, due: String(a.due || ''), repeat: rep, content: String(a.content || '') };
+  const due = a.due ? (ttHasTimeWords(userText) ? String(a.due) : ttDateOnly(a.due)) : '';
+  return { kind: 'add', title: title, project: p.name, projectId: p.id, due: due, repeat: rep, content: String(a.content || '') };
 }
 
 async function ttStageUpdate(env, a, userText) {
@@ -4416,6 +4442,11 @@ async function ttStageUpdate(env, a, userText) {
   if (a.content !== undefined) after.content = String(a.content || '');
   if (a.priority !== undefined && a.priority !== '') after.priority = Number(a.priority);
   if (!Object.keys(after).length) throw new Error('مفيش أي تغيير مطلوب في المهمة دي.');
+  /* لو مروان ماذكرش وقت، بنحافظ على وقت المهمة القديم وبنغيّر اليوم بس */
+  if (after.due && !ttHasTimeWords(userText)) {
+    const oldT = String(cur.dueDate || '').slice(11, 16);
+    after.due = after.due.slice(0, 10) + 'T' + (oldT || '00:00') + ':00+0200';
+  }
   return {
     kind: 'update', id: taskId, projectId: projectId, title: after.title || String(cur.title || ''),
     project: (await ttProjectName(env, projectId)) || '',
