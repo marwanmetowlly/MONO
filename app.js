@@ -72,7 +72,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '184';
+const APP_V = '185';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -569,7 +569,7 @@ function voiceRows(sel) {
   const gmCount = hasGmKey ? (libVoices.length || pre.length) : 0;
   const nFree = ar.length + other.length + 1;   /* +1 = صوت جهازك التلقائي */
   const nPaid = elVoices.length + gmCount;
-  const sum = `<div class="vsum">مجاني: <b>${nFree}</b> · بالرصيد: <b>${nPaid}</b></div>`;
+  const sum = '';   /* الأرقام بقت على التبويبات نفسها — مش محتاجين سطر تاني */
   const auto = row('', 'صوت جهازك', 'تلقائي — مجاني وشغال دايماً', !sel, 'free');
 
   const devMeta = v => vMeta(vG(devG(v.name)) || VG_UNK, vLang(v.lang));
@@ -662,16 +662,17 @@ function voiceOptions(sel) {
 function voiceNote() {
   const list = loadVoices(), ar = list.filter(v => /^ar/i.test(v.lang)).length;
   const hasGm = srvLinked();
+  const f = (vFilter === 'free') ? 'free' : ((vFilter === 'paid' || vFilter === 'gm' || vFilter === 'dev') ? 'paid' : 'all');
   const lib = (typeof gmAgentVoices === 'function' ? (gmAgentVoices() || []) : []);
   const diag = (typeof gmVoicesDiag === 'function' ? gmVoicesDiag() : null);
   const parts = [];
   /* لو مفيش أصوات، الرسالة اللي فوق القايمة بتوضّح السبب — منكرّرهاش هنا */
-  if (list.length) parts.push('على جهازك ' + list.length + ' صوت، منهم ' + ar + ' عربي — مجاني.');
-  if (hasGm) {
+  if (list.length && f !== 'paid') parts.push('على جهازك ' + list.length + ' صوت، منهم ' + ar + ' عربي — مجاني.');
+  if (hasGm && f !== 'free') {
     if (lib.length) parts.push('Gemini: ' + lib.length + ' صوت مصري.');
     else if (diag && diag.tries && diag.tries.length) parts.push('Gemini رجّع ' + (diag.tries[0].status || 'خطأ') + ' — مفيش أصوات مصرية، فبنعرض الأصوات العامة.');
     else parts.push('بجيب أصوات Gemini…');
-  } else {
+  } else if (f !== 'free') {
     parts.push('أصوات Gemini بتظهر بعد ما تربط حساب جوجل من الإعدادات.');
   }
   return parts.join(' ');
