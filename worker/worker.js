@@ -1472,6 +1472,11 @@ async function onWebhook(request, env, ctx) {
       await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
       return text('ok', 200);
     }
+    const cdata = String((cb && cb.data) || '');
+    if (cdata === 'tt:ok' || cdata === 'tt:no') {
+      ctx.waitUntil(ttConfirm(env, cbChat, cdata === 'tt:ok', cb));
+      return text('ok', 200);
+    }
     ctx.waitUntil(onProjectButton(env, cbChat, cb));
     return text('ok', 200);
   }
@@ -2546,6 +2551,9 @@ async function replyTo(env, chatId, userText, media) {
     }
   }
 
+  /* أي كتابة في TickTick اتلمّت في الدورة دي بتتعرض هنا كمعاينة بأزرار */
+  if (!failed) { try { await ttSendPending(env, chatId); } catch (e) {} }
+
   // ستيكر التعبير (لو مش مقفول بالـ/stickers off).
   if (!failed) {
     try {
@@ -3252,15 +3260,21 @@ async function diagSim(request, url, env) {
   history = history.slice(-HISTORY_LIMIT);
   DRY_TOOLS = true;
   DRY_CALLS = [];
+  try { await ttPendClear(env, chatId); } catch (e) {}
   const t0 = Date.now();
   let answer = '', error = '';
   try { answer = await geminiReply(env, history, mem, appMem, agent, chatId, []); }
   catch (e) { error = String((e && e.message) || e); }
   const calls = DRY_CALLS.slice();
   DRY_TOOLS = false;
+  let pend = null;
+  try { pend = await ttPendGet(env, chatId); } catch (e) {}
+  const preview = pend && Array.isArray(pend.items) && pend.items.length ? ttPreviewText(pend.items) : '';
+  try { await ttPendClear(env, chatId); } catch (e) {}
   return new Response(JSON.stringify({
     ok: !error, ms: Date.now() - t0, text_len: text0.length, lines: text0.split('\n').length,
-    reply: String(answer).slice(0, 1200), error: error.slice(0, 300), tool_calls: calls
+    reply: String(answer).slice(0, 1200), error: error.slice(0, 300), tool_calls: calls,
+    staged_items: (pend && pend.items) || [], preview: preview
   }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
@@ -3443,6 +3457,7 @@ async function geminiReply(env, history, mem, appMem, agent, chatId, mediaParts)
     system += '\n\nملاحظة: مش شايف بيانات التطبيق دلوقتي. لو الرسالة محتاجة معلومة من التطبيق، ضيف في آخر ردك سطر قصير: (مش شايف بيانات التطبيق دلوقتي).';
   }
   const models = modelList(env, !!(mediaParts && mediaParts.length));
+  const lastUserText = (() => { const u = history.filter((h) => h && h.role !== 'model'); return String((u.length && u[u.length - 1].text) || ''); })();
   let contents = toContents(history);
   if (Array.isArray(mediaParts) && mediaParts.length) {
     const li = contents.length - 1;
@@ -3495,7 +3510,7 @@ async function geminiReply(env, history, mem, appMem, agent, chatId, mediaParts)
     contents = contents.concat([{ role: 'model', parts }]);
     const responses = [];
     for (const c of calls) {
-      const out = await runTool(env, c.functionCall.name, c.functionCall.args || {}, chatId);
+      const out = await runTool(env, c.functionCall.name, c.functionCall.args || {}, chatId, lastUserText);
       responses.push({ functionResponse: { name: c.functionCall.name, response: out } });
     }
     contents = contents.concat([{ role: 'user', parts: responses }]);
@@ -4118,7 +4133,7 @@ function isYoutubeUrl(s) { const t = String(s || '').trim(); YT_RE.lastIndex = 0
 
 /* ---------- أدوات حقيقية: Trello + Pixabay (function calling) ---------- */
 const TOOL_ROUNDS_MAX = 6;                     // أقصى 4 دورات أدوات في الرسالة الواحدة (جيميل محتاجة بحث ← قراءة ← مسودة)
-const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيوصلك مرفق كفيديو، فمتستدعيش web_read عليه أبدًا واستخدم محتواه (الصوت والصورة) في الرد. لو مش شايف محتوى الفيديو لأي سبب، قول صريح: «مقدرتش أشوف الفيديو، وده اللي فهمته من العنوان والوصف بس» — ومتقولش أبدًا إنك شاهدت فيديو مش شايفه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.\n\nعندك كمان جيميل: gmail_inbox (الجديد/غير المقروء)، gmail_search، gmail_read (إيميل كامل + مرفقاته)، gmail_attachment، وgmail_draft. قاعدة صارمة: إنت مابتبعتش إيميل أبدًا ومتقولش إنك بعتت — كل اللي تعمله مسودة، وقبل ما تعملها اعرض النص على مروان واستنى موافقته. ولو مروان طلب ملف (PDF أو وورد أو إكسل أو بوربوينت)، استخدم make_file وحدد format. الملف بيتعمل عربي سليم (RTL) وبيتبعت في تيليجرام على طول. كل الصيغ بتاخد نفس النص المنظم (عنوان، سطر أرقام، أقسام بنقط)، ولو طلب أكتر من صيغة استدعي make_file مرة لكل صيغة. ومهام TickTick: ticktick_projects، ticktick_tasks، ticktick_find_task، ticktick_add_task، ticktick_update_task. قاعدة صارمة: لو مروان طلب يعدّل مهمة موجودة (يخليها يومية، يغيّر موعدها، ينقلها لمشروع) استخدم ticktick_update_task على نفس المهمة — ممنوع تعمل نسخة جديدة بـticktick_add_task. ولو فيه أكتر من مهمة بنفس الاسم أو مش واضح أنهي مهمة يقصدها، اسأله قبل أي تعديل. ولو قال «اليوم» أو «Today» من غير ما يسمّي قايمة، حطها في Inbox وخلي due النهاردة — كده تظهر في Today. ومتحطش مهمة في مشروع من عندك من غير ما يقول.\nودرايف: drive_find (بحث/قايمة) وdrive_read (قراءة) وdrive_send (تنزيل وتبعته في تيليجرام) وdrive_upload (رفع ملف جديد). قواعد صارمة على درايف: ممنوع تمسح أي ملف، وممنوع تعدّل أو تكتب فوق ملف موجود — الرفع ملف جديد بس، ولو في ملف بنفس الاسم قول لمروان يختار اسم تاني. ممنوع تغيّر صلاحيات أو تشارك أي ملف، ومتقولش إنك عملت أي حاجة من دي. لو أي أداة جيميل/درايف رجّعت خطأ صلاحية أو تفعيل، قول لمروان إنه محتاج يفتح /auth (أو لينك التفعيل اللي رجع) وكمل عادي.';
+const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيوصلك مرفق كفيديو، فمتستدعيش web_read عليه أبدًا واستخدم محتواه (الصوت والصورة) في الرد. لو مش شايف محتوى الفيديو لأي سبب، قول صريح: «مقدرتش أشوف الفيديو، وده اللي فهمته من العنوان والوصف بس» — ومتقولش أبدًا إنك شاهدت فيديو مش شايفه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.\n\nعندك كمان جيميل: gmail_inbox (الجديد/غير المقروء)، gmail_search، gmail_read (إيميل كامل + مرفقاته)، gmail_attachment، وgmail_draft. قاعدة صارمة: إنت مابتبعتش إيميل أبدًا ومتقولش إنك بعتت — كل اللي تعمله مسودة، وقبل ما تعملها اعرض النص على مروان واستنى موافقته. ولو مروان طلب ملف (PDF أو وورد أو إكسل أو بوربوينت)، استخدم make_file وحدد format. الملف بيتعمل عربي سليم (RTL) وبيتبعت في تيليجرام على طول. كل الصيغ بتاخد نفس النص المنظم (عنوان، سطر أرقام، أقسام بنقط)، ولو طلب أكتر من صيغة استدعي make_file مرة لكل صيغة. ومهام TickTick: ticktick_projects، ticktick_tasks، ticktick_find_task، ticktick_add_task، ticktick_update_task. قواعد إلزامية في TickTick: (١) ticktick_add_task وticktick_update_task بيعملوا معاينة بس — ممنوع تقول «عملت» أو «عدّلت» أو «ضفت» قبل ما مروان يدوس ✅. (٢) ممنوع تخترع تاريخ أو تكرار: لو مروان ماذكرش تاريخ ولا تكرار، سيب الحقل فاضي (إضافة: من غير تاريخ، تعديل: بيفضل زي ما هو). «النهاردة/اليوم» تتحسب بس لو هو قالها. (٣) مهمة متعلّمة ✅ مابتتلمسش خالص. (٤) لو أكتر من مهمة بنفس الاسم، اسأل سؤال واحد وأنهي واحدة — ممنوع تخمّن. (٥) مفيش مسح ولا نقل ولا رجوع من غير أمر صريح منه، ومفيش أدوات للكلام ده أصلاً. قاعدة صارمة: لو مروان طلب يعدّل مهمة موجودة (يخليها يومية، يغيّر موعدها، ينقلها لمشروع) استخدم ticktick_update_task على نفس المهمة — ممنوع تعمل نسخة جديدة بـticktick_add_task. ولو فيه أكتر من مهمة بنفس الاسم أو مش واضح أنهي مهمة يقصدها، اسأله قبل أي تعديل. ولو قال «اليوم» أو «Today» من غير ما يسمّي قايمة، حطها في Inbox وخلي due النهاردة — كده تظهر في Today. ومتحطش مهمة في مشروع من عندك من غير ما يقول.\nودرايف: drive_find (بحث/قايمة) وdrive_read (قراءة) وdrive_send (تنزيل وتبعته في تيليجرام) وdrive_upload (رفع ملف جديد). قواعد صارمة على درايف: ممنوع تمسح أي ملف، وممنوع تعدّل أو تكتب فوق ملف موجود — الرفع ملف جديد بس، ولو في ملف بنفس الاسم قول لمروان يختار اسم تاني. ممنوع تغيّر صلاحيات أو تشارك أي ملف، ومتقولش إنك عملت أي حاجة من دي. لو أي أداة جيميل/درايف رجّعت خطأ صلاحية أو تفعيل، قول لمروان إنه محتاج يفتح /auth (أو لينك التفعيل اللي رجع) وكمل عادي.';
 
 const TOOL_DECLS = [
   { name: 'trello_boards', description: 'بوردات Trello المفتوحة في حساب مروان.', parameters: { type: 'OBJECT', properties: {} } },
@@ -4133,9 +4148,9 @@ const TOOL_DECLS = [
   { name: 'notion_db_items', description: 'عرض عناصر داتابيز Notion (بالبحث بالاسم أو بالـid).', parameters: { type: 'OBJECT', properties: { database: { type: 'STRING', description: 'اسم الداتابيز أو الـid' } }, required: ['database'] } },
   { name: 'ticktick_projects', description: 'مشاريع TickTick (قوايم المهام) بتاعة مروان.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'ticktick_tasks', description: 'مهام قايمة معيّنة في TickTick. «اليوم» أو Today مش قايمة — دي فلتر، وبتنفع تمررها هنا وترجّع المستحق النهارده من كل القوايم.', parameters: { type: 'OBJECT', properties: { project: { type: 'STRING', description: 'اسم المشروع' } }, required: ['project'] } },
-  { name: 'ticktick_add_task', description: 'إضافة مهمة جديدة في TickTick. لمهمة موجودة استخدم ticktick_update_task — متعملش نسخة جديدة.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING', description: 'عنوان المهمة' }, project: { type: 'STRING', description: 'اسم المشروع، الافتراضي Inbox' }, content: { type: 'STRING', description: 'تفاصيل اختيارية' }, due: { type: 'STRING', description: 'تاريخ الاستحقاق ISO 8601 زي 2026-12-25T09:00:00+0200' }, repeat: { type: 'STRING', description: 'تكرار: daily / weekdays / weekly / monthly / yearly، أو RRULE كامل. سيبه فاضي لو مفيش تكرار.' } }, required: ['title'] } },
+  { name: 'ticktick_add_task', description: 'إضافة مهمة جديدة في TickTick — بتتسجل كمعاينة وبتتعرض على مروان بأزرار، ومفيش كتابة قبل موافقته. لمهمة موجودة استخدم ticktick_update_task — متعملش نسخة جديدة.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING', description: 'عنوان المهمة' }, project: { type: 'STRING', description: 'اسم المشروع، الافتراضي Inbox' }, content: { type: 'STRING', description: 'تفاصيل اختيارية' }, due: { type: 'STRING', description: 'تاريخ الاستحقاق ISO 8601 زي 2026-12-25T09:00:00+0200' }, repeat: { type: 'STRING', description: 'تكرار: daily / weekdays / weekly / monthly / yearly، أو RRULE كامل. سيبه فاضي لو مفيش تكرار.' } }, required: ['title'] } },
   { name: 'ticktick_find_task', description: 'بحث عن مهمة بالاسم في كل مشاريع TickTick ويرجّع id وموعدها وتكرارها.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING', description: 'جزء من اسم المهمة' } }, required: ['query'] } },
-  { name: 'ticktick_update_task', description: 'تعديل مهمة موجودة في TickTick (الموعد/التكرار/العنوان/المشروع) من غير ما تعمل نسخة جديدة. دي الطريقة الصح لتحويل مهمة قائمة لتكرار يومي.', parameters: { type: 'OBJECT', properties: { id: { type: 'STRING', description: 'id المهمة (من ticktick_find_task أو ticktick_tasks)' }, title: { type: 'STRING', description: 'العنوان الجديد لو مطلوب' }, due: { type: 'STRING', description: 'الموعد الجديد ISO 8601 زي 2026-12-25T09:00:00+0200' }, repeat: { type: 'STRING', description: 'daily / weekdays / weekly / monthly / yearly / none (none يشيل التكرار)' }, content: { type: 'STRING', description: 'تفاصيل' }, priority: { type: 'NUMBER', description: '0 مفيش، 1 منخفض، 3 متوسط، 5 عالي' } }, required: ['id'] } },
+  { name: 'ticktick_update_task', description: 'تعديل مهمة موجودة في TickTick — بيتسجل كمعاينة قبل/بعد وبيتعرض على مروان بأزرار، ومفيش تعديل قبل موافقته. سيب أي حقل مش مطلوب فاضي (الموعد/التكرار بيفضلوا زي ما هما). دي الطريقة الصح لتحويل مهمة قائمة لتكرار يومي.', parameters: { type: 'OBJECT', properties: { id: { type: 'STRING', description: 'id المهمة (من ticktick_find_task أو ticktick_tasks)' }, title: { type: 'STRING', description: 'العنوان الجديد لو مطلوب' }, due: { type: 'STRING', description: 'الموعد الجديد ISO 8601 زي 2026-12-25T09:00:00+0200' }, repeat: { type: 'STRING', description: 'daily / weekdays / weekly / monthly / yearly / none (none يشيل التكرار)' }, content: { type: 'STRING', description: 'تفاصيل' }, priority: { type: 'NUMBER', description: '0 مفيش، 1 منخفض، 3 متوسط، 5 عالي' } }, required: ['id'] } },
   { name: 'calendar_today', description: 'مواعيد النهاردة في جوجل كالندر (توقيت القاهرة).', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'calendar_upcoming', description: 'المواعيد الجاية في جوجل كالندر.', parameters: { type: 'OBJECT', properties: { days: { type: 'NUMBER', description: 'عدد الأيام، الافتراضي 7' } } } },
   { name: 'calendar_add', description: 'إضافة موعد في جوجل كالندر (توقيت القاهرة).', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING', description: 'عنوان الموعد' }, start: { type: 'STRING', description: 'البداية بصيغة 2026-12-21T09:00 أو ISO كامل' }, duration_min: { type: 'NUMBER', description: 'المدة بالدقايق، الافتراضي 60' }, description: { type: 'STRING', description: 'وصف اختياري' }, location: { type: 'STRING', description: 'مكان اختياري' } }, required: ['title', 'start'] } },
@@ -4286,14 +4301,246 @@ async function toolPixabay(env, query, count) {
   };
 }
 
+/* =====================================================================
+   بوابة تأكيد كتابات TickTick
+   ---------------------------------------------------------------------
+   أي إضافة أو تعديل بيتحوّل لمعاينة (preview) بتتبعت لمروان بأزرار،
+   ومفيش أي كتابة في TickTick قبل ما يدوس ✅. القواعد المطبَّقة هنا:
+   1) المعاينة بتقول بالظبط: المهمة، القايمة، التاريخ، التكرار، وقبل/بعد.
+   2) ممنوع تاريخ أو تكرار من عند الموديل: لو مش مذكور في كلام مروان
+      ومش تكرار، الموعد بيتوقف ويترجع له رسالة خطأ.
+   3) المهمة المتعلّمة ✅ مابتتلمسش.
+   4) أكتر من مهمة بنفس الاسم = سؤال واحد، مفيش تخمين.
+   5) مفيش مسح ولا نقل — أصلاً مفيش أدوات للكلام ده.
+   ===================================================================== */
+const TT_PEND_KEY = (chatId) => 'tt:pend:' + String(chatId);
+const TT_TODAY_WORDS = /(النهاردة|النهارده|انهاردة|اليوم|دلوقتي|today)/i;
+const TT_DATE_WORDS = /(\d{4}-\d{2}-\d{2}|\d{1,2}\s*[\/\-]\s*\d{1,2}|بكرة|بكره|غدا|غداً|الاسبوع|الأسبوع|الشهر|السنة|الجاي|الجاية|كل\s*يوم|يومي|أسبوعي|اسبوعي|شهري)/i;
+
+function ttCairoToday() {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+}
+function ttDueLabel(due) {
+  const d = String(due || '').trim();
+  if (!d) return 'من غير تاريخ';
+  const day = d.slice(0, 10);
+  const time = d.length > 11 ? ' ' + d.slice(11, 16) : '';
+  return day === ttCairoToday() ? day + ' (النهاردة)' + time : day + time;
+}
+function ttRepeatLabel(flag) {
+  const f = String(flag || '').trim();
+  if (!f) return 'من غير تكرار';
+  const m = f.match(/FREQ=([A-Z]+)/);
+  const map = { DAILY: 'كل يوم', WEEKLY: 'كل أسبوع', MONTHLY: 'كل شهر', YEARLY: 'كل سنة', WEEKDAY: 'أيام العمل' };
+  return m ? (map[m[1]] || m[1]) : f;
+}
+/* الحارس: ممنوع تاريخ من عند الموديل */
+function ttDueGuard(due, repeat, userText) {
+  const d = String(due || '').trim();
+  if (!d) return;
+  const day = d.slice(0, 10);
+  const today = ttCairoToday();
+  const txt = String(userText || '');
+  const saidToday = TT_TODAY_WORDS.test(txt);
+  const explicit = TT_DATE_WORDS.test(txt);
+  const recurring = !!String(repeat || '').trim();
+  if (day === today && !saidToday && !explicit && !recurring) {
+    throw new Error('الموعد اللي بعته (' + day + ') هو النهاردة، ومروان ماقالش «النهاردة» ولا «اليوم» ولا ذكر أي تاريخ. ممنوع تحدد موعد من عندك — سيب الموعد زي ما هو أو اسأله سؤال واحد.');
+  }
+  if (day < today && !explicit && !recurring) {
+    throw new Error('الموعد اللي بعته (' + day + ') في الماضي ومروان ماذكرش تاريخ. ممنوع تخترع موعد — اسأله سؤال واحد.');
+  }
+}
+
+async function ttPendGet(env, chatId) {
+  try { return await env.MONO_KV.get(TT_PEND_KEY(chatId), 'json'); } catch (e) { return null; }
+}
+async function ttPendSet(env, chatId, data) {
+  try { await env.MONO_KV.put(TT_PEND_KEY(chatId), JSON.stringify(data), { expirationTtl: 3600 }); } catch (e) {}
+}
+async function ttPendClear(env, chatId) {
+  try { await env.MONO_KV.delete(TT_PEND_KEY(chatId)); } catch (e) {}
+}
+
+async function ttResolveProject(env, a) {
+  const projects = await toolTickProjects(env);
+  const s = String(a.project || 'Inbox').trim().toLowerCase();
+  const p = projects.projects.find((x) => x.id === a.project)
+    || projects.projects.find((x) => String(x.name || '').toLowerCase() === s)
+    || projects.projects.filter((x) => String(x.name || '').toLowerCase().includes(s))[0];
+  if (!p) throw new Error('مش لاقي مشروع بالاسم: ' + a.project + '. المتاح: ' + projects.projects.map((x) => x.name).join(' / '));
+  return p;
+}
+
+async function ttStageAdd(env, a, userText) {
+  const title = String(a.title || '').trim();
+  if (!title) throw new Error('محتاج عنوان للمهمة');
+  const rep = tickRepeatFlag(a.repeat) || '';
+  ttDueGuard(a.due, rep, userText);
+  const p = await ttResolveProject(env, a);
+  return { kind: 'add', title: title, project: p.name, projectId: p.id, due: String(a.due || ''), repeat: rep, content: String(a.content || '') };
+}
+
+async function ttStageUpdate(env, a, userText) {
+  let taskId = String(a.id || '').trim();
+  let projectId = String(a.project_id || '').trim();
+  if (!taskId) {
+    const r = await toolTickFindTask(env, a.title || a.task || '');
+    if (!r.count) throw new Error('مش لاقي مهمة بالاسم ده في TickTick — اسأل مروان يقصد أنهي مهمة.');
+    if (r.count > 1) {
+      throw new Error('فيه أكتر من مهمة بالاسم ده: ' + r.tasks.slice(0, 5).map((h) => '«' + h.title + '» — ' + h.project).join(' / ') + '. اسأل مروان سؤال واحد: يقصد أنهي واحدة؟ ممنوع تخمّن.');
+    }
+    taskId = r.tasks[0].id;
+    projectId = projectId || r.tasks[0].projectId;
+  }
+  if (!projectId) {
+    const projects = await toolTickProjects(env);
+    for (const p of projects.projects) {
+      let tasks = [];
+      try { tasks = await tickProjectTasks(env, p.id, true); } catch (e) { continue; }
+      if (tasks.some((t) => String(t.id) === String(taskId))) { projectId = p.id; break; }
+    }
+  }
+  if (!projectId) throw new Error('محتاج المشروع بتاع المهمة — شوف ticktick_find_task.');
+  let cur = null;
+  try { cur = await ticktickApi(env, '/project/' + encodeURIComponent(projectId) + '/task/' + encodeURIComponent(taskId)); } catch (e) { cur = null; }
+  if (!cur) throw new Error('مش لاقي المهمة دي في المشروع (' + taskId + ').');
+  if (Number(cur.status) === 2) throw new Error('المهمة «' + String(cur.title || '') + '» متعلّمة ✅ — مش هلمسها. لو مروان عايز يرجّعها لازم يقولها صريح.');
+  const rep = tickRepeatFlag(a.repeat);
+  ttDueGuard(a.due, rep, userText);
+  const after = {};
+  if (a.title) after.title = String(a.title);
+  if (a.due) after.due = String(a.due);
+  if (rep) after.repeat = rep;
+  else if (String(a.repeat || '').trim()) after.repeat = '';
+  if (a.content !== undefined) after.content = String(a.content || '');
+  if (a.priority !== undefined && a.priority !== '') after.priority = Number(a.priority);
+  if (!Object.keys(after).length) throw new Error('مفيش أي تغيير مطلوب في المهمة دي.');
+  return {
+    kind: 'update', id: taskId, projectId: projectId, title: after.title || String(cur.title || ''),
+    project: (await ttProjectName(env, projectId)) || '',
+    before: { title: String(cur.title || ''), due: String(cur.dueDate || ''), repeat: String(cur.repeatFlag || '') },
+    after: after
+  };
+}
+
+async function ttProjectName(env, projectId) {
+  try { const ps = await toolTickProjects(env); const p = ps.projects.find((x) => x.id === projectId); return p ? p.name : ''; } catch (e) { return ''; }
+}
+
+/* بيسجّل الطلب كمعاينة — مش بينفّذ أي كتابة */
+async function ttStage(env, chatId, name, args, userText) {
+  const a = (args && typeof args === 'object') ? args : {};
+  const item = name === 'ticktick_add_task' ? await ttStageAdd(env, a, userText) : await ttStageUpdate(env, a, userText);
+  const pend = (await ttPendGet(env, chatId)) || { items: [], at: Date.now() };
+  const items = Array.isArray(pend.items) ? pend.items : [];
+  const key = (x) => x.kind + ':' + (x.id || (tickNorm(x.title) + ':' + x.projectId));
+  const k = key(item);
+  const kept = items.filter((x) => key(x) !== k);
+  kept.push(item);
+  await ttPendSet(env, chatId, { items: kept, at: Date.now(), sent: false });
+  return {
+    ok: true, staged: true, action: item.kind, title: item.title,
+    note: 'دي معاينة بس — مفيش أي حاجة اتكتبت في TickTick. متقولش لمروان إنك عملت أو عدّلت؛ قول إن فيه معاينة مستنية موافقته.'
+  };
+}
+
+function ttPreviewText(items) {
+  const lines = ['📋 معاينة قبل التنفيذ — مفيش أي حاجة اتكتبت لسه', ''];
+  items.forEach((it, i) => {
+    const n = (i + 1) + ') ';
+    if (it.kind === 'add') {
+      lines.push(n + 'إضافة مهمة: «' + it.title + '»');
+      lines.push('   القايمة: ' + (it.project || '—'));
+      lines.push('   التاريخ: ' + ttDueLabel(it.due));
+      lines.push('   التكرار: ' + ttRepeatLabel(it.repeat));
+    } else {
+      lines.push(n + 'تعديل مهمة: «' + it.before.title + '»' + (it.project ? ' — ' + it.project : ''));
+      if (it.after.title && it.after.title !== it.before.title) lines.push('   الاسم: ' + it.before.title + ' ← ' + it.after.title);
+      if (it.after.due !== undefined) lines.push('   التاريخ: ' + ttDueLabel(it.before.due) + ' ← ' + ttDueLabel(it.after.due));
+      if (it.after.repeat !== undefined) lines.push('   التكرار: ' + ttRepeatLabel(it.before.repeat) + ' ← ' + ttRepeatLabel(it.after.repeat));
+      if (it.after.content !== undefined) lines.push('   التفاصيل: هتتغيّر');
+      if (it.after.priority !== undefined) lines.push('   الأولوية: ' + it.after.priority);
+    }
+  });
+  lines.push('');
+  lines.push('لو ده بالظبط اللي عايزه: ✅ نفّذ. لو مش هو: ✖️ ألغِ — ومفيش حاجة هتتغير.');
+  return lines.join('\n');
+}
+
+function ttPreviewKb() {
+  return { inline_keyboard: [[{ text: '✅ نفّذ', callback_data: 'tt:ok' }, { text: '✖️ ألغِ', callback_data: 'tt:no' }]] };
+}
+
+/* بعد ما الرد بيتبعت: لو فيه معاينة جديدة، بنبعتها بأزرار */
+async function ttSendPending(env, chatId) {
+  const pend = await ttPendGet(env, chatId);
+  if (!pend || !Array.isArray(pend.items) || !pend.items.length) return false;
+  if (pend.sent) return false;
+  const body = ttPreviewText(pend.items);
+  const sent = await tg(env, 'sendMessage', { chat_id: chatId, text: body, reply_markup: ttPreviewKb() }).catch(() => null);
+  await ttPendSet(env, chatId, { items: pend.items, at: pend.at || Date.now(), sent: true, text: body, msgId: (sent && sent.result && sent.result.message_id) || null });
+  return true;
+}
+
+/* أزرار المعاينة: تنفيذ أو إلغاء */
+async function ttConfirm(env, chatId, ok, cb) {
+  const msgId = cb && cb.message && cb.message.message_id;
+  const pend = await ttPendGet(env, chatId);
+  if (!pend || !Array.isArray(pend.items) || !pend.items.length) {
+    await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'مفيش حاجة مستنية موافقة' }).catch(() => {});
+    if (msgId) await tg(env, 'editMessageReplyMarkup', { chat_id: chatId, message_id: msgId, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+    return;
+  }
+  if (Date.now() - Number(pend.at || 0) > 60 * 60 * 1000) {
+    await ttPendClear(env, chatId);
+    await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'المعاينة قديمة — اطلبها تاني' }).catch(() => {});
+    return;
+  }
+  await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id, text: ok ? 'بنفّذ…' : 'اتلغى' }).catch(() => {});
+  if (!ok) {
+    await ttPendClear(env, chatId);
+    if (msgId) await tg(env, 'editMessageText', { chat_id: chatId, message_id: msgId, text: (pend.text || '') + '\n\n✖️ اتلغى — مفيش أي تغيير في TickTick.', reply_markup: { inline_keyboard: [] } }).catch(() => {});
+    return;
+  }
+  const done = [];
+  for (const it of pend.items) {
+    try {
+      if (it.kind === 'add') {
+        await toolTickAddTask(env, { title: it.title, project_id: it.projectId, due: it.due || undefined, repeat: it.repeat || undefined, content: it.content || undefined });
+        done.push('✅ اتضافت: «' + it.title + '» — ' + (it.project || '') + ' — ' + ttDueLabel(it.due) + ' — ' + ttRepeatLabel(it.repeat));
+      } else {
+        const args = { id: it.id, project_id: it.projectId };
+        if (it.after.title) args.title = it.after.title;
+        if (it.after.due) args.due = it.after.due;
+        if (it.after.repeat !== undefined) args.repeat = it.after.repeat;
+        if (it.after.content !== undefined) args.content = it.after.content;
+        if (it.after.priority !== undefined) args.priority = it.after.priority;
+        const r = await toolTickUpdateTask(env, args);
+        done.push('✅ اتعدّلت: «' + (r.title || it.title) + '» — ' + ttDueLabel(r.dueDate) + ' — ' + ttRepeatLabel(r.repeatFlag));
+      }
+    } catch (e) {
+      done.push('❌ فشلت: «' + (it.title || '') + '» — ' + String((e && e.message) || e).slice(0, 140));
+    }
+  }
+  await ttPendClear(env, chatId);
+  if (msgId) await tg(env, 'editMessageText', { chat_id: chatId, message_id: msgId, text: (pend.text || '') + '\n\n— اتنفّذ —', reply_markup: { inline_keyboard: [] } }).catch(() => {});
+  await tg(env, 'sendMessage', { chat_id: chatId, text: done.join('\n') }).catch(() => {});
+}
+
 /* وضع الاختبار (dry): بيمنع أي أداة بتكتب ويسجلها بدل ما ينفذها */
 let DRY_TOOLS = false;
 let DRY_CALLS = [];
 const DRY_BLOCK = /add|update|create|send|post|delete|remove|upload|draft|move|set_|publish|schedule|complete/i;
 
-async function runTool(env, name, args, chatId) {
+async function runTool(env, name, args, chatId, userText) {
   const a = (args && typeof args === 'object') ? args : {};
   if (DRY_TOOLS) DRY_CALLS.push({ name: name, args: a });
+  /* كتابات TickTick: معاينة الأول — مفيش كتابة قبل موافقة مروان على الأزرار */
+  if (name === 'ticktick_add_task' || name === 'ticktick_update_task') {
+    try { return await ttStage(env, String(chatId || ''), name, a, userText || ''); }
+    catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
   if (DRY_TOOLS && DRY_BLOCK.test(String(name || ''))) {
     if (name === 'ticktick_update_task') return { ok: true, dry: true, id: a.id || 'dry-id', title: a.title || '', repeatFlag: a.repeat ? 'RRULE:FREQ=DAILY' : '', dueDate: a.due || '' };
     if (name === 'ticktick_add_task') return { ok: true, dry: true, id: 'dry-id', title: a.title || '', projectId: 'dry-proj' };
