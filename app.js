@@ -72,7 +72,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '182';
+const APP_V = '183';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -497,11 +497,13 @@ function voiceLabel(a) {
 }
 /* ---------- قايمة الأصوات: صفوف زي Cue (اسم لاتيني + سطر جنس · لغة) ---------- */
 function vG(g) {
-  const x = String(g || '').trim();
-  if (x === 'male' || x === 'راجل' || x === 'ذكر') return 'ذكر';
-  if (x === 'female' || x === 'بنت' || x === 'أنثى') return 'أنثى';
-  return '';   // محايد أو مش معروف: منكتبش حاجة
+  const x = String(g || '').trim().toLowerCase();
+  if (x === 'male' || x === 'm' || x === 'راجل' || x === 'ذكر') return 'راجل';
+  if (x === 'female' || x === 'f' || x === 'بنت' || x === 'أنثى' || x === 'ست') return 'ست';
+  return '';   // محايد أو مش معروف
 }
+/* الجنس لازم يبان في كل صف: لو مصدره مش بيقول، بنقول ده صريح بدل ما نسيبها فاضية */
+const VG_UNK = 'جنس غير محدد';
 
 function vLang(tag) {
   const t = String(tag || '').toLowerCase().replace('_', '-');
@@ -568,14 +570,15 @@ function voiceRows(sel) {
   const sum = `<div class="vsum">مجاني: <b>${nFree}</b> · بالرصيد: <b>${nPaid}</b></div>`;
   const auto = row('', 'صوت جهازك', 'تلقائي — مجاني وشغال دايماً', !sel, 'free');
 
-  const devRows = ar.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel, 'free')).join('') +
-    other.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel, 'free')).join('');
+  const devMeta = v => vMeta(vG(devG(v.name)) || VG_UNK, vLang(v.lang));
+  const devRows = ar.map(v => row(v.voiceURI, v.name, devMeta(v), v.voiceURI === sel, 'free')).join('') +
+    other.map(v => row(v.voiceURI, v.name, devMeta(v), v.voiceURI === sel, 'free')).join('');
   const noDevMsg = ssOK()
     ? '<div class="vgroup">المتصفح ده مش بيوري أصوات الجهاز. اختار «صوت جهازك» التلقائي — بيشتغل عادي، ودوس «جرّب الصوت» تسمعه.</div>'
     : '<div class="vgroup">المتصفح ده مش بيدعم صوت الجهاز خالص. افتح MONO من Chrome أو Safari.</div>';
   const gmRows = !hasGmKey ? '' : (libVoices.length
-    ? libVoices.map(v => row('gm:' + v.id, v.name, vMeta(v.gender, vLang(v.lang || 'ar-EG')), ('gm:' + v.id) === sel, 'paid')).join('')
-    : pre.map(v => row('gm:' + v[0], v[0], vMeta(preG[v[0]], 'متعدد اللغات'), ('gm:' + v[0]) === sel, 'paid')).join(''));
+    ? libVoices.map(v => row('gm:' + v.id, v.name, vMeta(vG(v.gender) || VG_UNK, vLang(v.lang || 'ar-EG')), ('gm:' + v.id) === sel, 'paid')).join('')
+    : pre.map(v => row('gm:' + v[0], v[0], vMeta(vG(preG[v[0]]) || VG_UNK, 'متعدد اللغات'), ('gm:' + v[0]) === sel, 'paid')).join(''));
 
   /* تبويب المجاني: صوت جهازك التلقائي + أصوات المتصفح */
   if (f === 'free') {
