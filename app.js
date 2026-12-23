@@ -72,7 +72,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '168';
+const APP_V = '169';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -177,7 +177,15 @@ async function callLLM(system, user, media) {
 /* كلام الوكلاء كله بأصوات الجهاز (Web Speech API): مجاني، من غير إنترنت ولا مفتاح ولا رصيد.
    ElevenLabs باقي للتعليق الصوتي بس. */
 
-const LOOKS = ['✍️', '🔍', '🛡️', '🧭', '🎨', '📊', '💡', '🎬', '📣', '🧩', '🧠', '📝'];
+const LOOKS = [
+  '✍️', '📝', '🔍', '🛡️', '🧭', '🎨', '📊', '💡', '🎬', '📣', '🧩', '🧠',
+  '📈', '📉', '🗂️', '📚', '📌', '🔖', '🖊️', '🖋️', '🧾', '📋', '📅', '⏰',
+  '💬', '🗣️', '🎤', '🎧', '🎵', '📷', '📸', '🖼️', '🎞️', '🎥', '🎙️', '🎭',
+  '🚀', '⚡', '🔥', '⭐', '✨', '💎', '🎯', '🏆', '🥇', '🧲', '🔧', '⚙️',
+  '🛠️', '🧪', '🔬', '🧮', '💻', '🖥️', '📱', '🌐', '🔗', '📡', '🗺️', '🧳',
+  '💰', '💳', '🛒', '🛍️', '🏷️', '📦', '🤝', '👥', '🧑‍💼', '🧑‍💻', '🧑‍🎨', '🧑‍🏫',
+  '🌱', '🍀', '☕', '🧊', '🌙', '☀️', '🔔', '🔒', '🔑', '🧿', '🪄', '🤖'
+];
 const COLS = ['#3B82F6', '#8B5CF6', '#16A34A', '#D97706', '#DC2626', '#0891B2', '#DB2777', '#475569'];
 let formLook = { av: '', col: '', shape: '', eyes: '' };
 
@@ -518,8 +526,10 @@ function voiceRows(sel) {
   const elOn = (typeof eReady === 'function' && typeof eVoiceList === 'function') ? eReady() : false;
   const elVoices = (EL_OFF || !elOn) ? [] : (eVoiceList() || []);
   const devG = n => (/\bfemale\b/i.test(n) ? 'أنثى' : (/\bmale\b/i.test(n) ? 'ذكر' : ''));
-  const row = (value, name, meta, on) => `<button type="button" class="vrow${on ? ' on' : ''}" data-act="pickVoice" data-v="${esc(value)}">` +
-    `<span class="vtxt"><span class="vname">${esc(name)}</span>${meta ? `<span class="vmeta">${esc(meta)}</span>` : ''}</span>` +
+  /* kind: 'free' = مجاني بالكامل · 'paid' = محتاج رصيد */
+  const badge = k => k === 'paid' ? '<span class="vbadge paid">محتاج رصيد</span>' : '<span class="vbadge free">مجاني</span>';
+  const row = (value, name, meta, on, kind) => `<button type="button" class="vrow${on ? ' on' : ''}" data-act="pickVoice" data-v="${esc(value)}">` +
+    `<span class="vtxt"><span class="vline"><span class="vname">${esc(name)}</span>${kind ? badge(kind) : ''}</span>${meta ? `<span class="vmeta">${esc(meta)}</span>` : ''}</span>` +
     `<span class="vchk" aria-hidden="true">✓</span></button>`;
   const head = t => `<div class="vgroup">${esc(t)}</div>`;
   const sub = t => `<div class="vsub">${esc(t)}</div>`;
@@ -529,27 +539,34 @@ function voiceRows(sel) {
     work = head('أصوات الشغل');
     work += elVoices.map(v => {
       const bits = String(v.name || '').split(' — ');
-      return row('el:' + v.id, bits[0], bits.slice(1).join(' — '), ('el:' + v.id) === sel);
+      return row('el:' + v.id, bits[0], bits.slice(1).join(' — '), ('el:' + v.id) === sel, 'paid');
     }).join('');
   }
 
   let agents = head('أصوات الوكلاء');
   if (hasGmKey && vFilter !== 'dev') {
     if (libVoices.length) {
-      agents += libVoices.map(v => row('gm:' + v.id, v.name, vMeta(v.gender, vLang(v.lang || 'ar-EG')), ('gm:' + v.id) === sel)).join('');
+      agents += libVoices.map(v => row('gm:' + v.id, v.name, vMeta(v.gender, vLang(v.lang || 'ar-EG')), ('gm:' + v.id) === sel, 'paid')).join('');
     } else {
-      agents += pre.map(v => row('gm:' + v[0], v[0], vMeta(preG[v[0]], 'متعدد اللغات'), ('gm:' + v[0]) === sel)).join('');
+      agents += pre.map(v => row('gm:' + v[0], v[0], vMeta(preG[v[0]], 'متعدد اللغات'), ('gm:' + v[0]) === sel, 'paid')).join('');
     }
   }
   if ((ar.length || other.length) && vFilter !== 'gm') {
     agents += sub('من المتصفح — مجاني وشغال دايماً');
-    agents += ar.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel)).join('');
-    agents += other.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel)).join('');
+    agents += ar.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel, 'free')).join('');
+    agents += other.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel, 'free')).join('');
   }
 
-  const auto = row('', 'صوت جهازك', 'تلقائي — مجاني وشغال دايماً', !sel);
+  const auto = row('', 'صوت جهازك', 'تلقائي — مجاني وشغال دايماً', !sel, 'free');
   if (!list.length && !hasGmKey && !elVoices.length) return '<div class="vgroup">بنجهّز قايمة الأصوات… اقفل النافذة وافتحها تاني.</div>';
-  return auto + work + agents;
+  const nFree = ar.length + other.length + 1;   /* +1 = صوت جهازك التلقائي */
+  const nPaid = (vFilter === 'dev' ? 0 : elVoices.length + (hasGmKey ? (libVoices.length || pre.length) : 0));
+  const sum = `<div class="vsum">المجاني: <b>${nFree}</b> · المحتاج رصيد: <b>${nPaid}</b></div>`;
+  if (vFilter === 'free') return sum + auto + (ar.length || other.length
+    ? head('أصوات المتصفح — مجانية بالكامل') + ar.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel, 'free')).join('') +
+      other.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel, 'free')).join('')
+    : sub('مفيش أصوات متصفح على الجهاز ده'));
+  return sum + auto + work + agents;
 }
 
 function paintVoiceList() {
@@ -833,7 +850,7 @@ function vAgents() {
         <div class="row" style="gap:10px;flex-wrap:nowrap;min-width:0">
           <button class="av-btn" data-act="profile" data-id="${a.id}" aria-label="ملف ${esc(a.name)}">${avHTML(a, 44)}</button>
           <div style="min-width:0">
-            <div class="name-row"><h3 data-act="profile" data-id="${a.id}" class="tap">${esc(a.name)}</h3><button class="call-btn" data-act="call" data-id="${a.id}" title="مكالمة صوتية مع ${esc(a.name)}" aria-label="مكالمة صوتية مع ${esc(a.name)}"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path fill="currentColor" d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1C10.4 21 3 13.6 3 4.5c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg></button></div>
+            <div class="name-row">${a.av ? `<span class="agent-emoji" aria-hidden="true">${esc(a.av)}</span>` : ''}<h3 data-act="profile" data-id="${a.id}" class="tap">${esc(a.name)}</h3><button class="call-btn" data-act="call" data-id="${a.id}" title="مكالمة صوتية مع ${esc(a.name)}" aria-label="مكالمة صوتية مع ${esc(a.name)}"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path fill="currentColor" d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1C10.4 21 3 13.6 3 4.5c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg></button></div>
             <span class="muted agent-meta">${esc(a.role || '')}</span><span class="muted agent-meta">🔊 ${esc(voiceLabel(a))}</span></div>
         </div>
         <div class="row" style="flex:0 0 auto"><button data-act="editAgent" data-id="${a.id}">تعديل</button><button data-act="newTaskFor" data-id="${a.id}">مهمة</button></div>
@@ -920,13 +937,14 @@ function agentForm(a) {
     <div class="chips" id="fEyes">${EYES.map(x => `<button type="button" class="chip ey-chip${x[0] === formLook.eyes ? ' on' : ''}" data-act="pickEyes" data-v="${x[0]}" title="${esc(x[1])}" aria-label="${esc(x[1])}">${eyeThumb(x[0])}<span>${esc(x[1])}</span></button>`).join('')}</div>
     <label>اللون</label>
     <div class="chips" id="fCol">${COLS.map(c => `<button type="button" class="sw${c === formLook.col ? ' on' : ''}" data-act="pickCol" data-v="${c}" style="background:${c}" aria-label="لون ${c}"></button>`).join('')}</div>
-    <label>أو إيموجي بدل الشكل (اختياري)</label>
+    <label>إيموجي جنب الاسم (اختياري)</label>
     <div class="chips" id="fAv"><button type="button" class="chip av-chip${formLook.av === '' ? ' on' : ''}" data-act="pickAv" data-v="">بدون</button>${LOOKS.map(e => `<button type="button" class="chip av-chip${e === formLook.av ? ' on' : ''}" data-act="pickAv" data-v="${e}">${e}</button>`).join('')}</div>
     <label>التخصص</label><input id="fRole" value="${esc(a.role)}" placeholder="مثلاً: كتابة إعلانات">
     <label>الصوت (أصوات جهازك المجانية، أو أصوات Gemini من جوجل)</label>
     <input id="fVoice" type="hidden" value="${esc(a.voice || '')}">
     <div class="chips" id="fVSrc" style="margin-bottom:8px">
       <button type="button" class="chip${vFilter === 'all' ? ' on' : ''}" data-act="pickVSrc" data-v="all">الكل</button>
+      <button type="button" class="chip${vFilter === 'free' ? ' on' : ''}" data-act="pickVSrc" data-v="free">مجاني</button>
       <button type="button" class="chip${vFilter === 'gm' ? ' on' : ''}" data-act="pickVSrc" data-v="gm">Gemini</button>
       <button type="button" class="chip${vFilter === 'dev' ? ' on' : ''}" data-act="pickVSrc" data-v="dev">المتصفح</button>
     </div>
