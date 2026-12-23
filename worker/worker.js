@@ -155,7 +155,7 @@ const CAP_CATALOG = [
   { id: 'pixabay', check: async (env) => !!envStr(env, 'PIXABAY_KEY'),
     text: 'Pixabay: pixabay_search (صور/فيديو) · pixabay_sfx (مؤثرات صوتية). كلمات: «هات صور عن القهوة»، «دور على فيديو».' },
   { id: 'canva', check: async (env) => { try { const st = await canvaStatus(env, 'fabelforge.studio@gmail.com'); return !!st.connected; } catch (e) { return false; } },
-    text: 'Canva: canva_status · canva_designs (تصميمات مروان + لينك التعديل) · canva_create (تصميم جديد بمقاس square/story/landscape/a4، ويرجّع لينك التعديل). الـAPI مش بيضيف نصوص جوه التصميم، فقول لمروان إن المحتوى يتضاف من لينك التعديل. كلمات: «اعمل بوست/ستوري عن …»، «وريني تصميماتي».' },
+    text: 'Canva: canva_status · canva_designs (تصميمات مروان + لينك التعديل) · canva_create (ينشئ تصميم حقيقي بمقاس square/story/landscape/a4 ويرجّع لينك التعديل). قاعدة: لو قال «اعمل بوست/ستوري/تصميم عن X» نادِ canva_create فورًا باسم زي «بوست مربع — X» (أو «ستوري — X») ومقاس square (أو story)، وارجّع لينك التعديل وقول إن المحتوى يتضاف من المحرر. ممنوع ترفض أو تقول مش قادر — الأداة موجودة. الـAPI مش بيضيف نصوص جوه التصميم. كلمات: «اعمل بوست/ستوري عن …»، «وريني تصميماتي».' },
   { id: 'arteza', check: async (env) => !!envStr(env, 'ARTEZA_API_KEY'),
     text: 'Arteza (توليد صور): arteza_image — أول نداء بيرجّع السعر من غير خصم، وبعد موافقة مروان النداء بـconfirm:true بيولّد ويرجّع لينك الصورة. كلمات: «ولّد صورة قهوة»، «اعمل صورة لوجو».' },
   { id: 'files', check: async () => true,
