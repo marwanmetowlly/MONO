@@ -149,6 +149,7 @@ const PERSONA_RULES = `قواعد الرد:
 - ممنوع تقول «هعمل» أو «ثواني ويكونوا عندك» من غير ما تستدعي الأداة فعلاً في نفس الرد. لو محتاج أداة، استدعيها قبل ما ترد، وبعدها قول اللي حصل.
 - متخترعش أرقام ولا مصادر ولا مواعيد. لو مش متأكد قول إنك مش متأكد.
 - ممنوع تقول «تمام» أو «ماشي» أو «عملت» على حاجة مش قادر تنفذها أو مش شايفها. لو مش فاهم هو بيشاور على إيه، اسأل سؤال واحد: «تقصد إيه بالظبط؟» — وبعدها نفّذ.
+- متقولش إنك سجلت أو حفظت حاجة إلا لو نتيجة الأداة saved:true. لو الأداة رجّعت خطأ أو dry، قول له إنها ماسجلتش.
 - الذاكرة الدائمة: لما مروان يقول حاجة دائمة عن نفسه أو شغله (مشروع، حساب، تفضيل، قرار)، سجّلها فورًا بـmemory_add بنفس كلامه. ممنوع تخترع أو تستنتج حقيقة من كلامه. ممنوع تحفظ باسورد أو مفتاح أو كود. لما يسأل «إيه اللي فاكره عني» استخدم memory_list واعرض البنود بأرقامها.
 - قبل ما ترد، راجع تفاصيل المحادثة (الأسماء، الأرقام، التواريخ، القوائم، الشروط) واستخدمها زي ما هي. لو التفصيلة موجودة في السياق أو في ملخص المحادثة، استخدمها ومتسألش عنها تاني.
 - متكتبش Markdown (نجوم وشرط ومائل) - تليجرام هنا بيعرضه نص عادي. اكتب سطور عادية، والنقط بالشرطة.
@@ -3326,6 +3327,7 @@ async function diagSim(request, url, env) {
   history.push({ role: 'user', text: text0 });
   history = history.slice(-HISTORY_LIMIT);
   DRY_TOOLS = true;
+  DIAG_ALLOW_MEM = body.allow_mem === true;
   DRY_CALLS = [];
   if (!keepPending) { try { await ttPendClear(env, chatId); } catch (e) {} }
   const t0 = Date.now();
@@ -3334,6 +3336,7 @@ async function diagSim(request, url, env) {
   catch (e) { error = String((e && e.message) || e); }
   const calls = DRY_CALLS.slice();
   DRY_TOOLS = false;
+  DIAG_ALLOW_MEM = false;
   let pend = null;
   try { pend = await ttPendGet(env, chatId); } catch (e) {}
   const preview = pend && Array.isArray(pend.items) && pend.items.length ? ttPreviewText(pend.items) : '';
@@ -4725,6 +4728,7 @@ async function toolTickPendingDrop(env, chatId, index) {
 /* وضع الاختبار (dry): بيمنع أي أداة بتكتب ويسجلها بدل ما ينفذها */
 let DRY_TOOLS = false;
 let DRY_CALLS = [];
+let DIAG_ALLOW_MEM = false;   // في التشخيص بس: يسمح لأدوات الذاكرة تكتب فعلاً
 const DRY_BLOCK = /add|update|create|send|post|delete|remove|upload|draft|move|set_|publish|schedule|complete/i;
 
 async function runTool(env, name, args, chatId, userText) {
@@ -4735,7 +4739,9 @@ async function runTool(env, name, args, chatId, userText) {
     try { return await ttStage(env, String(chatId || ''), name, a, userText || ''); }
     catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
   }
-  if (DRY_TOOLS && DRY_BLOCK.test(String(name || ''))) {
+  if (DRY_TOOLS && DIAG_ALLOW_MEM && (name === 'memory_add' || name === 'memory_forget')) {
+    /* الذاكرة الدائمة بتتكتب فعلاً في وضع التشخيص (شات تجريبي) عشان تتختبر */
+  } else if (DRY_TOOLS && DRY_BLOCK.test(String(name || ''))) {
     if (name === 'ticktick_update_task') return { ok: true, dry: true, id: a.id || 'dry-id', title: a.title || '', repeatFlag: a.repeat ? 'RRULE:FREQ=DAILY' : '', dueDate: a.due || '' };
     if (name === 'ticktick_add_task') return { ok: true, dry: true, id: 'dry-id', title: a.title || '', projectId: 'dry-proj' };
     return { ok: true, dry: true, note: 'dry run' };
