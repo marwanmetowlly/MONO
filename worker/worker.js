@@ -182,6 +182,7 @@ export default {
 
       /* تشخيص داخلي: اختبار دورة مهمة TickTick كاملة */
       if (url.pathname === '/diag/tt-hist') return await diagTtHist(url, env);
+      if (url.pathname === '/diag/mem') return await diagMem(request, url, env);
       if (url.pathname === '/diag/tt-selftest') return await diagTtSelfTest(url, env);
       /* تشخيص داخلي: محاكاة رسالة كاملة من غير تليجرام (dry) */
       if (url.pathname === '/diag/sim') return await diagSim(request, url, env);
@@ -3307,6 +3308,25 @@ async function diagSim(request, url, env) {
     reply: String(answer).slice(0, 1200), error: error.slice(0, 300), tool_calls: calls,
     staged_items: (pend && pend.items) || [], preview: preview
   }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
+/* تشخيص داخلي: نافذة السياق + الملخص المتراكم (شات تجريبي، مش شات مروان) */
+async function diagMem(request, url, env) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  let body = {};
+  try { body = await request.json(); } catch (e) { body = {}; }
+  const chatId = String(body.chat || 'diag-test');
+  if (chatId === String(envStr(env, 'ALLOWED_CHAT_ID'))) return text('refusing to touch the real chat', 400);
+  const n = Math.min(Number(body.n || 45), 200);
+  const hist = [];
+  for (let i = 0; i < n; i++) {
+    hist.push({ role: i % 2 ? 'model' : 'user', text: i === 0 ? 'فاتورة الكهربا ٤٥٠ جنيه وميعادها يوم ٢٠ ديسمبر، ومتنساهاش' : ('رسالة تجربة رقم ' + i) });
+  }
+  try { await env.MONO_KV.delete(DIGEST_KEY(chatId)); } catch (e) {}
+  const trimmed = await trimHistory(env, chatId, hist);
+  const digest = (await env.MONO_KV.get(DIGEST_KEY(chatId))) || '';
+  return new Response(JSON.stringify({ chat: chatId, sent: n, kept: trimmed.length, digestLen: digest.length, digest: digest.slice(0, 900) }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
 /* تشخيص داخلي: آخر رسايل مروان في المحادثة (نصه هو، للاختبار dry-run) */
