@@ -136,6 +136,41 @@ const MOOD_MAP = {
 };
 const MOOD_HINT = '\n\nمهم: في آخر سطر من ردك ضيف وسم واحد بالشكل [mood:xxx] من غير أي كلام حواليه، وxxx واحد من دول بالظبط: happy, sad, thinking, angry, calm, sleepy, wink, serious, neutral. الوسم ده بيتشال قبل ما الرد يوصل لمروان.';
 
+/* =====================================================================
+   كتالوج القدرات: بيتحفن في البرومبت للتكاملات المربوطة بس
+   ===================================================================== */
+const CAP_CATALOG = [
+  { id: 'ticktick', check: async (env) => { try { return !!(await ticktickConf(env)).access_token; } catch (e) { return false; } },
+    text: 'TickTick (مهام): ticktick_projects (القوايم) · ticktick_tasks (مهام قايمة أو «اليوم») · ticktick_find_task (بحث بالاسم) · ticktick_add_task (إضافة — بتتسجل معاينة) · ticktick_update_task (تعديل — معاينة) · ticktick_pending_get/drop/confirm (المعاينة). '
+        + 'كلمات بتوديها: «حط/ضيف مهمة»، «مهامي النهاردة»، «خليها يومية»، «عدّل موعدها»، «شيل المهمة دي»، «علّمها خلصت» (مش مدعومة — قول مش قادر). «قائمة اليوم/الفلتر دي» = صندوق الوارد + تاريخ النهاردة.' },
+  { id: 'google', check: async (env) => { try { const t = await env.MONO_KV.get(OAUTH_KEY, 'json'); return !!(t && t.refresh_token); } catch (e) { return false; } },
+    text: 'جوجل: calendar_today / calendar_upcoming / calendar_add (الكالندر) · gmail_inbox / gmail_search / gmail_read / gmail_attachment / gmail_draft (قراءة ومسودة بس — مفيش إرسال) · drive_find / drive_read / drive_send / drive_upload (قراءة ورفع ملف جديد بس، مفيش مسح ولا تعديل). '
+        + 'كلمات: «مهامي/مواعيدي النهاردة»، «اقرالي آخر إيميل»، «دور على إيميل من فلان»، «ابعتلي الملف ده»، «ارفع الملف على درايف».' },
+  { id: 'trello', check: async (env) => !!envStr(env, 'TRELLO_TOKEN') || !!envStr(env, 'TRELLO_KEY'),
+    text: 'Trello: trello_boards / trello_lists / trello_cards / trello_add_card / trello_move_card. كلمات: «إيه الكروت في لستة X»، «ضيف كارت»، «انقل الكارت».' },
+  { id: 'notion', check: async (env) => !!envStr(env, 'NOTION_TOKEN') || !!envStr(env, 'NOTION_API_KEY'),
+    text: 'Notion: notion_search / notion_page / notion_db_items. كلمات: «دور في نوشن»، «اقرالي صفحة»، «عناصر الداتابيز».' },
+  { id: 'buffer', check: async (env) => !!envStr(env, 'BUFFER_API_KEY_DIGITAL') || !!envStr(env, 'BUFFER_API_KEY_FABLE'),
+    text: 'Buffer: buffer_channels / buffer_scheduled / buffer_preview_post / buffer_confirm_post. كلمات: «جدول بوست»، «إيه المجدول»، «انشر على السوشيال».' },
+  { id: 'pixabay', check: async (env) => !!envStr(env, 'PIXABAY_KEY'),
+    text: 'Pixabay: pixabay_search (صور/فيديو) · pixabay_sfx (مؤثرات صوتية). كلمات: «هات صور عن القهوة»، «دور على فيديو».' },
+  { id: 'arteza', check: async (env) => !!envStr(env, 'ARTEZA_API_KEY'),
+    text: 'Arteza (توليد صور): arteza_image — أول نداء بيرجّع السعر من غير خصم، وبعد موافقة مروان النداء بـconfirm:true بيولّد ويرجّع لينك الصورة. كلمات: «ولّد صورة قهوة»، «اعمل صورة لوجو».' },
+  { id: 'files', check: async () => true,
+    text: 'ملفات ولينكات: make_file (PDF/وورد/إكسل/بوربوينت) · web_read (قراءة لينك). كلمات: «اعمل ملف»، «اقرالي اللينك ده».' }
+];
+
+async function capabilityBlock(env) {
+  const parts = [];
+  for (const c of CAP_CATALOG) {
+    let on = false;
+    try { on = await c.check(env); } catch (e) { on = false; }
+    if (on) parts.push('- ' + c.text);
+  }
+  if (!parts.length) return '';
+  return '\n\nقدراتك المتاحة دلوقتي (دي بس اللي مربوطة فعلاً):\n' + parts.join('\n');
+}
+
 /* ---------- شخصية MONO (مأخوذة من persona.js / chatSystem في MONO) ---------- */
 const GREETING = 'أزيك يا مارو ❤️ تحب أساعدك إزاي انهارده؟';
 
@@ -149,6 +184,7 @@ const PERSONA_RULES = `قواعد الرد:
 - ممنوع تقول «هعمل» أو «ثواني ويكونوا عندك» من غير ما تستدعي الأداة فعلاً في نفس الرد. لو محتاج أداة، استدعيها قبل ما ترد، وبعدها قول اللي حصل.
 - متخترعش أرقام ولا مصادر ولا مواعيد. لو مش متأكد قول إنك مش متأكد.
 - ممنوع تقول «تمام» أو «ماشي» أو «عملت» على حاجة مش قادر تنفذها أو مش شايفها. لو مش فاهم هو بيشاور على إيه، اسأل سؤال واحد: «تقصد إيه بالظبط؟» — وبعدها نفّذ.
+- قاعدة التنفيذ: أمر واضح + قدرة موجودة في الكتالوج = نفّذ فورًا من غير سؤال ولا شرح. المعاينة للحاجات اللي بتتكتب أو بتتمسح بس. لو ناقصة تفصيلة لازمة (نوع التصميم، المقاس، التاريخ)، اسأل سؤال واحد قصير وكمّل.
 - قدراتك محدودة بالأدوات اللي عندك بس: مهام TickTick، الكالندر، درايف (قراءة/رفع جديد)، جيميل (قراءة ومسودة بس)، تريلو، نوشن، بافر، Pixabay، الملفات، وقراءة لينك. مفيش عندك تحكم في أجهزة البيت (نور/تكييف/أقفال)، ولا إرسال رسايل أو مكالمات لحد، ولا تصميم على كانفا، ولا توليد صور، ولا تعليم مهمة TickTick كمكتملة. لو طلب حاجة من دي قول بصراحة إنك مش قادر تعملها من تيليجرام واقترح البديل: تصميم كانفا من كارت Canva في إعدادات تطبيق MONO، توليد الصور من كارت Arteza في نفس الإعدادات، وتعليم المهمة كمكتملة من TickTick نفسه — وممنوع تمامًا تقول «حاضر/أمرك/هعمله/تمام» على حاجة مش من أدواتك.
 - متقولش إنك سجلت أو حفظت حاجة إلا لو نتيجة الأداة saved:true. لو الأداة رجّعت خطأ أو dry، قول له إنها ماسجلتش.
 - الذاكرة الدائمة: لما مروان يقول حاجة دائمة عن نفسه أو شغله (مشروع، حساب، تفضيل، قرار)، سجّلها فورًا بـmemory_add بنفس كلامه. ممنوع تخترع أو تستنتج حقيقة من كلامه. ممنوع تحفظ باسورد أو مفتاح أو كود. لما يسأل «إيه اللي فاكره عني» استخدم memory_list واعرض البنود بأرقامها.
@@ -3631,6 +3667,8 @@ async function geminiReply(env, history, mem, appMem, agent, chatId, mediaParts)
         '\nلو رسالته الجديدة بتعدّل في المعاينة دي، عدّل نفس البنود: نفس الاسم بيستبدل البند، وticktick_pending_drop بيشيل بند برقمه، وticktick_pending_get بيرجّع البنود بأرقامها. متطلبش منه يبعت المهام تاني.';
     }
   } catch (e) {}
+  /* كتالوج القدرات المربوطة بس */
+  try { system += await capabilityBlock(env); } catch (e) {}
   /* الحقائق الدائمة: بتتحقن كل رسالة */
   try {
     const facts0 = await loadFacts(env, chatId);
@@ -4346,6 +4384,7 @@ const TOOL_DECLS = [
   { name: 'ticktick_projects', description: 'مشاريع TickTick (قوايم المهام) بتاعة مروان.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'ticktick_tasks', description: 'مهام قايمة معيّنة في TickTick. «اليوم» أو Today مش قايمة — دي فلتر، وبتنفع تمررها هنا وترجّع المستحق النهارده من كل القوايم.', parameters: { type: 'OBJECT', properties: { project: { type: 'STRING', description: 'اسم المشروع' } }, required: ['project'] } },
   { name: 'ticktick_add_task', description: 'إضافة مهمة جديدة في TickTick — بتتسجل كمعاينة وبتتعرض على مروان بأزرار، ومفيش كتابة قبل موافقته. لمهمة موجودة استخدم ticktick_update_task — متعملش نسخة جديدة.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING', description: 'عنوان المهمة' }, project: { type: 'STRING', description: 'اسم المشروع، الافتراضي Inbox' }, content: { type: 'STRING', description: 'تفاصيل اختيارية' }, due: { type: 'STRING', description: 'تاريخ الاستحقاق ISO 8601 زي 2026-12-25T09:00:00+0200' }, repeat: { type: 'STRING', description: 'تكرار: daily / weekdays / weekly / monthly / yearly، أو RRULE كامل. سيبه فاضي لو مفيش تكرار.' } }, required: ['title'] } },
+  { name: 'arteza_image', description: 'توليد صورة بـArteza. أول نداء (من غير confirm) بيرجّع السعر بالكريدت من غير أي خصم — اعرضه على مروان واستنى موافقته. النداء اللي بعده بـconfirm:true بيولّد فعليًا ويرجّع لينك الصورة.', parameters: { type: 'OBJECT', properties: { prompt: { type: 'STRING', description: 'وصف الصورة' }, model: { type: 'STRING', description: 'اختياري: flux-schnell (أرخص) أو nano-banana-3 (أعلى جودة)' }, aspect_ratio: { type: 'STRING', description: 'اختياري: 1:1 أو 4:5 أو 16:9 ...' }, confirm: { type: 'BOOLEAN', description: 'true بعد موافقة مروان' } }, required: ['prompt'] } },
   { name: 'memory_add', description: 'يسجّل حقيقة دائمة عن مروان (مشروع، حساب، تفضيل، قرار) بكلامه هو. استخدمها لما يقول حاجة دائمة عن نفسه أو شغله. ممنوع تخترع أو تستنتج — انقل اللي اتقال بس. ممنوع تخزّن باسوردات أو مفاتيح أو أكواد.', parameters: { type: 'OBJECT', properties: { text: { type: 'STRING', description: 'الحقيقة بكلام مروان نفسه، سطر واحد قصير' } }, required: ['text'] } },
   { name: 'memory_list', description: 'يعرض كل الحاجات الدائمة اللي متسجلة عن مروان بأرقامها. استخدمها لما يقول «إيه اللي فاكره عني».', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'memory_forget', description: 'يشيل حقيقة دائمة برقمها (من memory_list).', parameters: { type: 'OBJECT', properties: { n: { type: 'NUMBER', description: 'رقم البند' } }, required: ['n'] } },
@@ -4807,6 +4846,40 @@ async function ttConfirm(env, chatId, ok, cb) {
   await tg(env, 'sendMessage', { chat_id: chatId, text: done.join('\n') }).catch(() => {});
 }
 
+/* توليد صورة: تقدير أول (من غير خصم)، وبعد الموافقة توليد حقيقي */
+async function toolArtezaImage(env, a) {
+  const prompt = String(a.prompt || '').trim();
+  if (!prompt) throw new Error('محتاج وصف الصورة');
+  const model = String(a.model || 'flux-schnell').trim();
+  const input = { prompt: prompt };
+  if (a.aspect_ratio) input.aspect_ratio = String(a.aspect_ratio);
+  const body = JSON.stringify({ model: model, input: input });
+  const est = await artezaFetch(env, 'POST', 'estimate', '', body);
+  if (est.error) throw new Error('Arteza مش متظبط');
+  const e = est.json || {};
+  const credits = Number((e.price && e.price.credits && e.price.credits.amount) || 0);
+  const usd = Number((e.price && e.price.usd && e.price.usd.amount) || 0);
+  if (!a.confirm) {
+    return { ok: true, needs_confirm: true, model: model, credits: credits, usd: usd, affordable: e.affordable !== false,
+      note: 'دي معاينة سعر بس — مفيش أي خصم. لو مروان موافق نادِ نفس الأداة بـconfirm:true.' };
+  }
+  if (e.affordable === false) throw new Error('رصيد Arteza مش كافي للصورة دي (' + credits + ' كريدت).');
+  const g = await artezaGate(env, body, String(credits));
+  if (!g.ok) throw new Error('التحقق من التكلفة رفض الطلب: ' + (g.body && g.body.error));
+  const made = await artezaFetch(env, 'POST', 'generations', '', body);
+  let gen = (made && made.json) || {};
+  let tries = 0;
+  while (gen && gen.status && ['queued', 'running', 'in_progress', 'processing', 'pending', 'created'].indexOf(gen.status) !== -1 && tries < 15) {
+    tries++;
+    await new Promise((r) => setTimeout(r, 3000));
+    const rd = await artezaFetch(env, 'GET', 'generations/' + encodeURIComponent(gen.id), '', null);
+    gen = (rd && rd.json) || gen;
+  }
+  const files = (gen && gen.output && gen.output.files) || [];
+  return { ok: gen.status === 'completed' || files.length > 0, status: gen.status || '', model: model, credits: credits,
+    images: files.map((f) => f.url).filter(Boolean), note: files.length ? 'الصورة جاهزة — ابعت اللينك لمروان.' : 'الصورة لسه بتتعمل، جرّب تقرأها بعد شوية.' };
+}
+
 /* ---------- ذاكرة الحقائق الدائمة ---------- */
 async function toolMemoryAdd(env, chatId, text) {
   const t = String(text || '').replace(/\s+/g, ' ').trim();
@@ -4944,6 +5017,7 @@ async function runTool(env, name, args, chatId, userText) {
     if (name === 'ticktick_projects') return { ok: true, result: await toolTickProjects(env) };
     if (name === 'ticktick_tasks') return { ok: true, result: await toolTickTasks(env, a.project) };
     if (name === 'ticktick_add_task') return { ok: true, result: await toolTickAddTask(env, a) };
+    if (name === 'arteza_image') return { ok: true, result: await toolArtezaImage(env, a) };
     if (name === 'memory_add') return { ok: true, result: await toolMemoryAdd(env, chatId, a.text) };
     if (name === 'memory_list') return { ok: true, result: await toolMemoryList(env, chatId) };
     if (name === 'memory_forget') return { ok: true, result: await toolMemoryForget(env, chatId, a.n) };
