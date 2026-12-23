@@ -72,7 +72,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '169';
+const APP_V = '170';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -850,7 +850,7 @@ function vAgents() {
         <div class="row" style="gap:10px;flex-wrap:nowrap;min-width:0">
           <button class="av-btn" data-act="profile" data-id="${a.id}" aria-label="ملف ${esc(a.name)}">${avHTML(a, 44)}</button>
           <div style="min-width:0">
-            <div class="name-row">${a.av ? `<span class="agent-emoji" aria-hidden="true">${esc(a.av)}</span>` : ''}<h3 data-act="profile" data-id="${a.id}" class="tap">${esc(a.name)}</h3><button class="call-btn" data-act="call" data-id="${a.id}" title="مكالمة صوتية مع ${esc(a.name)}" aria-label="مكالمة صوتية مع ${esc(a.name)}"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path fill="currentColor" d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1C10.4 21 3 13.6 3 4.5c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg></button></div>
+            <div class="name-row"><h3 data-act="profile" data-id="${a.id}" class="tap">${a.av ? `<span class="agent-emoji" aria-hidden="true">${esc(a.av)}</span> ` : ''}${esc(a.name)}</h3><button class="call-btn" data-act="call" data-id="${a.id}" title="مكالمة صوتية مع ${esc(a.name)}" aria-label="مكالمة صوتية مع ${esc(a.name)}"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path fill="currentColor" d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1C10.4 21 3 13.6 3 4.5c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg></button></div>
             <span class="muted agent-meta">${esc(a.role || '')}</span><span class="muted agent-meta">🔊 ${esc(voiceLabel(a))}</span></div>
         </div>
         <div class="row" style="flex:0 0 auto"><button data-act="editAgent" data-id="${a.id}">تعديل</button><button data-act="newTaskFor" data-id="${a.id}">مهمة</button></div>
