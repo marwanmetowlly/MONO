@@ -136,6 +136,8 @@ export default {
         if ((request.headers.get('Origin') || '') !== GOOGLE_APP_ORIGIN) return googleJson({ error: 'bad_origin' }, 403);
         return url.pathname === '/google/exchange' ? await googleExchange(request, env) : await googleRefresh(request, env);
       }
+      /* كانفا: رجوع الـOAuth من صفحة كانفا (مفتوح للتحويل بس، والحماية في الـstate) */
+      if (url.pathname === '/canva/callback') return await canvaCallback(url, env);
       /* تطبيق MONO: مسارات وسيطة — كل نداء خارجي بيعدي من هنا، والمفاتيح على السيرفر بس */
       if (url.pathname === '/app' || url.pathname.startsWith('/app/')) return await appRoute(request, env, url);
       if (request.method === 'GET') {
@@ -6153,6 +6155,208 @@ const APP_SERVICES = {
 const APP_DROP_REQ_HEADERS = new Set(['host', 'authorization', 'cookie', 'origin', 'referer', 'content-length', 'cf-connecting-ip', 'x-forwarded-for', 'accept-encoding']);
 const APP_DROP_RES_HEADERS = new Set(['set-cookie', 'content-encoding', 'content-length', 'transfer-encoding', 'connection', 'vary']);
 
+/* ================= v174: Canva Connect (OAuth + refresh) =================
+   حساب كانفا بيتوافق مرة واحدة من داخل التطبيق: السيرفر بيعمل state + PKCE،
+   كانفا بترجع الكود على /canva/callback، والسيرفر بيبدّله بتوكن ويحفظه في KV
+   لكل إيميل لوحده (canva:tok:<email>). التوكن بيّتجدد لوحده بالـrefresh token،
+   والـclient ID/secret أسرار على الوركر بس. */
+const CANVA_REDIRECT = 'https://mono-telegram.mono-telegram-bot.workers.dev/canva/callback';
+const CANVA_APP_RETURN = 'https://marwanmetowlly.github.io/MONO/';
+const CANVA_AUTH_URL = 'https://www.canva.com/api/oauth/authorize';
+const CANVA_TOKEN_URL = 'https://api.canva.com/rest/v1/oauth/token';
+const CANVA_API_BASE = 'https://api.canva.com/rest/v1/';
+const CANVA_SCOPES = 'profile:read design:meta:read design:content:read design:content:write asset:read asset:write folder:read brandtemplate:meta:read brandtemplate:content:read';
+
+const canvaTokKey = (email) => 'canva:tok:' + String(email || '').toLowerCase();
+const canvaStateKey = (st) => 'canva:st:' + String(st || '');
+
+function canvaB64(buf) {
+  const b = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function canvaRand(n) {
+  const a = new Uint8Array(n);
+  crypto.getRandomValues(a);
+  return canvaB64(a);
+}
+async function canvaChallenge(verifier) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  return canvaB64(d);
+}
+function canvaCfg(env) {
+  return { id: envStr(env, 'CANVA_CLIENT_ID'), secret: envStr(env, 'CANVA_CLIENT_SECRET') };
+}
+async function canvaTokenCall(env, params) {
+  const cfg = canvaCfg(env);
+  if (!cfg.id || !cfg.secret) return { ok: false, status: 503, d: { error: 'canva_not_configured' } };
+  let r;
+  try {
+    r = await fetch(CANVA_TOKEN_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Authorization: 'Basic ' + btoa(cfg.id + ':' + cfg.secret)
+      },
+      body: new URLSearchParams(params).toString()
+    });
+  } catch (e) {
+    return { ok: false, status: 502, d: { error: 'canva_unreachable' } };
+  }
+  let d = {};
+  try { d = (await r.json()) || {}; } catch (e) { d = {}; }
+  return { ok: r.ok, status: r.status, d };
+}
+async function canvaSave(env, email, d) {
+  let prev = null;
+  try { prev = await env.MONO_KV.get(canvaTokKey(email), 'json'); } catch (e) { prev = null; }
+  const rec = {
+    access_token: d.access_token || '',
+    refresh_token: d.refresh_token || (prev && prev.refresh_token) || '',
+    expires_at: Date.now() + (Number(d.expires_in || 0) || 14400) * 1000,
+    scope: d.scope || (prev && prev.scope) || '',
+    canva_name: (prev && prev.canva_name) || '',
+    connected_at: (prev && prev.connected_at) || Date.now(),
+    email: String(email || '').toLowerCase()
+  };
+  await env.MONO_KV.put(canvaTokKey(email), JSON.stringify(rec));
+  return rec;
+}
+async function canvaStart(env, email) {
+  const cfg = canvaCfg(env);
+  if (!cfg.id || !cfg.secret) return { error: 'canva_not_configured' };
+  const verifier = canvaRand(64);
+  const challenge = await canvaChallenge(verifier);
+  const state = canvaRand(24);
+  await env.MONO_KV.put(canvaStateKey(state), JSON.stringify({ email: String(email || '').toLowerCase(), verifier, ts: Date.now() }), { expirationTtl: 900 });
+  const u = new URL(CANVA_AUTH_URL);
+  u.searchParams.set('code_challenge', challenge);
+  u.searchParams.set('code_challenge_method', 's256');
+  u.searchParams.set('scope', CANVA_SCOPES);
+  u.searchParams.set('response_type', 'code');
+  u.searchParams.set('client_id', cfg.id);
+  u.searchParams.set('state', state);
+  u.searchParams.set('redirect_uri', CANVA_REDIRECT);
+  return { url: u.toString() };
+}
+/* التوكن الصالح دلوقتي — بيّتجدد لوحده بالـrefresh token (وكانفا بتبدّل الـrefresh كل مرة) */
+async function canvaToken(env, email) {
+  let rec = null;
+  try { rec = await env.MONO_KV.get(canvaTokKey(email), 'json'); } catch (e) { rec = null; }
+  if (!rec || (!rec.access_token && !rec.refresh_token)) return null;
+  if (rec.access_token && (Number(rec.expires_at || 0) - 60000) > Date.now()) return rec;
+  if (!rec.refresh_token) return rec;
+  const r = await canvaTokenCall(env, { grant_type: 'refresh_token', refresh_token: rec.refresh_token });
+  if (!r.ok || !r.d.access_token) return rec;
+  return await canvaSave(env, email, r.d);
+}
+async function canvaStatus(env, email) {
+  let rec = null;
+  try { rec = await env.MONO_KV.get(canvaTokKey(email), 'json'); } catch (e) { rec = null; }
+  return {
+    connected: !!(rec && rec.refresh_token),
+    account: String(email || '').toLowerCase(),
+    canva_name: (rec && rec.canva_name) || '',
+    scope: (rec && rec.scope) || '',
+    connected_at: (rec && rec.connected_at) || 0,
+    expires_at: (rec && rec.expires_at) || 0
+  };
+}
+function canvaPage(ok, msg) {
+  const back = CANVA_APP_RETURN + '?canva=' + (ok ? 'ok' : 'err');
+  const html = '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<meta http-equiv="refresh" content="2;url=' + back + '">' +
+    '<title>MONO - Canva</title>' +
+    '<style>body{font-family:system-ui,sans-serif;background:#0B1020;color:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;text-align:center;padding:24px}div{max-width:340px;line-height:1.8}a{color:#7cc4ff}</style>' +
+    '</head><body><div><div style="font-size:40px">' + (ok ? '\u2705' : '\u26a0\ufe0f') + '</div><h2>' + msg + '</h2>' +
+    '<p><a href="' + back + '">\u0631\u062c\u0648\u0639 \u0644\u0640MONO</a></p></div></body></html>';
+  return new Response(html, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+}
+/* رجوع كانفا: بنتحقق من الـstate، بنبدّل الكود بتوكن، وبنحفظه لإيميل صاحب الطلب */
+async function canvaCallback(url, env) {
+  const err = url.searchParams.get('error') || '';
+  const code = url.searchParams.get('code') || '';
+  const state = url.searchParams.get('state') || '';
+  if (err) return canvaPage(false, 'كانفا رفضت الطلب: ' + err);
+  if (!code || !state) return canvaPage(false, 'رجوع ناقص من كانفا');
+  let st = null;
+  try { st = await env.MONO_KV.get(canvaStateKey(state), 'json'); } catch (e) { st = null; }
+  if (!st || !st.email || !st.verifier) return canvaPage(false, 'الطلب مش معروف أو انتهت صلاحيته — ابدأ الربط تاني من التطبيق');
+  try { await env.MONO_KV.delete(canvaStateKey(state)); } catch (e) {}
+  if (Date.now() - Number(st.ts || 0) > 15 * 60 * 1000) return canvaPage(false, 'الطلب قديم — ابدأ الربط تاني من التطبيق');
+  const r = await canvaTokenCall(env, {
+    grant_type: 'authorization_code',
+    code: code,
+    code_verifier: st.verifier,
+    redirect_uri: CANVA_REDIRECT
+  });
+  if (!r.ok || !r.d.access_token) return canvaPage(false, 'تبديل الكود فشل (' + ((r.d && r.d.error) || r.status) + ')');
+  const rec = await canvaSave(env, st.email, r.d);
+  /* اسم حساب كانفا للعرض بس — لو فشل مش مشكلة */
+  try {
+    const p = await fetch(CANVA_API_BASE + 'users/me/profile', { headers: { Authorization: 'Bearer ' + rec.access_token } });
+    if (p.ok) {
+      const pd = await p.json().catch(() => null);
+      const nm = (pd && pd.profile && (pd.profile.display_name || pd.profile.display_name_short)) || '';
+      if (nm) {
+        rec.canva_name = String(nm);
+        await env.MONO_KV.put(canvaTokKey(st.email), JSON.stringify(rec));
+      }
+    }
+  } catch (e) {}
+  return canvaPage(true, 'كانفا اتربط');
+}
+async function canvaApp(request, env, url, tail, email, origin) {
+  const t = String(tail || '').split('?')[0];
+  if (t === 'connect') {
+    if (request.method !== 'POST') return appJson({ error: 'method_not_allowed' }, 405, origin);
+    const s = await canvaStart(env, email);
+    if (s.error) return appJson(s, 503, origin);
+    return appJson({ ok: true, url: s.url }, 200, origin);
+  }
+  if (t === 'status') return appJson(await canvaStatus(env, email), 200, origin);
+  if (t === 'disconnect') {
+    if (request.method !== 'POST') return appJson({ error: 'method_not_allowed' }, 405, origin);
+    try { await env.MONO_KV.delete(canvaTokKey(email)); } catch (e) {}
+    return appJson({ ok: true, connected: false }, 200, origin);
+  }
+  if (t.indexOf('api/') === 0) {
+    const rec = await canvaToken(env, email);
+    if (!rec || !rec.access_token) return appJson({ error: 'canva_not_connected' }, 409, origin);
+    const target = new URL(CANVA_API_BASE + t.slice(4));
+    target.search = url.search;
+    const headers = new Headers();
+    request.headers.forEach((v, k) => {
+      const lk = k.toLowerCase();
+      if (APP_DROP_REQ_HEADERS.has(lk)) return;
+      headers.set(k, v);
+    });
+    headers.set('Authorization', 'Bearer ' + rec.access_token);
+    let body;
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      const buf = await request.arrayBuffer();
+      if (buf.byteLength > APP_MAX_BODY) return appJson({ error: 'body_too_large' }, 413, origin);
+      body = buf;
+    }
+    let up;
+    try { up = await fetch(target.toString(), { method: request.method, headers, body }); }
+    catch (e) { return appJson({ error: 'upstream_unreachable', service: 'canva' }, 502, origin); }
+    const out = new Headers();
+    up.headers.forEach((v, k) => {
+      const lk = k.toLowerCase();
+      if (APP_DROP_RES_HEADERS.has(lk)) return;
+      out.set(k, v);
+    });
+    const cors = appCors(origin);
+    Object.keys(cors).forEach((k) => out.set(k, cors[k]));
+    out.set('Cache-Control', 'no-store');
+    return new Response(up.body, { status: up.status, headers: out });
+  }
+  return appJson({ error: 'unknown_canva_path', path: t }, 404, origin);
+}
+
 async function appRoute(request, env, url) {
   const origin = appOrigin(request);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: appCors(origin) });
@@ -6169,6 +6373,9 @@ async function appRoute(request, env, url) {
   const slash = rest.indexOf('/');
   const name = slash === -1 ? rest : rest.slice(0, slash);
   const tail = slash === -1 ? '' : rest.slice(slash + 1);
+
+  /* كانفا: حالة الربط + بدء OAuth + قطع + بروكسي api.canva.com بتوكن الحساب */
+  if (name === 'canva') return await canvaApp(request, env, url, tail, who.email, origin);
 
   /* صوت Edge من التطبيق (مصادق عليه بتوكن جوجل) — بيرجّع صوت mp3 مباشرة.
      الراوت العام /tts/edge محمي بسكرت الويبهوك، والتطبيق مابيعرفوش. */

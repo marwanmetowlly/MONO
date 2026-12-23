@@ -729,8 +729,11 @@ const INTG_LIST = [
   { id: 'trello', name: 'Trello', note: 'بيستخدم حساب تريلو المربوط على سيرفر MONO.' },
   { id: 'github', name: 'GitHub', note: 'بيستخدم توكن GitHub الموجود على سيرفر MONO.' },
   { id: 'pixabay', name: 'Pixabay', note: 'المفتاح على سيرفر MONO.' },
-  { id: 'eleven', name: 'ElevenLabs (صوت)', note: 'المفتاح على سيرفر MONO — الرصيد مشترك.' }
+  { id: 'eleven', name: 'ElevenLabs (صوت)', note: 'المفتاح على سيرفر MONO — الرصيد مشترك.' },
+  { id: 'canva', name: 'Canva', note: 'ربط حقيقي بحساب Canva — التصميم والتصدير من مونو.' }
 ];
+/* الربط اللي بيتأكد من السيرفر: مابيتفعّلش افتراضيًا لأي حساب، وبيفضل مربوط للحساب اللي عمله بس */
+const INTG_SERVER_LIST = ['canva'];
 /* هل الحساب الحالي هو المالك؟ (بيتقرا من الحساب نفسه مش من الحالة) */
 function fbIsOwnerAcct() {
   try { return String((fbAuth && fbAuth.currentUser && fbAuth.currentUser.email) || '').toLowerCase() === MONO_OWNER; }
@@ -764,7 +767,7 @@ function intgOwnerDefaults(email) {
     if (!fbAllowedEmail(email)) return;
     if (S.settings.intg && Object.keys(S.settings.intg).length) return;
     S.settings.intg = {};
-    INTG_LIST.forEach(function (x) { S.settings.intg[x.id] = true; });
+    INTG_LIST.forEach(function (x) { if (INTG_SERVER_LIST.indexOf(x.id) !== -1) return; S.settings.intg[x.id] = true; });
     save();
     try { render(); } catch (e) {}
   } catch (e) {}
@@ -829,7 +832,11 @@ document.addEventListener('click', function (e) {
     return;
   }
   if (a === 'signin') { fbSignIn().catch(function (err) { toast('الدخول ماحصلش: ' + ((err && err.message) || '')); }); return; }
-  if (a.indexOf('off:') === 0) { intgSet(a.slice(4), false); return; }
+  if (a.indexOf('off:') === 0) {
+    if (a.slice(4) === 'canva' && typeof cvDisconnect === 'function') { cvDisconnect(); return; }
+    intgSet(a.slice(4), false); return;
+  }
+  if (a === 'canva' && typeof cvConnect === 'function') { cvConnect(); return; }
   if (INTG_LIST.some(function (x) { return x.id === a; })) {
     if (a === 'google' && typeof gConnect === 'function') { intgSet('google', true); try { gConnect(); } catch (er) {} return; }
     intgSet(a, true);
