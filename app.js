@@ -72,7 +72,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '180';
+const APP_V = '181';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -530,7 +530,18 @@ function vMeta(gender, lang) {
   return [vG(gender), lang].filter(Boolean).join(' · ');
 }
 
-let vFilter = 'all';   // all | gm | dev
+let vFilter = 'all';   // all | free | paid   (free = بيشتغل من غير رصيد · paid = Gemini برصيد بيتجدد)
+
+/* عدد الأصوات في كل تصنيف — بيتكتب على التبويبات نفسها عشان مفيش تبويب يبان فاضي من غير سبب */
+function vCounts() {
+  const list = loadVoices();
+  const hasGm = srvLinked();
+  const lib = (typeof gmAgentVoices === 'function' ? (gmAgentVoices() || []) : []);
+  const pre = (typeof GM_VOICES !== 'undefined' ? GM_VOICES : []);
+  const elOn = (typeof eReady === 'function' && typeof eVoiceList === 'function') ? eReady() : false;
+  const el = (EL_OFF || !elOn) ? [] : (eVoiceList() || []);
+  return { free: list.length + 1, paid: el.length + (hasGm ? (lib.length || pre.length) : 0) };
+}
 
 function voiceRows(sel) {
   const list = arFirst(loadVoices());
@@ -543,61 +554,77 @@ function voiceRows(sel) {
   const elVoices = (EL_OFF || !elOn) ? [] : (eVoiceList() || []);
   const devG = n => (/\bfemale\b/i.test(n) ? 'أنثى' : (/\bmale\b/i.test(n) ? 'ذكر' : ''));
   /* kind: 'free' = مجاني بالكامل · 'paid' = محتاج رصيد */
-  const badge = k => k === 'paid' ? '<span class="vbadge paid">محتاج رصيد</span>' : '<span class="vbadge free">مجاني</span>';
+  const badge = k => k === 'paid' ? '<span class="vbadge paid">بالرصيد</span>' : '<span class="vbadge free">مجاني</span>';
   const row = (value, name, meta, on, kind) => `<button type="button" class="vrow${on ? ' on' : ''}" data-act="pickVoice" data-v="${esc(value)}">` +
     `<span class="vtxt"><span class="vline"><span class="vname">${esc(name)}</span>${kind ? badge(kind) : ''}</span>${meta ? `<span class="vmeta">${esc(meta)}</span>` : ''}</span>` +
     `<span class="vchk" aria-hidden="true">✓</span></button>`;
   const head = t => `<div class="vgroup">${esc(t)}</div>`;
   const sub = t => `<div class="vsub">${esc(t)}</div>`;
+  const f = (vFilter === 'gm' || vFilter === 'dev') ? 'paid' : (vFilter === 'free' ? 'free' : 'all');
 
+  const gmCount = hasGmKey ? (libVoices.length || pre.length) : 0;
+  const nFree = ar.length + other.length + 1;   /* +1 = صوت جهازك التلقائي */
+  const nPaid = elVoices.length + gmCount;
+  const sum = `<div class="vsum">مجاني: <b>${nFree}</b> · بالرصيد: <b>${nPaid}</b></div>`;
+  const auto = row('', 'صوت جهازك', 'تلقائي — مجاني وشغال دايماً', !sel, 'free');
+
+  const devRows = ar.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel, 'free')).join('') +
+    other.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel, 'free')).join('');
+  const noDevMsg = ssOK()
+    ? '<div class="vgroup">المتصفح ده مش بيوري أصوات الجهاز. اختار «صوت جهازك» التلقائي — بيشتغل عادي، ودوس «جرّب الصوت» تسمعه.</div>'
+    : '<div class="vgroup">المتصفح ده مش بيدعم صوت الجهاز خالص. افتح MONO من Chrome أو Safari.</div>';
+  const gmRows = !hasGmKey ? '' : (libVoices.length
+    ? libVoices.map(v => row('gm:' + v.id, v.name, vMeta(v.gender, vLang(v.lang || 'ar-EG')), ('gm:' + v.id) === sel, 'paid')).join('')
+    : pre.map(v => row('gm:' + v[0], v[0], vMeta(preG[v[0]], 'متعدد اللغات'), ('gm:' + v[0]) === sel, 'paid')).join(''));
+
+  /* تبويب المجاني: صوت جهازك التلقائي + أصوات المتصفح */
+  if (f === 'free') {
+    return sum + auto + (devRows ? head('أصوات المتصفح — مجانية بالكامل، مش بتاخد رصيد') + devRows : noDevMsg);
+  }
+
+  /* تبويب بالرصيد: Gemini (رصيد بيتجدد) + أصوات الشغل */
+  if (f === 'paid') {
+    let body = sub('الأصوات دي بتستهلك رصيد بيتجدد — مش مجانية.');
+    if (!hasGmKey) {
+      body += '<div class="vgroup">مفيش أصوات بالرصيد ظاهرة دلوقتي: أصوات Gemini محتاجة تربط حساب جوجل من الإعدادات — أول ما تربطه هتلاقي ' + pre.length + ' صوت هنا.</div>';
+    } else {
+      body += gmRows ? head('Gemini — رصيد بيتجدد') + gmRows : '<div class="vgroup">Gemini لسه بيحمّل الأصوات… اقفل النافذة وافتحها تاني.</div>';
+    }
+    if (elVoices.length) {
+      body += head('أصوات الشغل — رصيد بيتجدد') + elVoices.map(v => {
+        const bits = String(v.name || '').split(' — ');
+        return row('el:' + v.id, bits[0], bits.slice(1).join(' — '), ('el:' + v.id) === sel, 'paid');
+      }).join('');
+    }
+    return sum + body;
+  }
+
+  /* تبويب الكل: مجاني وبالرصيد مع بعض */
+  let agents = '';
+  if (hasGmKey) agents += sub('Gemini — بالرصيد (بيتجدد)') + gmRows;
+  if (devRows) agents += sub('من المتصفح — مجاني وشغال دايماً') + devRows;
+  if (agents) agents = head('أصوات الوكلاء') + agents;
   let work = '';
-  if (elVoices.length && vFilter !== 'dev') {
-    work = head('أصوات الشغل');
+  if (elVoices.length) {
+    work = head('أصوات الشغل — بالرصيد');
     work += elVoices.map(v => {
       const bits = String(v.name || '').split(' — ');
       return row('el:' + v.id, bits[0], bits.slice(1).join(' — '), ('el:' + v.id) === sel, 'paid');
     }).join('');
   }
-
-  let agents = '';
-  if (hasGmKey && vFilter !== 'dev') {
-    if (libVoices.length) {
-      agents += libVoices.map(v => row('gm:' + v.id, v.name, vMeta(v.gender, vLang(v.lang || 'ar-EG')), ('gm:' + v.id) === sel, 'paid')).join('');
-    } else {
-      agents += pre.map(v => row('gm:' + v[0], v[0], vMeta(preG[v[0]], 'متعدد اللغات'), ('gm:' + v[0]) === sel, 'paid')).join('');
-    }
-  }
-  if ((ar.length || other.length) && vFilter !== 'gm') {
-    agents += sub('من المتصفح — مجاني وشغال دايماً');
-    agents += ar.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel, 'free')).join('');
-    agents += other.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel, 'free')).join('');
-  }
-  /* عنوان المجموعة ميتكتبش لو مفيش تحته ولا صوت */
-  if (agents) agents = head('أصوات الوكلاء') + agents;
-
-  const auto = row('', 'صوت جهازك', 'تلقائي — مجاني وشغال دايماً', !sel, 'free');
-  /* مفيش أي صوت متاح (مش بنقفل الشاشة على «بيجهّز»): بنعرض الصوت التلقائي ورسالة تقول إيه اللي حاصل */
-  const noDev = !list.length && !elVoices.length;
-  const noGm = !hasGmKey || !(libVoices.length || pre.length);
-  const hint = (noDev && noGm)
-    ? '<div class="vgroup">' + (ssOK()
-      ? 'المتصفح ده مش بيوري أصوات الجهاز. اختار «صوت جهازك» التلقائي — بيشتغل عادي، ودوس «جرّب الصوت» تسمعه.'
-      : 'المتصفح ده مش بيدعم صوت الجهاز خالص. افتح MONO من Chrome أو Safari.') + '</div>'
-    : '';
-  const nFree = ar.length + other.length + 1;   /* +1 = صوت جهازك التلقائي */
-  const nPaid = (vFilter === 'dev' ? 0 : elVoices.length + (hasGmKey ? (libVoices.length || pre.length) : 0));
-  const sum = `<div class="vsum">المجاني: <b>${nFree}</b> · المحتاج رصيد: <b>${nPaid}</b></div>`;
-  if (vFilter === 'free') return hint + sum + auto + (ar.length || other.length
-    ? head('أصوات المتصفح — مجانية بالكامل') + ar.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel, 'free')).join('') +
-      other.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel, 'free')).join('')
-    : sub('مفيش أصوات متصفح على الجهاز ده'));
+  const hint = (!list.length && !elVoices.length && !hasGmKey) ? noDevMsg : '';
   return hint + sum + auto + work + agents;
 }
-
 function paintVoiceList() {
   const box = $('#fVoiceList'), inp = $('#fVoice');
   if (box && inp) box.innerHTML = voiceRows(inp.value || '');
   const note = $('#fVoiceNote'); if (note) note.textContent = voiceNote();
+  /* الأرقام على التبويبات لازم تتحدّث مع القايمة (ممكن الأصوات توصل متأخرة) */
+  const vc = vCounts();
+  document.querySelectorAll('#fVSrc .chip').forEach(b => {
+    const n = b.querySelector('.vnum'); if (!n) return;
+    n.textContent = b.dataset.v === 'free' ? vc.free : (b.dataset.v === 'paid' ? vc.paid : (vc.free + vc.paid));
+  });
 }
 
 function voiceOptions(sel) {
@@ -959,6 +986,7 @@ function agentForm(a) {
   a = a || { name: '', role: '', instructions: '' };
   formLook = { av: a.av || '', col: colorOf(a), shape: shapeOf(a) || 'circle', eyes: eyesOf(a) || 'relaxed' };
   const pitch = a.pitch ? Number(a.pitch) : 1;
+  const vcAll = vCounts();
   openSheet(`<h2>${a.id ? 'تعديل وكيل' : 'وكيل جديد'}</h2>
     <div class="row" style="gap:12px;margin:4px 0 2px"><span id="avPrev">${avHTML({ av: formLook.av, col: formLook.col, shape: formLook.shape, eyes: formLook.eyes, name: a.name || 'و' }, 56)}</span><span class="muted">الاسم + الشكل + العينين + اللون + الصوت + الدور = وكيل تعرفه من نظرة.</span></div>
     <label>الاسم</label><input id="fName" value="${esc(a.name)}" oninput="paintAvPrev()">
@@ -974,10 +1002,9 @@ function agentForm(a) {
     <label>الصوت (أصوات جهازك المجانية، أو أصوات Gemini من جوجل)</label>
     <input id="fVoice" type="hidden" value="${esc(a.voice || '')}">
     <div class="chips" id="fVSrc" style="margin-bottom:8px">
-      <button type="button" class="chip${vFilter === 'all' ? ' on' : ''}" data-act="pickVSrc" data-v="all">الكل</button>
-      <button type="button" class="chip${vFilter === 'free' ? ' on' : ''}" data-act="pickVSrc" data-v="free">مجاني</button>
-      <button type="button" class="chip${vFilter === 'gm' ? ' on' : ''}" data-act="pickVSrc" data-v="gm">Gemini</button>
-      <button type="button" class="chip${vFilter === 'dev' ? ' on' : ''}" data-act="pickVSrc" data-v="dev">المتصفح</button>
+      <button type="button" class="chip${vFilter === 'all' ? ' on' : ''}" data-act="pickVSrc" data-v="all">الكل <b class="vnum">${vcAll.free + vcAll.paid}</b></button>
+      <button type="button" class="chip${vFilter === 'free' ? ' on' : ''}" data-act="pickVSrc" data-v="free">مجاني <b class="vnum">${vcAll.free}</b></button>
+      <button type="button" class="chip${vFilter === 'paid' ? ' on' : ''}" data-act="pickVSrc" data-v="paid">بالرصيد <b class="vnum">${vcAll.paid}</b></button>
     </div>
     <div id="fVoiceList" class="vlist">${voiceRows(a.voice || '')}</div>
     <p class="muted" id="fVoiceNote" style="margin:6px 0 0">${voiceNote()}</p>
