@@ -72,7 +72,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '177';
+const APP_V = '178';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -466,6 +466,22 @@ function loadVoices() {
   try { _voices = speechSynthesis.getVoices() || []; } catch (e) { _voices = []; }
   return _voices;
 }
+/* المتصفح بيدعم النطق أصلًا؟ (بعض الـWebView مش فيه speechSynthesis خالص) */
+function ssOK() { return ('speechSynthesis' in window); }
+/* بعض المتصفحات — خصوصًا WebView على أندرويد — مبتعبّيش قايمة الأصوات غير بعد محاولة نطق.
+   بنعمل نطق صامت (volume = 0) مرة كل ١٥ ثانية كحد أقصى عشان القايمة تتعبّى من غير أي صوت مسموع. */
+let _primedAt = 0;
+function primeVoices() {
+  if (!ssOK() || loadVoices().length) return;
+  if (Date.now() - _primedAt < 15000) return;
+  _primedAt = Date.now();
+  try {
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0; u.rate = 1; u.pitch = 1;
+    u.onend = u.onerror = () => { loadVoices(); paintVoiceList(); };
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
 function voiceByURI(uri) { return loadVoices().find(v => v.voiceURI === uri || v.name === uri) || null; }
 function arFirst(list) {
   return list.slice().sort((a, b) => {
@@ -558,15 +574,22 @@ function voiceRows(sel) {
   }
 
   const auto = row('', 'صوت جهازك', 'تلقائي — مجاني وشغال دايماً', !sel, 'free');
-  if (!list.length && !hasGmKey && !elVoices.length) return '<div class="vgroup">بنجهّز قايمة الأصوات… اقفل النافذة وافتحها تاني.</div>';
+  /* مفيش أي صوت متاح (مش بنقفل الشاشة على «بيجهّز»): بنعرض الصوت التلقائي ورسالة تقول إيه اللي حاصل */
+  const noDev = !list.length && !elVoices.length;
+  const noGm = !hasGmKey || !(libVoices.length || pre.length);
+  const hint = (noDev && noGm)
+    ? '<div class="vgroup">' + (ssOK()
+      ? 'المتصفح ده مش بيوري أصوات الجهاز. اختار «صوت جهازك» التلقائي — بيشتغل عادي، ودوس «جرّب الصوت» تسمعه.'
+      : 'المتصفح ده مش بيدعم صوت الجهاز خالص. افتح MONO من Chrome أو Safari.') + '</div>'
+    : '';
   const nFree = ar.length + other.length + 1;   /* +1 = صوت جهازك التلقائي */
   const nPaid = (vFilter === 'dev' ? 0 : elVoices.length + (hasGmKey ? (libVoices.length || pre.length) : 0));
   const sum = `<div class="vsum">المجاني: <b>${nFree}</b> · المحتاج رصيد: <b>${nPaid}</b></div>`;
-  if (vFilter === 'free') return sum + auto + (ar.length || other.length
+  if (vFilter === 'free') return hint + sum + auto + (ar.length || other.length
     ? head('أصوات المتصفح — مجانية بالكامل') + ar.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel, 'free')).join('') +
       other.map(v => row(v.voiceURI, v.name, vMeta(devG(v.name), vLang(v.lang)), v.voiceURI === sel, 'free')).join('')
     : sub('مفيش أصوات متصفح على الجهاز ده'));
-  return sum + auto + work + agents;
+  return hint + sum + auto + work + agents;
 }
 
 function paintVoiceList() {
@@ -608,13 +631,14 @@ function voiceNote() {
   const lib = (typeof gmAgentVoices === 'function' ? (gmAgentVoices() || []) : []);
   const diag = (typeof gmVoicesDiag === 'function' ? gmVoicesDiag() : null);
   const parts = [];
-  parts.push(list.length ? 'على جهازك ' + list.length + ' صوت، منهم ' + ar + ' عربي — مجاني.' : 'بنجهّز قايمة أصوات جهازك…');
+  parts.push(list.length ? 'على جهازك ' + list.length + ' صوت، منهم ' + ar + ' عربي — مجاني.'
+    : (ssOK() ? 'المتصفح مش بيوري أصوات جهازك — الصوت التلقائي شغال.' : 'المتصفح ده مش بيدعم صوت الجهاز — افتح MONO من Chrome.'));
   if (hasGm) {
     if (lib.length) parts.push('Gemini: ' + lib.length + ' صوت مصري.');
     else if (diag && diag.tries && diag.tries.length) parts.push('Gemini رجّع ' + (diag.tries[0].status || 'خطأ') + ' — مفيش أصوات مصرية، فبنعرض الأصوات العامة.');
     else parts.push('بجيب أصوات Gemini…');
   } else {
-    parts.push('أصوات Gemini بتظهر بعد ما تحط مفتاحها في الإعدادات.');
+    parts.push('أصوات Gemini بتظهر بعد ما تربط حساب جوجل من الإعدادات.');
   }
   return parts.join(' ');
 }
@@ -731,6 +755,7 @@ function previewVoice() {
 
 /* لو الأصوات لسه بتحمّل وقت فتح النافذة، بنحدّث القايمة أول ما توصل */
 function watchVoices() {
+  primeVoices();
   if (typeof gmLoadAgentModels === 'function' && srvLinked()) gmLoadAgentModels().catch(() => {});
   if (typeof gmLoadPrebuiltGenders === 'function' && srvLinked()) {
     gmLoadPrebuiltGenders().then(m => { if (m && Object.keys(m).length) paintVoiceList(); }).catch(() => {});
@@ -745,7 +770,7 @@ function watchVoices() {
   const t = setInterval(() => {
     tries++;
     const sel = $('#fVoiceList');
-    if (!sel || tries > 15) { clearInterval(t); return; }
+    if (!sel || tries > 25) { clearInterval(t); return; }
     if (!loadVoices().length) return;
     paintVoiceList();
     const note = $('#fVoiceNote'); if (note) note.textContent = voiceNote();
@@ -2420,8 +2445,8 @@ if ('speechSynthesis' in window) {
   try {
     speechSynthesis.addEventListener('voiceschanged', () => {
       loadVoices();
-      const sel = $('#fVoice');
-      if (sel) { const cur = sel.value; sel.innerHTML = voiceOptions(cur); }
+      /* القايمة الظاهرة لازم تتحدّث هي كمان، مش الـselect المخفي بس */
+      paintVoiceList();
       const note = $('#fVoiceNote'); if (note) note.textContent = voiceNote();
     });
   } catch (e) {}
