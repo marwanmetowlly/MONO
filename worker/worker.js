@@ -21,7 +21,10 @@
 const HISTORY_LIMIT = 10;                  // آخر 10 رسائل بتروح للموديل
 const TG_MAX = 4000;                       // أقل من حد تيليجرام (4096) عشان الأمان
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
-const VIDEO_MODEL = 'gemini-3.5-flash-lite';               // موديل احتياطي بيتأكد إنه بيقرا فيديو/صوت
+/* سلسلة بدائل: لو الموديل وقع (ضغط/غير متاح) أو رفض يقرا الميديا، بنكمل بغيره بدل ما نقف.
+   الأول في السلسلة دايمًا الموديل المتظبط في GEMINI_MODEL، وبعده البدائل دي. */
+const MODEL_CHAIN = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-helium'];
+const MEDIA_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash'];
 const KV_KEY = (chatId) => 'chat:' + chatId;
 const MEM_KEY = (chatId) => 'mem:' + chatId;
 const AGENT_KEY = (chatId) => 'agent:' + chatId;
@@ -89,7 +92,8 @@ const GREETING = 'أزيك يا مارو ❤️ تحب أساعدك إزاي ا�
 const PERSONA_RULES = `قواعد الرد:
 - ردود قصيرة وواضحة: من جملة لـ٤ جمل، من غير حشو ومن غير مقدمات زي "سؤال جميل".
 - اتكلم مصري عامي بسيط.
-- لو الطلب محتاج شغل طويل (ملف، صورة، فيديو، كود كبير، بحث طويل)، قول له إن ده محتاج تجهيز في تطبيق MONO نفسه، لأن نسخة تليجرام دلوقتي شات بس.
+- انت شايف الصور والفيديو والفويس اللي مروان بيبعتها هنا في تليجرام: بتوصلك كمرفق مع الرسالة وبتقراها عادي. عمرك ما تقول «أنا مش بقدر أشوف الصور» — لو مرفق مش راضي يوصلك قول «المرفق ده ماجاش» واسأله يبعته تاني، ولو شايفه اقراه وعلق على اللي فيه.
+- الشغل الطويل بس (ملف كبير، كود، بحث طويل) قول له إنه محتاج تجهيز في تطبيق MONO نفسه.
 - لو ناقصك حاجة عشان ترد صح، اسأل سؤال واحد بس.
 - متخترعش أرقام ولا مصادر ولا مواعيد. لو مش متأكد قول إنك مش متأكد.
 - متكتبش Markdown (نجوم وشرط ومائل) - تليجرام هنا بيعرضه نص عادي. اكتب سطور عادية، والنقط بالشرطة.
@@ -154,6 +158,9 @@ export default {
         if (url.pathname === '/tts/usage') return await ttsRoute(url, env, 'usage');
         if (url.pathname === '/tts/gemini') return await ttsGemini(url, env);
         if (url.pathname === '/tts/edge') return await ttsEdge(url, env);
+        /* تشخيص داخلي (بسكرت الويبهوك): أي موديل شغال، وأي واحد بيقرا صورة */
+        if (url.pathname === '/diag/gemini') return await diagGemini(url, env);
+        if (url.pathname === '/diag/ticktick') return await diagTicktick(url, env);
         return text('MONO bot شغال. الويبهوك على /telegram.');
       }
       if (request.method !== 'POST') return text('Method not allowed', 405);
@@ -2438,6 +2445,7 @@ async function replyTo(env, chatId, userText, media) {
       uploads = got.uploads || [];
     } catch (e) {
       const why = (e && e.message) || 'خطأ غير معروف';
+      console.error('[media]', media.kind, media.size, String(why).slice(0, 200));
       await tg(env, 'sendMessage', { chat_id: chatId, text: why }).catch(() => {});
       if (!userText || userText === placeholder) return;   // مفيش نص نتكلم عليه
       const kindAr = media.kind === 'photo' ? 'صورة' : media.kind === 'audio' ? 'صوت' : 'فيديو';
@@ -2595,17 +2603,9 @@ async function updateMemory(env, chatId, userText, answer, mem) {
     }
   };
 
-  const res = await fetch(
-    'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-      body: JSON.stringify(payload)
-    }
-  );
-  if (!res.ok) return false;
-
-  const data = await res.json().catch(() => null);
+  const got = await geminiPost(env, payload, modelList(env, false));
+  if (!got.ok) return false;
+  const data = got.data;
   const cand = data && data.candidates && data.candidates[0];
   const raw = cand && cand.content && Array.isArray(cand.content.parts)
     ? cand.content.parts.map((p) => p.text || '').join('')
@@ -3138,6 +3138,106 @@ function agentSystem(agent) {
 }
 
 /* ---------- Gemini ---------- */
+/* تشخيص داخلي (بسكرت الويبهوك): مشاريع TickTick + بحث عن مهمة — قراءة بس */
+async function diagTicktick(url, env) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  const q = url.searchParams.get('q') || '';
+  try {
+    const projects = await toolTickProjects(env);
+    const out = { projects: projects.projects };
+    if (q) out.found = await toolTickFindTask(env, q);
+    return new Response(JSON.stringify(out, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+  } catch (e) {
+    return new Response(JSON.stringify({ error: String((e && e.message) || e) }, null, 1), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+  }
+}
+
+/* تشخيص داخلي: بيجرب الموديلات على طلب صغير (ومعاه صورة 1×1 لو img=1)
+   ويرجّع الحالة والخطأ لكل واحد — عشان نعرف على طول مين واقع ومين بيرفض الميديا. */
+async function diagGemini(url, env) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  const withImg = url.searchParams.get('img') === '1';
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const parts = [{ text: withImg ? 'قول كلمة OK بس لو انت شايف الصورة.' : 'قول كلمة OK بس.' }];
+  if (withImg) parts.push({ inlineData: { mimeType: 'image/png', data: png } });
+  const payload = { contents: [{ role: 'user', parts: parts }], generationConfig: { temperature: 0, maxOutputTokens: 16 } };
+  const out = [];
+  for (const m of modelList(env, withImg)) {
+    const t0 = Date.now();
+    const r = await geminiPost(env, payload, [m]);
+    const cp = (r.data && r.data.candidates && r.data.candidates[0] && r.data.candidates[0].content && r.data.candidates[0].content.parts) || [];
+    out.push({
+      model: m,
+      ok: !!r.ok,
+      status: r.status,
+      ms: Date.now() - t0,
+      text: r.ok ? cp.map((x) => (x && x.text) || '').join('').trim().slice(0, 60) : '',
+      error: r.ok ? '' : String(r.message || '').slice(0, 180)
+    });
+  }
+  return new Response(JSON.stringify({ img: withImg, configured: String(env.GEMINI_MODEL || DEFAULT_MODEL), results: out }, null, 1), {
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
+  });
+}
+
+/* ---------- اختيار الموديل والتبديل التلقائي ---------- */
+/* ترتيب المحاولة: المتظبط الأول، وبعده بدائل تقرا ميديا (لو الرسالة فيها صورة/فيديو/صوت) وبعدين الباقي */
+function modelList(env, hasMedia) {
+  const out = [];
+  const push = (m) => {
+    const v = String(m || '').trim();
+    if (v && out.indexOf(v) === -1) out.push(v);
+  };
+  push(env && env.GEMINI_MODEL ? env.GEMINI_MODEL : DEFAULT_MODEL);
+  if (hasMedia) MEDIA_MODELS.forEach(push);
+  MODEL_CHAIN.forEach(push);
+  return out.slice(0, 4);
+}
+
+/* خطأ يستاهل نجرب موديل تاني؟ (ضغط على الموديل، غير متاح، أو رفض المحتوى/الميديا).
+   استنفاد الحصة (quota/billing) مش بيستفيد من تغيير الموديل. */
+function modelRetryable(status, msg) {
+  const m = String(msg || '').toLowerCase();
+  if (/quota|billing|api key not valid|api_key_invalid/.test(m)) return false;
+  if (/high demand|overloaded|unavailable|try again|temporarily|capacity/.test(m)) return true;
+  return status === 400 || status === 404 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+}
+
+/* POST لـgenerateContent مع تبديل تلقائي للموديل لو الأول وقع */
+async function geminiPost(env, payload, models, validate) {
+  const list = (Array.isArray(models) && models.length) ? models : modelList(env, false);
+  let last = null;
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    let res = null, raw = '', data = null;
+    try {
+      res = await fetch(
+        'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent',
+        { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY }, body: JSON.stringify(payload) }
+      );
+      raw = await res.text();
+      try { data = JSON.parse(raw); } catch (e) { data = null; }
+    } catch (e) {
+      last = { ok: false, model: m, status: 0, message: 'network: ' + ((e && e.message) || 'fetch failed'), data: null, res: null };
+      continue;
+    }
+    if (res.ok) {
+      /* رد فاضي (مثلاً موديل بيفكر وخلص حد التوكنز) = فشل، فبنجرب اللي بعده */
+      const okContent = !validate || validate(data);
+      if (okContent) return { ok: true, model: m, status: res.status, data: data, res: res };
+      last = { ok: false, model: m, status: res.status, message: 'رد فاضي من الموديل ' + m, data: data, res: res };
+      if (i === list.length - 1) return last;
+      continue;
+    }
+    const msg = (data && data.error && data.error.message) || String(raw || '').slice(0, 200) || ('HTTP ' + res.status);
+    last = { ok: false, model: m, status: res.status, message: msg, data: data, res: res };
+    if (!modelRetryable(res.status, msg) || i === list.length - 1) return last;
+  }
+  return last || { ok: false, model: '', status: 0, message: 'no models available', data: null, res: null };
+}
+
 async function geminiReply(env, history, mem, appMem, agent, chatId, mediaParts) {
   if (!env.GEMINI_API_KEY) throw new Error('مفيش مفتاح Gemini متظبط');
   const model = String(env.GEMINI_MODEL || DEFAULT_MODEL).trim();
@@ -3156,8 +3256,7 @@ async function geminiReply(env, history, mem, appMem, agent, chatId, mediaParts)
   } else {
     system += '\n\nملاحظة: مش شايف بيانات التطبيق دلوقتي. لو الرسالة محتاجة معلومة من التطبيق، ضيف في آخر ردك سطر قصير: (مش شايف بيانات التطبيق دلوقتي).';
   }
-  let usedModel = model;
-  const geminiUrl = (m) => 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent';
+  const models = modelList(env, !!(mediaParts && mediaParts.length));
   let contents = toContents(history);
   if (Array.isArray(mediaParts) && mediaParts.length) {
     const li = contents.length - 1;
@@ -3172,40 +3271,30 @@ async function geminiReply(env, history, mem, appMem, agent, chatId, mediaParts)
     const payload = {
       systemInstruction: { parts: [{ text: system }] },
       contents,
-      generationConfig: { temperature: 0.9, maxOutputTokens: 1024 }
+      generationConfig: { temperature: 0.9, maxOutputTokens: 2048 }
     };
     if (useTools) payload.tools = [{ functionDeclarations: TOOL_DECLS }];
 
-    const post = (m) => fetch(geminiUrl(m), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-      body: JSON.stringify(payload)
+    /* بنجرب الموديل المتظبط، ولو وقع (ضغط/غير متاح) أو رفض الميديا بنكمل على اللي بعده */
+    const got = await geminiPost(env, payload, models, (d) => {
+      const cc = d && d.candidates && d.candidates[0];
+      const pp = (cc && cc.content && Array.isArray(cc.content.parts)) ? cc.content.parts : [];
+      return pp.some((x) => (x && x.text && !x.thought) || (x && x.functionCall));
     });
-    let res = await post(usedModel);
-    let raw = await res.text();
-    let data = null;
-    try { data = JSON.parse(raw); } catch (e) { data = null; }
+    const data = got.data;
+    if (got.ok && data && data.usageMetadata) await bumpGeminiUsage(env, data.usageMetadata);
 
-    /* لو الموديل المتظبط مش بيدعم الميديا، بنجرب مرة واحدة موديل بيدعمها */
-    if (!res.ok && res.status === 400 && mediaParts.length && usedModel !== VIDEO_MODEL) {
-      usedModel = VIDEO_MODEL;
-      res = await post(usedModel);
-      raw = await res.text();
-      try { data = JSON.parse(raw); } catch (e) { data = null; }
-    }
-
-    if (res.ok && data && data.usageMetadata) await bumpGeminiUsage(env, data.usageMetadata);
-
-    if (!res.ok) {
-      const detail = (data && data.error && data.error.message) || raw.slice(0, 160);
-      const err = new Error(detail || ('HTTP ' + res.status));
-      err.status = res.status;
+    if (!got.ok) {
+      console.error('[gemini] fail', got.status || 0, got.model || '', String(got.message || '').slice(0, 200), 'media=' + (mediaParts ? mediaParts.length : 0));
+      const err = new Error(got.message || ('HTTP ' + (got.status || 0)));
+      err.status = got.status || 0;
       throw err;
     }
 
     const cand = data && data.candidates && data.candidates[0];
     const parts = (cand && cand.content && Array.isArray(cand.content.parts)) ? cand.content.parts : [];
-    const text = parts.map((p) => (p && p.text) || '').join('').trim();
+    /* أجزاء التفكير (thought) مش جزء من الرد — بنشيلها قبل ما نبعت النص */
+    const text = parts.filter((p) => p && !p.thought).map((p) => (p && p.text) || '').join('').trim();
     const calls = parts.filter((p) => p && p.functionCall && p.functionCall.name);
 
     if (!calls.length) {
@@ -3843,7 +3932,7 @@ function isYoutubeUrl(s) { const t = String(s || '').trim(); YT_RE.lastIndex = 0
 
 /* ---------- أدوات حقيقية: Trello + Pixabay (function calling) ---------- */
 const TOOL_ROUNDS_MAX = 4;                     // أقصى 4 دورات أدوات في الرسالة الواحدة (جيميل محتاجة بحث ← قراءة ← مسودة)
-const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيوصلك مرفق كفيديو، فمتستدعيش web_read عليه أبدًا واستخدم محتواه (الصوت والصورة) في الرد. لو مش شايف محتوى الفيديو لأي سبب، قول صريح: «مقدرتش أشوف الفيديو، وده اللي فهمته من العنوان والوصف بس» — ومتقولش أبدًا إنك شاهدت فيديو مش شايفه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.\n\nعندك كمان جيميل: gmail_inbox (الجديد/غير المقروء)، gmail_search، gmail_read (إيميل كامل + مرفقاته)، gmail_attachment، وgmail_draft. قاعدة صارمة: إنت مابتبعتش إيميل أبدًا ومتقولش إنك بعتت — كل اللي تعمله مسودة، وقبل ما تعملها اعرض النص على مروان واستنى موافقته. ولو مروان طلب ملف (PDF أو وورد أو إكسل أو بوربوينت)، استخدم make_file وحدد format. الملف بيتعمل عربي سليم (RTL) وبيتبعت في تيليجرام على طول. كل الصيغ بتاخد نفس النص المنظم (عنوان، سطر أرقام، أقسام بنقط)، ولو طلب أكتر من صيغة استدعي make_file مرة لكل صيغة. ودرايف: drive_find (بحث/قايمة) وdrive_read (قراءة) وdrive_send (تنزيل وتبعته في تيليجرام) وdrive_upload (رفع ملف جديد). قواعد صارمة على درايف: ممنوع تمسح أي ملف، وممنوع تعدّل أو تكتب فوق ملف موجود — الرفع ملف جديد بس، ولو في ملف بنفس الاسم قول لمروان يختار اسم تاني. ممنوع تغيّر صلاحيات أو تشارك أي ملف، ومتقولش إنك عملت أي حاجة من دي. لو أي أداة جيميل/درايف رجّعت خطأ صلاحية أو تفعيل، قول لمروان إنه محتاج يفتح /auth (أو لينك التفعيل اللي رجع) وكمل عادي.';
+const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيوصلك مرفق كفيديو، فمتستدعيش web_read عليه أبدًا واستخدم محتواه (الصوت والصورة) في الرد. لو مش شايف محتوى الفيديو لأي سبب، قول صريح: «مقدرتش أشوف الفيديو، وده اللي فهمته من العنوان والوصف بس» — ومتقولش أبدًا إنك شاهدت فيديو مش شايفه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.\n\nعندك كمان جيميل: gmail_inbox (الجديد/غير المقروء)، gmail_search، gmail_read (إيميل كامل + مرفقاته)، gmail_attachment، وgmail_draft. قاعدة صارمة: إنت مابتبعتش إيميل أبدًا ومتقولش إنك بعتت — كل اللي تعمله مسودة، وقبل ما تعملها اعرض النص على مروان واستنى موافقته. ولو مروان طلب ملف (PDF أو وورد أو إكسل أو بوربوينت)، استخدم make_file وحدد format. الملف بيتعمل عربي سليم (RTL) وبيتبعت في تيليجرام على طول. كل الصيغ بتاخد نفس النص المنظم (عنوان، سطر أرقام، أقسام بنقط)، ولو طلب أكتر من صيغة استدعي make_file مرة لكل صيغة. ومهام TickTick: ticktick_projects، ticktick_tasks، ticktick_find_task، ticktick_add_task، ticktick_update_task. قاعدة صارمة: لو مروان طلب يعدّل مهمة موجودة (يخليها يومية، يغيّر موعدها، ينقلها لمشروع) استخدم ticktick_update_task على نفس المهمة — ممنوع تعمل نسخة جديدة بـticktick_add_task. ولو فيه أكتر من مهمة بنفس الاسم أو مش واضح أنهي مهمة يقصدها، اسأله قبل أي تعديل. ومتحطش مهمة في مشروع من عندك من غير ما يقول.\nودرايف: drive_find (بحث/قايمة) وdrive_read (قراءة) وdrive_send (تنزيل وتبعته في تيليجرام) وdrive_upload (رفع ملف جديد). قواعد صارمة على درايف: ممنوع تمسح أي ملف، وممنوع تعدّل أو تكتب فوق ملف موجود — الرفع ملف جديد بس، ولو في ملف بنفس الاسم قول لمروان يختار اسم تاني. ممنوع تغيّر صلاحيات أو تشارك أي ملف، ومتقولش إنك عملت أي حاجة من دي. لو أي أداة جيميل/درايف رجّعت خطأ صلاحية أو تفعيل، قول لمروان إنه محتاج يفتح /auth (أو لينك التفعيل اللي رجع) وكمل عادي.';
 
 const TOOL_DECLS = [
   { name: 'trello_boards', description: 'بوردات Trello المفتوحة في حساب مروان.', parameters: { type: 'OBJECT', properties: {} } },
@@ -3858,7 +3947,9 @@ const TOOL_DECLS = [
   { name: 'notion_db_items', description: 'عرض عناصر داتابيز Notion (بالبحث بالاسم أو بالـid).', parameters: { type: 'OBJECT', properties: { database: { type: 'STRING', description: 'اسم الداتابيز أو الـid' } }, required: ['database'] } },
   { name: 'ticktick_projects', description: 'مشاريع TickTick (قوايم المهام) بتاعة مروان.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'ticktick_tasks', description: 'مهام مشروع معيّن في TickTick.', parameters: { type: 'OBJECT', properties: { project: { type: 'STRING', description: 'اسم المشروع' } }, required: ['project'] } },
-  { name: 'ticktick_add_task', description: 'إضافة مهمة جديدة في TickTick.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING', description: 'عنوان المهمة' }, project: { type: 'STRING', description: 'اسم المشروع، الافتراضي Inbox' }, content: { type: 'STRING', description: 'تفاصيل اختيارية' }, due: { type: 'STRING', description: 'تاريخ الاستحقاق ISO 8601 زي 2026-12-25T09:00:00+0200' } }, required: ['title'] } },
+  { name: 'ticktick_add_task', description: 'إضافة مهمة جديدة في TickTick. لمهمة موجودة استخدم ticktick_update_task — متعملش نسخة جديدة.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING', description: 'عنوان المهمة' }, project: { type: 'STRING', description: 'اسم المشروع، الافتراضي Inbox' }, content: { type: 'STRING', description: 'تفاصيل اختيارية' }, due: { type: 'STRING', description: 'تاريخ الاستحقاق ISO 8601 زي 2026-12-25T09:00:00+0200' }, repeat: { type: 'STRING', description: 'تكرار: daily / weekdays / weekly / monthly / yearly، أو RRULE كامل. سيبه فاضي لو مفيش تكرار.' } }, required: ['title'] } },
+  { name: 'ticktick_find_task', description: 'بحث عن مهمة بالاسم في كل مشاريع TickTick ويرجّع id وموعدها وتكرارها.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING', description: 'جزء من اسم المهمة' } }, required: ['query'] } },
+  { name: 'ticktick_update_task', description: 'تعديل مهمة موجودة في TickTick (الموعد/التكرار/العنوان/المشروع) من غير ما تعمل نسخة جديدة. دي الطريقة الصح لتحويل مهمة قائمة لتكرار يومي.', parameters: { type: 'OBJECT', properties: { id: { type: 'STRING', description: 'id المهمة (من ticktick_find_task أو ticktick_tasks)' }, title: { type: 'STRING', description: 'العنوان الجديد لو مطلوب' }, due: { type: 'STRING', description: 'الموعد الجديد ISO 8601 زي 2026-12-25T09:00:00+0200' }, repeat: { type: 'STRING', description: 'daily / weekdays / weekly / monthly / yearly / none (none يشيل التكرار)' }, content: { type: 'STRING', description: 'تفاصيل' }, priority: { type: 'NUMBER', description: '0 مفيش، 1 منخفض، 3 متوسط، 5 عالي' } }, required: ['id'] } },
   { name: 'calendar_today', description: 'مواعيد النهاردة في جوجل كالندر (توقيت القاهرة).', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'calendar_upcoming', description: 'المواعيد الجاية في جوجل كالندر.', parameters: { type: 'OBJECT', properties: { days: { type: 'NUMBER', description: 'عدد الأيام، الافتراضي 7' } } } },
   { name: 'calendar_add', description: 'إضافة موعد في جوجل كالندر (توقيت القاهرة).', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING', description: 'عنوان الموعد' }, start: { type: 'STRING', description: 'البداية بصيغة 2026-12-21T09:00 أو ISO كامل' }, duration_min: { type: 'NUMBER', description: 'المدة بالدقايق، الافتراضي 60' }, description: { type: 'STRING', description: 'وصف اختياري' }, location: { type: 'STRING', description: 'مكان اختياري' } }, required: ['title', 'start'] } },
@@ -4042,6 +4133,8 @@ async function runTool(env, name, args, chatId) {
     if (name === 'ticktick_projects') return { ok: true, result: await toolTickProjects(env) };
     if (name === 'ticktick_tasks') return { ok: true, result: await toolTickTasks(env, a.project) };
     if (name === 'ticktick_add_task') return { ok: true, result: await toolTickAddTask(env, a) };
+    if (name === 'ticktick_find_task') return { ok: true, result: await toolTickFindTask(env, a.query) };
+    if (name === 'ticktick_update_task') return { ok: true, result: await toolTickUpdateTask(env, a) };
     if (name === 'notion_search') return { ok: true, result: await toolNotionSearch(env, a.query) };
     if (name === 'notion_page') return { ok: true, result: await toolNotionPage(env, a.page) };
     if (name === 'notion_db_items') return { ok: true, result: await toolNotionDb(env, a.database) };
@@ -4229,6 +4322,74 @@ async function toolTickTasks(env, projectQ) {
   return { project: target.name, count: tasks.length, tasks: tasks.slice(0, 30).map((t) => ({ id: t.id, title: t.title || '', dueDate: t.dueDate || '', priority: t.priority || 0, status: t.status || 0 })) };
 }
 
+/* تحويل التكرار لنص RRULE اللي TickTick بيفهمه */
+function tickRepeatFlag(v) {
+  const raw = String(v == null ? '' : v).trim();
+  if (!raw) return '';
+  if (/^rrule:/i.test(raw)) return raw;
+  const s = raw.toLowerCase();
+  if (['none', 'off', 'no', 'مفيش', 'لا', 'بدون'].indexOf(s) !== -1) return '';
+  const map = {
+    daily: 'RRULE:FREQ=DAILY', 'every day': 'RRULE:FREQ=DAILY', 'يومي': 'RRULE:FREQ=DAILY', 'كل يوم': 'RRULE:FREQ=DAILY', 'يوميا': 'RRULE:FREQ=DAILY', 'يومياً': 'RRULE:FREQ=DAILY',
+    weekdays: 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', 'أيام العمل': 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
+    weekly: 'RRULE:FREQ=WEEKLY', 'أسبوعي': 'RRULE:FREQ=WEEKLY', 'كل أسبوع': 'RRULE:FREQ=WEEKLY',
+    monthly: 'RRULE:FREQ=MONTHLY', 'شهري': 'RRULE:FREQ=MONTHLY', 'كل شهر': 'RRULE:FREQ=MONTHLY',
+    yearly: 'RRULE:FREQ=YEARLY', 'سنوي': 'RRULE:FREQ=YEARLY', 'كل سنة': 'RRULE:FREQ=YEARLY'
+  };
+  return map[s] || '';
+}
+
+/* بحث عن مهمة بالاسم في كل المشاريع (عشان نعدّل المهمة نفسها بدل ما نكررها) */
+async function toolTickFindTask(env, q) {
+  const projects = await toolTickProjects(env);
+  const needle = String(q || '').trim().toLowerCase();
+  const hits = [];
+  for (const p of projects.projects) {
+    let d = null;
+    try { d = await ticktickApi(env, '/project/' + encodeURIComponent(p.id) + '/data'); } catch (e) { continue; }
+    for (const t of ((d && d.tasks) || [])) {
+      const title = String(t.title || '');
+      const byId = needle && String(t.id || '').toLowerCase() === needle;
+      if (!needle || byId || title.toLowerCase().includes(needle)) {
+        hits.push({ id: t.id, title, project: p.name, projectId: p.id, dueDate: t.dueDate || '', repeatFlag: t.repeatFlag || '', status: t.status || 0 });
+      }
+    }
+  }
+  return { count: hits.length, tasks: hits.slice(0, 25) };
+}
+
+/* تعديل مهمة موجودة — ده اللي بيخلي «خليها يومية» تعدّل نفس المهمة مش تعمل نسخة */
+async function toolTickUpdateTask(env, a) {
+  let taskId = String(a.id || '').trim();
+  let projectId = String(a.project_id || '').trim();
+  if (!taskId) {
+    const r = await toolTickFindTask(env, a.title || a.task || '');
+    if (!r.count) throw new Error('مش لاقي مهمة بالاسم ده في TickTick. شوف ticktick_tasks الأول أو اسأل مروان.');
+    if (r.count > 1) throw new Error('فيه أكتر من مهمة بالاسم ده: ' + r.tasks.slice(0, 5).map((h) => h.title + ' (' + h.id + ' — ' + h.project + ')').join(' / ') + '. حدد أي واحدة بالـid.');
+    taskId = r.tasks[0].id;
+    projectId = projectId || r.tasks[0].projectId;
+  }
+  if (!projectId) {
+    const r = await toolTickFindTask(env, taskId);
+    const h = r.tasks.find((x) => String(x.id) === String(taskId));
+    if (h) projectId = h.projectId;
+  }
+  if (!projectId) throw new Error('محتاج المشروع بتاع المهمة — شوف ticktick_find_task.');
+  let cur = null;
+  try { cur = await ticktickApi(env, '/project/' + encodeURIComponent(projectId) + '/task/' + encodeURIComponent(taskId)); } catch (e) { cur = null; }
+  if (!cur) throw new Error('مش لاقي المهمة دي في المشروع (' + taskId + ').');
+  const body = Object.assign({}, cur, { id: taskId, projectId });
+  if (a.title) body.title = String(a.title);
+  if (a.content !== undefined) body.content = String(a.content || '');
+  if (a.due) body.dueDate = String(a.due);
+  if (a.priority !== undefined && a.priority !== '') body.priority = Number(a.priority);
+  const rep = tickRepeatFlag(a.repeat);
+  if (rep) body.repeatFlag = rep;
+  else if (String(a.repeat || '').trim()) body.repeatFlag = '';
+  const d = await ticktickApi(env, '/task/' + encodeURIComponent(taskId), { method: 'POST', body });
+  return { ok: true, id: taskId, title: body.title || '', projectId, dueDate: body.dueDate || '', repeatFlag: body.repeatFlag || '' };
+}
+
 async function toolTickAddTask(env, a) {
   const title = String(a.title || '').trim();
   if (!title) throw new Error('محتاج عنوان للمهمة');
@@ -4244,6 +4405,8 @@ async function toolTickAddTask(env, a) {
   const body = { title, projectId };
   if (a.content) body.content = String(a.content);
   if (a.due) body.dueDate = String(a.due);
+  const rep = tickRepeatFlag(a.repeat);
+  if (rep) body.repeatFlag = rep;
   const d = await ticktickApi(env, '/task', { method: 'POST', body });
   return { ok: true, id: (d && d.id) || '', title, projectId };
 }
