@@ -72,7 +72,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '186';
+const APP_V = '187';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -544,7 +544,7 @@ function vCounts() {
   const pre = (typeof GM_VOICES !== 'undefined' ? GM_VOICES : []);
   const elOn = (typeof eReady === 'function' && typeof eVoiceList === 'function') ? eReady() : false;
   const el = (EL_OFF || !elOn) ? [] : (eVoiceList() || []);
-  return { free: list.length + 1, paid: el.length + (hasGm ? (lib.length || pre.length) : 0) };
+  return { free: list.length + 1, paid: el.length + (lib.length || pre.length) };   /* Gemini بتتحسب حتى قبل الربط — بتتعرض مقفولة */
 }
 
 function voiceRows(sel) {
