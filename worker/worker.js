@@ -150,6 +150,15 @@ export default {
         return new Response(JSON.stringify(st.url ? { ok: true, email: em, url: st.url } : { ok: false, error: st.error || 'unknown' }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
       }
 
+      /* تشخيص داخلي: حالة ربط كانفا لإيميل (من غير أي توكنز) */
+      if (url.pathname === '/diag/canva-status') {
+        const k = url.searchParams.get('key') || '';
+        if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+        const em = String(url.searchParams.get('email') || '').trim().toLowerCase();
+        const st = await canvaStatus(env, em);
+        return new Response(JSON.stringify(st, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+      }
+
       /* تشخيص داخلي للميديا (POST، بسكرت الويبهوك) — للتأكد إن الصوت/الفيديو بيتقروا */
       if (url.pathname === '/diag/media') return await diagMedia(request, url, env);
       /* كانفا: رجوع الـOAuth من صفحة كانفا (مفتوح للتحويل بس، والحماية في الـstate) */
