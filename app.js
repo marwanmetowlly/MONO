@@ -72,7 +72,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '183';
+const APP_V = '184';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -529,7 +529,9 @@ function vLang(tag) {
 }
 
 function vMeta(gender, lang) {
-  return [vG(gender), lang].filter(Boolean).join(' · ');
+  /* vG بترجّم male/female؛ أي نص تاني (زي «جنس غير محدد») بيمشي زي ما هو */
+  const g = vG(gender) || String(gender || '').trim();
+  return [g, lang].filter(Boolean).join(' · ');
 }
 
 let vFilter = 'all';   // all | free | paid   (free = بيشتغل من غير رصيد · paid = Gemini برصيد بيتجدد)
