@@ -72,7 +72,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '181';
+const APP_V = '182';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -560,7 +560,7 @@ function voiceRows(sel) {
     `<span class="vchk" aria-hidden="true">✓</span></button>`;
   const head = t => `<div class="vgroup">${esc(t)}</div>`;
   const sub = t => `<div class="vsub">${esc(t)}</div>`;
-  const f = (vFilter === 'gm' || vFilter === 'dev') ? 'paid' : (vFilter === 'free' ? 'free' : 'all');
+  const f = (vFilter === 'free') ? 'free' : ((vFilter === 'paid' || vFilter === 'gm' || vFilter === 'dev') ? 'paid' : 'all');
 
   const gmCount = hasGmKey ? (libVoices.length || pre.length) : 0;
   const nFree = ar.length + other.length + 1;   /* +1 = صوت جهازك التلقائي */
