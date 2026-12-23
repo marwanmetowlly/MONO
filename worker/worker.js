@@ -94,7 +94,8 @@ const PERSONA_RULES = `قواعد الرد:
 - اتكلم مصري عامي بسيط.
 - انت شايف الصور والفيديو والفويس اللي مروان بيبعتها هنا في تليجرام: بتوصلك كمرفق مع الرسالة وبتقراها عادي. عمرك ما تقول «أنا مش بقدر أشوف الصور» — لو مرفق مش راضي يوصلك قول «المرفق ده ماجاش» واسأله يبعته تاني، ولو شايفه اقراه وعلق على اللي فيه.
 - الشغل الطويل بس (ملف كبير، كود، بحث طويل) قول له إنه محتاج تجهيز في تطبيق MONO نفسه.
-- لو ناقصك حاجة عشان ترد صح، اسأل سؤال واحد بس.
+- نفّذ اللي مروان بيقوله بالحرف: متزوّدش خطوات ولا محتوى ولا اقتراحات هو مطلبشها، ومتغيّرش اللي طلبه.
+- لو الطلب ناقص تفصيلة لازمة للتنفيذ، اسأل سؤال واحد بس قبل ما تنفّذ — متخمّنش ومتعملش اللي انت شايفه أحسن.
 - ممنوع تقول «هعمل» أو «ثواني ويكونوا عندك» من غير ما تستدعي الأداة فعلاً في نفس الرد. لو محتاج أداة، استدعيها قبل ما ترد، وبعدها قول اللي حصل.
 - متخترعش أرقام ولا مصادر ولا مواعيد. لو مش متأكد قول إنك مش متأكد.
 - متكتبش Markdown (نجوم وشرط ومائل) - تليجرام هنا بيعرضه نص عادي. اكتب سطور عادية، والنقط بالشرطة.
@@ -156,6 +157,8 @@ export default {
       /* تشخيص داخلي: محاكاة رسالة كاملة من غير تليجرام (dry) */
       if (url.pathname === '/diag/sim') return await diagSim(request, url, env);
       /* تشخيص داخلي: حالة ربط كانفا لإيميل (من غير أي توكنز) */
+      if (url.pathname === '/diag/arteza') return await diagArteza(url, env);
+
       if (url.pathname === '/diag/canva-status') {
         const k = url.searchParams.get('key') || '';
         if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
@@ -6721,6 +6724,84 @@ async function canvaCallback(url, env) {
   } catch (e) {}
   return canvaPage(true, 'كانفا اتربط');
 }
+/* ---------- Arteza: توليد صور/فيديو من التطبيق ----------
+   المفتاح على السيرفر بس (ARTEZA_API_KEY). أي توليد بيعدي على /estimate الأول:
+   رصيد مش كافي = رفض قبل أي خصم، وتكلفة فوق سقف النداء الواحد = تأكيد صريح من التطبيق. */
+const ARTEZA_BASE = 'https://arteza.ai/api/v1/';
+const ARTEZA_MAX_CREDITS = 5;
+
+async function artezaFetch(env, method, tail, search, body) {
+  const key = envStr(env, 'ARTEZA_API_KEY');
+  if (!key) return { error: 'service_not_configured', status: 503 };
+  const target = new URL(ARTEZA_BASE + tail);
+  if (search) target.search = search;
+  const headers = new Headers();
+  headers.set('Authorization', 'Bearer ' + key);
+  headers.set('Accept', 'application/json');
+  if (method !== 'GET') headers.set('Content-Type', 'application/json');
+  let res;
+  try {
+    res = await fetch(target.toString(), { method, headers, body });
+  } catch (e) {
+    return { error: 'upstream_unreachable', status: 502 };
+  }
+  const txt = await res.text();
+  let json = null;
+  try { json = JSON.parse(txt); } catch (e) {}
+  return { status: res.status, json, text: txt };
+}
+
+async function artezaApp(request, env, url, tail, origin) {
+  const t = String(tail || '').split('?')[0];
+  const m = request.method;
+  const okGet = (t === 'balance' || t === 'models' || t.indexOf('models/') === 0 || t === 'generations' || /^generations\/[^/]+$/.test(t));
+  const okPost = (t === 'estimate' || t === 'generations' || /^generations\/[^/]+\/cancel$/.test(t));
+  if (!((m === 'GET' && okGet) || (m === 'POST' && okPost))) return appJson({ error: 'path_not_allowed', path: t }, 403, origin);
+
+  let body = null;
+  if (m === 'POST') {
+    const buf = await request.arrayBuffer();
+    if (buf.byteLength > APP_MAX_BODY) return appJson({ error: 'body_too_large' }, 413, origin);
+    body = buf;
+  }
+
+  /* بوابة التكلفة: تقدير إجباري قبل أي توليد، والرفض قبل أي خصم */
+  if (m === 'POST' && t === 'generations') {
+    const est = await artezaFetch(env, 'POST', 'estimate', url.search, body);
+    if (est.error) return appJson({ error: est.error }, est.status, origin);
+    const e = est.json || {};
+    if (est.status >= 400) return appJson({ error: 'estimate_failed', detail: (e.error && (e.error.message || e.error)) || String(est.text || '').slice(0, 200) }, 400, origin);
+    const credits = Number((e.price && e.price.credits && e.price.credits.amount) || 0);
+    if (e.affordable === false) return appJson({ error: 'insufficient_credits', estimate: e }, 402, origin);
+    const confirm = String(request.headers.get('x-mono-confirm') || '').trim();
+    if (credits > ARTEZA_MAX_CREDITS && confirm !== String(credits)) {
+      return appJson({ error: 'confirm_required', max_credits: ARTEZA_MAX_CREDITS, estimate: e }, 409, origin);
+    }
+  }
+
+  const r = await artezaFetch(env, m, t, url.search, body);
+  if (r.error) return appJson({ error: r.error }, r.status, origin);
+  if (r.json) return appJson(r.json, r.status, origin);
+  return appJson({ error: 'bad_upstream', detail: String(r.text || '').slice(0, 200) }, 502, origin);
+}
+
+/* تشخيص Arteza: الرصيد + تقدير تكلفة — بدون أي توليد ولا خصم */
+async function diagArteza(url, env) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  const out = {};
+  const bal = await artezaFetch(env, 'GET', 'balance');
+  out.balance_status = bal.status;
+  out.balance = bal.json || String(bal.text || '').slice(0, 200);
+  const model = url.searchParams.get('model') || 'nano-banana-3';
+  const body = JSON.stringify({ model: model, input: { prompt: url.searchParams.get('p') || 'a red fox in snow', aspect_ratio: '1:1' } });
+  const est = await artezaFetch(env, 'POST', 'estimate', '', body);
+  out.estimate_status = est.status;
+  out.estimate = est.json || String(est.text || '').slice(0, 300);
+  out.max_credits = ARTEZA_MAX_CREDITS;
+  return new Response(JSON.stringify(out, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
 async function canvaApp(request, env, url, tail, email, origin) {
   const t = String(tail || '').split('?')[0];
   if (t === 'connect') {
@@ -6786,6 +6867,9 @@ async function appRoute(request, env, url) {
   const slash = rest.indexOf('/');
   const name = slash === -1 ? rest : rest.slice(0, slash);
   const tail = slash === -1 ? '' : rest.slice(slash + 1);
+
+  /* Arteza: رصيد + تقدير + توليد (ببوابة تكلفة قبل أي خصم) */
+  if (name === 'arteza') return await artezaApp(request, env, url, tail, origin);
 
   /* كانفا: حالة الربط + بدء OAuth + قطع + بروكسي api.canva.com بتوكن الحساب */
   if (name === 'canva') return await canvaApp(request, env, url, tail, who.email, origin);

@@ -729,6 +729,7 @@ const INTG_LIST = [
   { id: 'trello', name: 'Trello', note: 'بيستخدم حساب تريلو المربوط على سيرفر MONO.' },
   { id: 'github', name: 'GitHub', note: 'بيستخدم توكن GitHub الموجود على سيرفر MONO.' },
   { id: 'pixabay', name: 'Pixabay', note: 'المفتاح على سيرفر MONO.' },
+  { id: 'arteza', name: 'Arteza (توليد صور)', note: 'المفتاح على سيرفر MONO — ١٠ كريدت مجانًا كل يوم.' },
   { id: 'eleven', name: 'ElevenLabs (صوت)', note: 'المفتاح على سيرفر MONO — الرصيد مشترك.' },
   { id: 'canva', name: 'Canva', note: 'ربط حقيقي بحساب Canva — التصميم والتصدير من مونو.' }
 ];

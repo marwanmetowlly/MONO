@@ -18,6 +18,7 @@ const SRV_PIXABAY = SRV_BASE + '/app/pixabay';
 const SRV_LLM = SRV_BASE + '/app/llm';
 const SRV_WEBREAD = SRV_BASE + '/app/webread';
 const SRV_CANVA = SRV_BASE + '/app/canva';
+const SRV_ARTEZA = SRV_BASE + '/app/arteza';
 
 const SRV_ERR = {
   noauth: 'لازم تربط حساب جوجل الأول (الإعدادات ← جوجل) عشان MONO يقدر يستخدم سيرفر MONO.',

@@ -72,7 +72,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '174';
+const APP_V = '175';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -812,6 +812,7 @@ function render() {
   EYE_RIG.kick();   // العيون بتبدأ تتحرك في أي شاشة فيها أفاتار
   if (window.MonoGames) window.MonoGames.afterRender(S.tab);
   if (typeof cvMaybeSync === 'function') { try { cvMaybeSync(S.tab === 'settings'); } catch (e) {} }
+  if (typeof arMaybeSync === 'function' && S.tab === 'settings') { try { arMaybeSync(); } catch (e) {} }
 }
 
 function badge(s) { return `<span class="badge ${CLS[s]}">${LABEL[s]}</span>`; }
@@ -900,6 +901,7 @@ function vSettings() {
   ${intgOn('github') ? githubCard() : intgLocked('github')}
   ${intgOn('notion') ? notionCard() : intgLocked('notion')}
   ${typeof canvaCard === 'function' ? canvaCard() : ''}
+  ${typeof artezaCard === 'function' ? artezaCard() : ''}
   ${voSection()}
   <div class="card">
     <h3>مزود الذكاء الاصطناعي</h3>
