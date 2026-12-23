@@ -211,6 +211,7 @@ export default {
       if (url.pathname === '/diag/tt-hist') return await diagTtHist(url, env);
       if (url.pathname === '/diag/mem') return await diagMem(request, url, env);
       if (url.pathname === '/diag/tt-inbox') return await diagTtInbox(url, env);
+      if (url.pathname === '/diag/tt-clear') return await diagTtClear(url, env);
       if (url.pathname === '/diag/tt-selftest') return await diagTtSelfTest(url, env);
       /* تشخيص داخلي: محاكاة رسالة كاملة من غير تليجرام (dry) */
       if (url.pathname === '/diag/sim') return await diagSim(request, url, env);
@@ -3350,6 +3351,16 @@ async function diagSim(request, url, env) {
   }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
+/* تشخيص داخلي: مسح معاينة معلّقة لشات (تنظيف) */
+async function diagTtClear(url, env) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  const chatId = String(url.searchParams.get('chat') || envStr(env, 'ALLOWED_CHAT_ID'));
+  const before = await ttPendGet(env, chatId);
+  await ttPendClear(env, chatId);
+  return new Response(JSON.stringify({ chat: chatId, cleared: !!(before && before.items && before.items.length) }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
 /* تشخيص داخلي: إضافة/قراءة/مسح مهمة في صندوق الوارد بتاريخ النهاردة */
 async function diagTtInbox(url, env) {
   const k = url.searchParams.get('key') || '';
@@ -4277,7 +4288,7 @@ function isYoutubeUrl(s) { const t = String(s || '').trim(); YT_RE.lastIndex = 0
 
 /* ---------- أدوات حقيقية: Trello + Pixabay (function calling) ---------- */
 const TOOL_ROUNDS_MAX = 6;                     // أقصى 4 دورات أدوات في الرسالة الواحدة (جيميل محتاجة بحث ← قراءة ← مسودة)
-const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيوصلك مرفق كفيديو، فمتستدعيش web_read عليه أبدًا واستخدم محتواه (الصوت والصورة) في الرد. لو مش شايف محتوى الفيديو لأي سبب، قول صريح: «مقدرتش أشوف الفيديو، وده اللي فهمته من العنوان والوصف بس» — ومتقولش أبدًا إنك شاهدت فيديو مش شايفه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.\n\nعندك كمان جيميل: gmail_inbox (الجديد/غير المقروء)، gmail_search، gmail_read (إيميل كامل + مرفقاته)، gmail_attachment، وgmail_draft. قاعدة صارمة: إنت مابتبعتش إيميل أبدًا ومتقولش إنك بعتت — كل اللي تعمله مسودة، وقبل ما تعملها اعرض النص على مروان واستنى موافقته. ولو مروان طلب ملف (PDF أو وورد أو إكسل أو بوربوينت)، استخدم make_file وحدد format. الملف بيتعمل عربي سليم (RTL) وبيتبعت في تيليجرام على طول. كل الصيغ بتاخد نفس النص المنظم (عنوان، سطر أرقام، أقسام بنقط)، ولو طلب أكتر من صيغة استدعي make_file مرة لكل صيغة. ومهام TickTick: ticktick_projects، ticktick_tasks، ticktick_find_task، ticktick_add_task، ticktick_update_task. قواعد إلزامية في TickTick: (١) ticktick_add_task وticktick_update_task بيعملوا معاينة بس — ممنوع تقول «عملت» أو «عدّلت» أو «ضفت» قبل ما مروان يدوس ✅. (٢) ممنوع تخترع تاريخ أو تكرار: لو مروان ماذكرش تاريخ ولا تكرار، سيب الحقل فاضي (إضافة: من غير تاريخ، تعديل: بيفضل زي ما هو). «النهاردة/اليوم» تتحسب بس لو هو قالها. (٣) مهمة متعلّمة ✅ مابتتلمسش خالص. (٤) لو أكتر من مهمة بنفس الاسم، اسأل سؤال واحد وأنهي واحدة — ممنوع تخمّن. (٥) مفيش مسح ولا نقل ولا رجوع من غير أمر صريح منه، ومفيش أدوات للكلام ده أصلاً. (٦) «قائمة اليوم» أو «اليوم» أو «Today» = تاريخ النهاردة (due = النهاردة) والقايمة Inbox، لأن «اليوم» فلتر مش قايمة. «صندوق الوارد» أو «Inbox» = القايمة Inbox. (٧) لو فيه معاينة معلّقة ومروان قال «عدّل» أو «غيّر كذا» من غير ما يكرر المهام: المعاينة نفسها هي المرجع — استخدم ticktick_pending_get، وبعدين عدّل بنفس أسماء المهام (نفس الاسم بيستبدل البند) أو اشيل بند بـticktick_pending_drop. ممنوع تقول «ماشي» من غير ما تعدّل فعلاً، وممنوع تطلب منه يبعت المهام تاني. قاعدة صارمة: لو مروان طلب يعدّل مهمة موجودة (يخليها يومية، يغيّر موعدها، ينقلها لمشروع) استخدم ticktick_update_task على نفس المهمة — ممنوع تعمل نسخة جديدة بـticktick_add_task. ولو فيه أكتر من مهمة بنفس الاسم أو مش واضح أنهي مهمة يقصدها، اسأله قبل أي تعديل. ولو قال «اليوم» أو «Today» من غير ما يسمّي قايمة، حطها في Inbox وخلي due النهاردة — كده تظهر في Today. ومتحطش مهمة في مشروع من عندك من غير ما يقول.\nودرايف: drive_find (بحث/قايمة) وdrive_read (قراءة) وdrive_send (تنزيل وتبعته في تيليجرام) وdrive_upload (رفع ملف جديد). قواعد صارمة على درايف: ممنوع تمسح أي ملف، وممنوع تعدّل أو تكتب فوق ملف موجود — الرفع ملف جديد بس، ولو في ملف بنفس الاسم قول لمروان يختار اسم تاني. ممنوع تغيّر صلاحيات أو تشارك أي ملف، ومتقولش إنك عملت أي حاجة من دي. لو أي أداة جيميل/درايف رجّعت خطأ صلاحية أو تفعيل، قول لمروان إنه محتاج يفتح /auth (أو لينك التفعيل اللي رجع) وكمل عادي.';
+const TOOLS_HINT = '\n\nعندك أدوات حقيقية مربوطة: Trello (بوردات/قوايم/كروت)، Pixabay (بحث صور)، وweb_read (بتفتح لينك صفحة وترجّع نصها). لو مروان بعت لينك صفحة عادية ومحتاج تعرف اللي جواه، استدعي web_read باللينك؛ ومتقولش إنك قرأت اللينك قبل ما الأداة ترجع. لينك يوتيوب بيوصلك مرفق كفيديو، فمتستدعيش web_read عليه أبدًا واستخدم محتواه (الصوت والصورة) في الرد. لو مش شايف محتوى الفيديو لأي سبب، قول صريح: «مقدرتش أشوف الفيديو، وده اللي فهمته من العنوان والوصف بس» — ومتقولش أبدًا إنك شاهدت فيديو مش شايفه. لو الأداة رجّعت خطأ، قول لمروان إيه اللي حصل بالظبط وكمل عادي.\n\nعندك كمان جيميل: gmail_inbox (الجديد/غير المقروء)، gmail_search، gmail_read (إيميل كامل + مرفقاته)، gmail_attachment، وgmail_draft. قاعدة صارمة: إنت مابتبعتش إيميل أبدًا ومتقولش إنك بعتت — كل اللي تعمله مسودة، وقبل ما تعملها اعرض النص على مروان واستنى موافقته. ولو مروان طلب ملف (PDF أو وورد أو إكسل أو بوربوينت)، استخدم make_file وحدد format. الملف بيتعمل عربي سليم (RTL) وبيتبعت في تيليجرام على طول. كل الصيغ بتاخد نفس النص المنظم (عنوان، سطر أرقام، أقسام بنقط)، ولو طلب أكتر من صيغة استدعي make_file مرة لكل صيغة. ومهام TickTick: ticktick_projects، ticktick_tasks، ticktick_find_task، ticktick_add_task، ticktick_update_task. قواعد إلزامية في TickTick: (١) ticktick_add_task وticktick_update_task بيعملوا معاينة بس — ممنوع تقول «عملت» أو «عدّلت» أو «ضفت» قبل ما مروان يدوس ✅. (٢) ممنوع تخترع تاريخ أو تكرار: لو مروان ماذكرش تاريخ ولا تكرار، سيب الحقل فاضي (إضافة: من غير تاريخ، تعديل: بيفضل زي ما هو). «النهاردة/اليوم» تتحسب بس لو هو قالها. (٣) مهمة متعلّمة ✅ مابتتلمسش خالص. (٤) لو أكتر من مهمة بنفس الاسم، اسأل سؤال واحد وأنهي واحدة — ممنوع تخمّن. (٥) مفيش مسح ولا نقل ولا رجوع من غير أمر صريح منه، ومفيش أدوات للكلام ده أصلاً. (٦) لو مروان قال «نفّذ/وافق/تمام» وفيه معاينة معلّقة: استدعي ticktick_pending_confirm فورًا، وقول اللي اتنفذ من نتيجة الأداة بس. (٧) «قائمة اليوم» أو «اليوم» أو «Today» = تاريخ النهاردة (due = النهاردة) والقايمة Inbox، لأن «اليوم» فلتر مش قايمة. «صندوق الوارد» أو «Inbox» = القايمة Inbox. (٧) لو فيه معاينة معلّقة ومروان قال «عدّل» أو «غيّر كذا» من غير ما يكرر المهام: المعاينة نفسها هي المرجع — استخدم ticktick_pending_get، وبعدين عدّل بنفس أسماء المهام (نفس الاسم بيستبدل البند) أو اشيل بند بـticktick_pending_drop. ممنوع تقول «ماشي» من غير ما تعدّل فعلاً، وممنوع تطلب منه يبعت المهام تاني. قاعدة صارمة: لو مروان طلب يعدّل مهمة موجودة (يخليها يومية، يغيّر موعدها، ينقلها لمشروع) استخدم ticktick_update_task على نفس المهمة — ممنوع تعمل نسخة جديدة بـticktick_add_task. ولو فيه أكتر من مهمة بنفس الاسم أو مش واضح أنهي مهمة يقصدها، اسأله قبل أي تعديل. ولو قال «اليوم» أو «Today» من غير ما يسمّي قايمة، حطها في Inbox وخلي due النهاردة — كده تظهر في Today. ومتحطش مهمة في مشروع من عندك من غير ما يقول.\nودرايف: drive_find (بحث/قايمة) وdrive_read (قراءة) وdrive_send (تنزيل وتبعته في تيليجرام) وdrive_upload (رفع ملف جديد). قواعد صارمة على درايف: ممنوع تمسح أي ملف، وممنوع تعدّل أو تكتب فوق ملف موجود — الرفع ملف جديد بس، ولو في ملف بنفس الاسم قول لمروان يختار اسم تاني. ممنوع تغيّر صلاحيات أو تشارك أي ملف، ومتقولش إنك عملت أي حاجة من دي. لو أي أداة جيميل/درايف رجّعت خطأ صلاحية أو تفعيل، قول لمروان إنه محتاج يفتح /auth (أو لينك التفعيل اللي رجع) وكمل عادي.';
 
 const TOOL_DECLS = [
   { name: 'trello_boards', description: 'بوردات Trello المفتوحة في حساب مروان.', parameters: { type: 'OBJECT', properties: {} } },
@@ -4296,6 +4307,7 @@ const TOOL_DECLS = [
   { name: 'memory_add', description: 'يسجّل حقيقة دائمة عن مروان (مشروع، حساب، تفضيل، قرار) بكلامه هو. استخدمها لما يقول حاجة دائمة عن نفسه أو شغله. ممنوع تخترع أو تستنتج — انقل اللي اتقال بس. ممنوع تخزّن باسوردات أو مفاتيح أو أكواد.', parameters: { type: 'OBJECT', properties: { text: { type: 'STRING', description: 'الحقيقة بكلام مروان نفسه، سطر واحد قصير' } }, required: ['text'] } },
   { name: 'memory_list', description: 'يعرض كل الحاجات الدائمة اللي متسجلة عن مروان بأرقامها. استخدمها لما يقول «إيه اللي فاكره عني».', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'memory_forget', description: 'يشيل حقيقة دائمة برقمها (من memory_list).', parameters: { type: 'OBJECT', properties: { n: { type: 'NUMBER', description: 'رقم البند' } }, required: ['n'] } },
+  { name: 'ticktick_pending_confirm', description: 'ينفّذ المعاينة المعلّقة فعليًا في TickTick. استخدمها بس لما مروان يقول «نفّذ» أو «وافق» أو «تمام» على معاينة موجودة. متقولش إنك نفّذت قبل ما الأداة ترجّع done.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'ticktick_pending_get', description: 'يقرأ المعاينة المعلّقة (المهام اللي مستنية موافقة مروان) بأرقامها. استخدمها لو مروان بيعدّل في معاينة موجودة.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'ticktick_pending_drop', description: 'يشيل بند واحد من المعاينة المعلّقة برقمه (من غير أي كتابة في TickTick).', parameters: { type: 'OBJECT', properties: { index: { type: 'NUMBER', description: 'رقم البند زي ما ظاهر في المعاينة (يبدأ من ١)' } }, required: ['index'] } },
   { name: 'ticktick_find_task', description: 'بحث عن مهمة بالاسم في كل مشاريع TickTick ويرجّع id وموعدها وتكرارها.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING', description: 'جزء من اسم المهمة' } }, required: ['query'] } },
@@ -4733,6 +4745,36 @@ async function toolMemoryForget(env, chatId, n) {
   return { ok: true, removed: gone.text, left: facts.length };
 }
 
+/* تنفيذ المعاينة (بيتنادى من زرار ✅ أو من أداة ticktick_pending_confirm لو كتب «نفّذ») */
+async function ttRunPending(env, chatId) {
+  const pend = await ttPendGet(env, chatId);
+  const items = (pend && Array.isArray(pend.items)) ? pend.items : [];
+  if (!items.length) return { ok: false, error: 'مفيش معاينة معلّقة' };
+  if (DRY_TOOLS) return { ok: true, dry: true, note: 'dry run — مفيش كتابة' };
+  const done = [];
+  for (const it of items) {
+    try {
+      if (it.kind === 'add') {
+        await toolTickAddTask(env, { title: it.title, project_id: it.projectId, due: it.due || undefined, repeat: it.repeat || undefined, content: it.content || undefined });
+        done.push('اتضافت: «' + it.title + '» — ' + (it.project || '') + ' — ' + ttDueLabel(it.due));
+      } else {
+        const args = { id: it.id, project_id: it.projectId };
+        if (it.after.title) args.title = it.after.title;
+        if (it.after.due) args.due = it.after.due;
+        if (it.after.repeat !== undefined) args.repeat = it.after.repeat;
+        if (it.after.content !== undefined) args.content = it.after.content;
+        if (it.after.priority !== undefined) args.priority = it.after.priority;
+        const r = await toolTickUpdateTask(env, args);
+        done.push('اتعدّلت: «' + (r.title || it.title) + '» — ' + ttDueLabel(r.dueDate));
+      }
+    } catch (e) {
+      done.push('فشلت: «' + (it.title || '') + '» — ' + String((e && e.message) || e).slice(0, 120));
+    }
+  }
+  await ttPendClear(env, chatId);
+  return { ok: true, done: done, count: done.length };
+}
+
 /* قراءة/تعديل المعاينة المعلّقة من غير أي كتابة في TickTick */
 async function toolTickPendingGet(env, chatId) {
   const pend = await ttPendGet(env, chatId);
@@ -4814,6 +4856,7 @@ async function runTool(env, name, args, chatId, userText) {
     if (name === 'memory_add') return { ok: true, result: await toolMemoryAdd(env, chatId, a.text) };
     if (name === 'memory_list') return { ok: true, result: await toolMemoryList(env, chatId) };
     if (name === 'memory_forget') return { ok: true, result: await toolMemoryForget(env, chatId, a.n) };
+    if (name === 'ticktick_pending_confirm') return await ttRunPending(env, chatId);
     if (name === 'ticktick_pending_get') return { ok: true, result: await toolTickPendingGet(env, chatId) };
     if (name === 'ticktick_pending_drop') return { ok: true, result: await toolTickPendingDrop(env, chatId, a.index) };
     if (name === 'ticktick_find_task') return { ok: true, result: await toolTickFindTask(env, a.query) };
