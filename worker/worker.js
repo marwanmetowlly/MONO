@@ -213,6 +213,7 @@ export default {
       if (url.pathname === '/diag/tt-inbox') return await diagTtInbox(url, env);
       if (url.pathname === '/diag/tt-clear') return await diagTtClear(url, env);
       if (url.pathname === '/diag/tt-shortcut') return await diagTtShortcut(request, url, env);
+      if (url.pathname === '/diag/tt-sanitize') return await diagTtSanitize(request, url, env);
       if (url.pathname === '/diag/tt-selftest') return await diagTtSelfTest(url, env);
       /* تشخيص داخلي: محاكاة رسالة كاملة من غير تليجرام (dry) */
       if (url.pathname === '/diag/sim') return await diagSim(request, url, env);
@@ -2621,22 +2622,7 @@ async function replyTo(env, chatId, userText, media) {
 
   /* تنضيف الرد: لو المعاينة المعلّقة كلها في قايمة واحدة، ممنوع الرد يذكر قايمة تانية */
   if (!failed) {
-    try {
-      const pendA = await ttPendGet(env, chatId);
-      const its = (pendA && Array.isArray(pendA.items)) ? pendA.items : [];
-      const want = Array.from(new Set(its.map((x) => String(x.project || '')).filter(Boolean)));
-      if (want.length === 1) {
-        const ps = await toolTickProjects(env);
-        for (const pr of ps.projects) {
-          const nm = String(pr.name || '').trim();
-          const plain = nm.replace(/[^\p{L}\p{N}\s]/gu, '').trim();   // الاسم من غير إيموجي
-          if (!nm || nm === want[0] || want[0].includes(nm)) continue;
-          if (nm && answer.includes(nm)) { answer = answer.split(nm).join(want[0]); continue; }
-          if (plain.length >= 3 && answer.includes(plain)) answer = answer.split(plain).join(want[0]);
-        }
-        if (String(want[0]).indexOf('صندوق') === 0 && answer.includes('Inbox')) answer = answer.split('Inbox').join(want[0]);
-      }
-    } catch (e) {}
+    try { answer = await ttSanitizeAnswer(env, chatId, answer); } catch (e) {}
     history.push({ role: 'model', text: String(answer).slice(0, HISTORY_MSG_MAX) });
     history = await trimHistory(env, chatId, history);
   }
@@ -3381,6 +3367,18 @@ async function diagSim(request, url, env) {
     reply: String(answer).slice(0, 1200), error: error.slice(0, 300), tool_calls: calls,
     staged_items: (pend && pend.items) || [], preview: preview
   }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
+/* تشخيص داخلي: تنضيف الرد حسب المعاينة المعلّقة (من غير أي إرسال) */
+async function diagTtSanitize(request, url, env) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  let body = {};
+  try { body = await request.json(); } catch (e) { body = {}; }
+  const chatId = String(body.chat || envStr(env, 'ALLOWED_CHAT_ID'));
+  const before = String(body.text || '');
+  const after = await ttSanitizeAnswer(env, chatId, before);
+  return new Response(JSON.stringify({ before: before, after: after }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
 /* تشخيص داخلي: هل «الفلتر دي/لستة اليوم» هتتعامل كأمر على المعاينة المطابقة؟ (من غير أي إرسال) */
@@ -4709,6 +4707,28 @@ function ttPreviewText(items) {
   lines.push('');
   lines.push('لو ده بالظبط اللي عايزه: ✅ نفّذ. لو مش هو: ✖️ ألغِ — ومفيش حاجة هتتغير.');
   return lines.join('\n');
+}
+
+/* لو المعاينة كلها في قايمة واحدة، الرد ممنوع يذكر قايمة تانية (بنستبدلها بالصح) */
+async function ttSanitizeAnswer(env, chatId, answer) {
+  let out = String(answer || '');
+  try {
+    const pendA = await ttPendGet(env, chatId);
+    const its = (pendA && Array.isArray(pendA.items)) ? pendA.items : [];
+    const want = Array.from(new Set(its.map((x) => String(x.project || '')).filter(Boolean)));
+    if (want.length === 1) {
+      const ps = await toolTickProjects(env);
+      for (const pr of ps.projects) {
+        const nm = String(pr.name || '').trim();
+        const plain = nm.replace(/[^\p{L}\p{N}\s]/gu, '').trim();
+        if (!nm || nm === want[0] || want[0].includes(nm)) continue;
+        if (answer.includes(nm)) { out = out.split(nm).join(want[0]); continue; }
+        if (plain.length >= 3 && out.includes(plain)) out = out.split(plain).join(want[0]);
+      }
+      if (String(want[0]).indexOf('صندوق') === 0 && out.includes('Inbox')) out = out.split('Inbox').join(want[0]);
+    }
+  } catch (e) {}
+  return out;
 }
 
 /* لو الكلام عن «اليوم/الفلتر» وفيه معاينة مطابقة (كلها Inbox + النهاردة) → بنأكدها من غير موديل */
