@@ -158,6 +158,7 @@ export default {
       if (url.pathname === '/diag/sim') return await diagSim(request, url, env);
       /* تشخيص داخلي: حالة ربط كانفا لإيميل (من غير أي توكنز) */
       if (url.pathname === '/diag/arteza') return await diagArteza(url, env);
+      if (url.pathname === '/diag/arteza-gen') return await diagArtezaGen(url, env);
 
       if (url.pathname === '/diag/canva-status') {
         const k = url.searchParams.get('key') || '';
@@ -6724,6 +6725,36 @@ async function canvaCallback(url, env) {
   } catch (e) {}
   return canvaPage(true, 'كانفا اتربط');
 }
+/* تشخيص التوليد: بيعدي على نفس بوابة التكلفة وبينفّذ توليد حقيقي بموديل رخيص */
+async function diagArtezaGen(url, env) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  const model = url.searchParams.get('model') || 'flux-schnell';
+  const prompt = url.searchParams.get('p') || 'a simple flat icon of a coffee cup, white background';
+  const confirm = url.searchParams.get('confirm') || '';
+  const body = JSON.stringify({ model: model, input: { prompt: prompt } });
+  const out = { model: model };
+  const g = await artezaGate(env, body, confirm);
+  out.gate = g.ok ? { ok: true, credits: g.credits } : { status: g.status, body: g.body && g.body.error };
+  if (!g.ok) return new Response(JSON.stringify(out, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+  const made = await artezaFetch(env, 'POST', 'generations', '', body);
+  out.create_status = made.status;
+  let gen = made.json || {};
+  out.id = gen.id || null;
+  let tries = 0;
+  while (gen && gen.status && ['queued', 'running', 'in_progress', 'processing', 'pending', 'created'].indexOf(gen.status) !== -1 && tries < 20) {
+    tries++;
+    await new Promise((r) => setTimeout(r, 3000));
+    const rd = await artezaFetch(env, 'GET', 'generations/' + encodeURIComponent(gen.id), '', null);
+    gen = rd.json || gen;
+  }
+  out.status = gen && gen.status;
+  out.files = (gen && gen.output && gen.output.files) || [];
+  out.billing = (gen && gen.billing) || null;
+  out.error = (gen && gen.error) || null;
+  return new Response(JSON.stringify(out, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
 /* ---------- Arteza: توليد صور/فيديو من التطبيق ----------
    المفتاح على السيرفر بس (ARTEZA_API_KEY). أي توليد بيعدي على /estimate الأول:
    رصيد مش كافي = رفض قبل أي خصم، وتكلفة فوق سقف النداء الواحد = تأكيد صريح من التطبيق. */
@@ -6751,6 +6782,23 @@ async function artezaFetch(env, method, tail, search, body) {
   return { status: res.status, json, text: txt };
 }
 
+/* بوابة التكلفة: بترجّع ok أو {status, body} — ومابتحجزش ولا بتخصم حاجة */
+async function artezaGate(env, body, confirmHeader) {
+  const est = await artezaFetch(env, 'POST', 'estimate', '', body);
+  if (est.error) return { status: est.status, body: { error: est.error } };
+  const e = est.json || {};
+  if (est.status >= 400) {
+    return { status: 400, body: { error: 'estimate_failed', detail: (e.error && (e.error.message || e.error)) || String(est.text || '').slice(0, 200) } };
+  }
+  const credits = Number((e.price && e.price.credits && e.price.credits.amount) || 0);
+  if (e.affordable === false) return { status: 402, body: { error: 'insufficient_credits', estimate: e } };
+  const confirm = String(confirmHeader || '').trim();
+  if (credits > ARTEZA_MAX_CREDITS && confirm !== String(credits)) {
+    return { status: 409, body: { error: 'confirm_required', max_credits: ARTEZA_MAX_CREDITS, estimate: e } };
+  }
+  return { ok: true, estimate: e, credits: credits };
+}
+
 async function artezaApp(request, env, url, tail, origin) {
   const t = String(tail || '').split('?')[0];
   const m = request.method;
@@ -6767,16 +6815,8 @@ async function artezaApp(request, env, url, tail, origin) {
 
   /* بوابة التكلفة: تقدير إجباري قبل أي توليد، والرفض قبل أي خصم */
   if (m === 'POST' && t === 'generations') {
-    const est = await artezaFetch(env, 'POST', 'estimate', url.search, body);
-    if (est.error) return appJson({ error: est.error }, est.status, origin);
-    const e = est.json || {};
-    if (est.status >= 400) return appJson({ error: 'estimate_failed', detail: (e.error && (e.error.message || e.error)) || String(est.text || '').slice(0, 200) }, 400, origin);
-    const credits = Number((e.price && e.price.credits && e.price.credits.amount) || 0);
-    if (e.affordable === false) return appJson({ error: 'insufficient_credits', estimate: e }, 402, origin);
-    const confirm = String(request.headers.get('x-mono-confirm') || '').trim();
-    if (credits > ARTEZA_MAX_CREDITS && confirm !== String(credits)) {
-      return appJson({ error: 'confirm_required', max_credits: ARTEZA_MAX_CREDITS, estimate: e }, 409, origin);
-    }
+    const g = await artezaGate(env, body, request.headers.get('x-mono-confirm'));
+    if (!g.ok) return appJson(g.body, g.status, origin);
   }
 
   const r = await artezaFetch(env, m, t, url.search, body);

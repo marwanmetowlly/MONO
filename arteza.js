@@ -251,7 +251,7 @@ async function arDoGenerate() {
     }
     /* بعض الموديلات بترجع الصورة في نفس النداء، وغيرها محتاج متابعة */
     let tries = 0;
-    while (gen && gen.status && ['queued', 'running', 'processing', 'pending'].indexOf(gen.status) !== -1 && tries < 40) {
+    while (gen && gen.status && ['queued', 'running', 'in_progress', 'processing', 'pending', 'created'].indexOf(gen.status) !== -1 && tries < 40) {
       tries++;
       const pr = gen.progress && typeof gen.progress.percent === 'number' ? ' — ' + Math.round(gen.progress.percent) + '%' : '';
       arOut('الصورة بتتعمل' + pr + '…');
