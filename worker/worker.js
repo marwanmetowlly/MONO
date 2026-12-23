@@ -212,6 +212,7 @@ export default {
       if (url.pathname === '/diag/mem') return await diagMem(request, url, env);
       if (url.pathname === '/diag/tt-inbox') return await diagTtInbox(url, env);
       if (url.pathname === '/diag/tt-clear') return await diagTtClear(url, env);
+      if (url.pathname === '/diag/tt-shortcut') return await diagTtShortcut(request, url, env);
       if (url.pathname === '/diag/tt-selftest') return await diagTtSelfTest(url, env);
       /* تشخيص داخلي: محاكاة رسالة كاملة من غير تليجرام (dry) */
       if (url.pathname === '/diag/sim') return await diagSim(request, url, env);
@@ -2582,21 +2583,15 @@ async function replyTo(env, chatId, userText, media) {
 
   /* «الفلتر دي / لستة اليوم» بعد معاينة مطابقة: مفيش داعي للموديل يشرح — بنأكد المعاينة على طول */
   try {
-    const todayAsk = /(لستة\s*اليوم|قائمة\s*اليوم|الفلتر\s*د[يه]|فلتر\s*اليوم|في\s*اليوم|today)/i.test(String(userText || ''));
-    if (todayAsk) {
-      const pendNow = await ttPendGet(env, chatId);
-      const its = (pendNow && Array.isArray(pendNow.items)) ? pendNow.items : [];
-      const allOk = its.length && its.every((it) => String(it.projectId || '') === 'inbox' && String(it.due || '').slice(0, 10) === ttCairoToday());
-      if (allOk) {
-        const body = 'المعاينة جاهزة زي ما هي — كلها في صندوق الوارد بتاريخ النهاردة وهتظهر في اليوم.\nدوس ✅ عشان أنفّذ.';
-        await tg(env, 'sendMessage', { chat_id: chatId, text: body }).catch(() => {});
-        const sent = await tg(env, 'sendMessage', { chat_id: chatId, text: ttPreviewText(its), reply_markup: ttPreviewKb() }).catch(() => null);
-        await ttPendSet(env, chatId, { items: its, at: pendNow.at || Date.now(), sent: true, text: ttPreviewText(its), msgId: (sent && sent.result && sent.result.message_id) || null });
-        history.push({ role: 'user', text: String(userText || '').slice(0, HISTORY_MSG_MAX) });
-        history.push({ role: 'model', text: body });
-        await kvPut(env, key, JSON.stringify(await trimHistory(env, chatId, history)));
-        return;
-      }
+    const sc = await ttFilterShortcut(env, chatId, userText);
+    if (sc.handled) {
+      await tg(env, 'sendMessage', { chat_id: chatId, text: sc.body }).catch(() => {});
+      const sent = await tg(env, 'sendMessage', { chat_id: chatId, text: sc.preview, reply_markup: ttPreviewKb() }).catch(() => null);
+      await ttPendSet(env, chatId, { items: sc.items, at: Date.now(), sent: true, text: sc.preview, msgId: (sent && sent.result && sent.result.message_id) || null });
+      history.push({ role: 'user', text: String(userText || '').slice(0, HISTORY_MSG_MAX) });
+      history.push({ role: 'model', text: sc.body });
+      await kvPut(env, key, JSON.stringify(await trimHistory(env, chatId, history)));
+      return;
     }
   } catch (e) {}
 
@@ -3369,6 +3364,18 @@ async function diagSim(request, url, env) {
     reply: String(answer).slice(0, 1200), error: error.slice(0, 300), tool_calls: calls,
     staged_items: (pend && pend.items) || [], preview: preview
   }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
+/* تشخيص داخلي: هل «الفلتر دي/لستة اليوم» هتتعامل كأمر على المعاينة المطابقة؟ (من غير أي إرسال) */
+async function diagTtShortcut(request, url, env) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  let body = {};
+  try { body = await request.json(); } catch (e) { body = {}; }
+  const chatId = String(body.chat || envStr(env, 'ALLOWED_CHAT_ID'));
+  const txt = String(body.text || 'بس أنا عاوزها في الفلتر دي');
+  const sc = await ttFilterShortcut(env, chatId, txt);
+  return new Response(JSON.stringify({ handled: sc.handled, body: sc.body || '', preview: (sc.preview || '').slice(0, 600), items: (sc.items || []).map((x) => ({ title: x.title, project: x.project, projectId: x.projectId, due: x.due })) }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
 /* تشخيص داخلي: مسح معاينة معلّقة لشات (تنظيف) */
@@ -4685,6 +4692,22 @@ function ttPreviewText(items) {
   lines.push('');
   lines.push('لو ده بالظبط اللي عايزه: ✅ نفّذ. لو مش هو: ✖️ ألغِ — ومفيش حاجة هتتغير.');
   return lines.join('\n');
+}
+
+/* لو الكلام عن «اليوم/الفلتر» وفيه معاينة مطابقة (كلها Inbox + النهاردة) → بنأكدها من غير موديل */
+async function ttFilterShortcut(env, chatId, userText) {
+  const todayAsk = /(لستة\s*اليوم|قائمة\s*اليوم|الفلتر\s*د[يه]|فلتر\s*اليوم|في\s*اليوم|today)/i.test(String(userText || ''));
+  if (!todayAsk) return { handled: false };
+  const pend = await ttPendGet(env, chatId);
+  const its = (pend && Array.isArray(pend.items)) ? pend.items : [];
+  const allOk = its.length && its.every((it) => String(it.projectId || '') === 'inbox' && String(it.due || '').slice(0, 10) === ttCairoToday());
+  if (!allOk) return { handled: false };
+  return {
+    handled: true,
+    items: its,
+    body: 'المعاينة جاهزة زي ما هي — كلها في صندوق الوارد بتاريخ النهاردة وهتظهر في اليوم.\nدوس ✅ عشان أنفّذ.',
+    preview: ttPreviewText(its)
+  };
 }
 
 function ttPreviewKb() {
