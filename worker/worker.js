@@ -254,6 +254,15 @@ export default {
       if (url.pathname === '/diag/tt-shortcut') return await diagTtShortcut(request, url, env);
       if (url.pathname === '/diag/tt-sanitize') return await diagTtSanitize(request, url, env);
       if (url.pathname === '/diag/canva-api') return await diagCanvaApi(request, url, env);
+      if (url.pathname === '/diag/tt-allday') return await diagTtAllDay(url, env);
+      if (url.pathname === '/diag/canva-create') {
+        const k = url.searchParams.get('key') || '';
+        if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+        const out = {};
+        try { out.result = await toolCanvaCreate(env, { title: url.searchParams.get('title') || 'MONO diag', size: url.searchParams.get('size') || 'square' }, 'diag-test'); }
+        catch (e) { out.error = String((e && e.message) || e); }
+        return new Response(JSON.stringify(out, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+      }
       if (url.pathname === '/diag/tt-selftest') return await diagTtSelfTest(url, env);
       /* تشخيص داخلي: محاكاة رسالة كاملة من غير تليجرام (dry) */
       if (url.pathname === '/diag/sim') return await diagSim(request, url, env);
@@ -3422,6 +3431,43 @@ async function diagSim(request, url, env) {
   }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
+/* تشخيص داخلي: المهام اللي وقتها ١٢ بالليل + اختبار إنشاء all-day */
+async function diagTtAllDay(url, env) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  const out = { midnight_tasks: [] };
+  const cairo = (iso) => {
+    const t = String(iso || '');
+    if (!t) return '';
+    const d = new Date(t);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false });
+  };
+  try {
+    const ps = await toolTickProjects(env);
+    const all = [{ id: 'inbox', name: 'صندوق الوارد' }].concat(ps.projects);
+    for (const p of all) {
+      let tasks = [];
+      try { tasks = await tickProjectTasks(env, p.id, true); } catch (e) { continue; }
+      for (const t of tasks) {
+        if (!t.dueDate) continue;
+        const hm = cairo(t.dueDate);
+        if (hm === '00:00') out.midnight_tasks.push({ id: t.id, title: t.title, project: p.name, projectId: p.id, dueDate: t.dueDate, isAllDay: !!t.isAllDay, repeatFlag: t.repeatFlag || '' });
+      }
+    }
+    if (url.searchParams.get('test') === '1') {
+      const title = 'MONO ALLDAY TEST ' + Date.now();
+      const made = await toolTickAddTask(env, { title: title, project: 'صندوق الوارد', due: ttCairoToday() + 'T00:00:00+0200', allDay: true, repeat: 'daily' });
+      out.created = made;
+      const data = await ticktickApi(env, '/project/inbox/data');
+      const t = ((data && data.tasks) || []).find((x) => String(x.id) === String(made.id));
+      out.readback = t ? { id: t.id, title: t.title, dueDate: t.dueDate || '', isAllDay: !!t.isAllDay, cairoTime: cairo(t.dueDate), repeatFlag: t.repeatFlag || '' } : null;
+      try { await ticktickApi(env, '/project/inbox/task/' + encodeURIComponent(made.id), { method: 'DELETE' }); out.deleted = true; } catch (e) { out.deleteError = String((e && e.message) || e); }
+    }
+  } catch (e) { out.error = String((e && e.message) || e); }
+  return new Response(JSON.stringify(out, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
 /* تشخيص داخلي: نداء Canva API بتوكن حساب معيّن (استكشاف/تحقق) */
 async function diagCanvaApi(request, url, env) {
   const k = url.searchParams.get('key') || '';
@@ -5424,7 +5470,10 @@ async function toolTickUpdateTask(env, a) {
   const body = Object.assign({}, cur, { id: taskId, projectId });
   if (a.title) body.title = String(a.title);
   if (a.content !== undefined) body.content = String(a.content || '');
-  if (a.due) body.dueDate = String(a.due);
+  if (a.due) {
+    body.dueDate = String(a.due);
+    if (a.allDay === true || /T00:00(:00)?([+-]\d{4})?$/.test(String(a.due))) body.isAllDay = true;
+  }
   if (a.priority !== undefined && a.priority !== '') body.priority = Number(a.priority);
   const rep = tickRepeatFlag(a.repeat);
   if (rep) body.repeatFlag = rep;
@@ -5449,7 +5498,11 @@ async function toolTickAddTask(env, a) {
   }
   const body = { title, projectId };
   if (a.content) body.content = String(a.content);
-  if (a.due) body.dueDate = String(a.due);
+  if (a.due) {
+    body.dueDate = String(a.due);
+    /* مهمة بتاريخ بس (من غير ساعة) = all-day في TickTick، مش ١٢ بالليل */
+    if (a.allDay === true || /T00:00(:00)?([+-]\d{4})?$/.test(String(a.due))) body.isAllDay = true;
+  }
   const rep = tickRepeatFlag(a.repeat);
   if (rep) body.repeatFlag = rep;
   const d = await ticktickApi(env, '/task', { method: 'POST', body });
