@@ -53,6 +53,30 @@ async function trimHistory(env, chatId, history) {
   return arr.slice(-HISTORY_LIMIT);
 }
 const MEM_KEY = (chatId) => 'mem:' + chatId;
+/* ذاكرة الحقائق الدائمة: بنود بكلام مروان نفسه، بتتحقن في كل رسالة، ومفيش استنتاج */
+const FACT_KEY = (chatId) => 'facts:' + chatId;
+const FACT_MAX = 120;
+const FACT_LEN = 240;
+const FACT_SECRET = /(باسورد|باسوورد|كلمة\s*السر|كلمه\s*السر|password|passcode|مفتاح|api\s*key|apikey|token|secret|otp|pin\b|cvv|رقم\s*الكارت|رقم\s*البطاقة|بطاقة\s*بنكية|ssn|تأمين|رقم\s*قومي|private\s*key)/i;
+
+function factId() { return 'f' + Date.now().toString(36) + Math.floor(Math.random() * 1000); }
+
+async function loadFacts(env, chatId) {
+  let arr = [];
+  try { arr = (await env.MONO_KV.get(FACT_KEY(chatId), 'json')) || []; } catch (e) { arr = []; }
+  return Array.isArray(arr) ? arr.filter((x) => x && x.text) : [];
+}
+async function saveFacts(env, chatId, arr) {
+  const list = (arr || []).slice(-FACT_MAX);
+  try { await env.MONO_KV.put(FACT_KEY(chatId), JSON.stringify(list)); } catch (e) {}
+  return list;
+}
+function factsBlock(facts) {
+  if (!facts || !facts.length) return '';
+  let out = '\n\nحاجات دائمة مروان قالها بنفسه (محفوظة، استخدمها في الرد من غير ما تقول إنك بتقراها من ذاكرة):';
+  facts.forEach((f, i) => { out += '\n' + (i + 1) + ') ' + f.text; });
+  return out;
+}
 const AGENT_KEY = (chatId) => 'agent:' + chatId;
 
 /* حدود الذاكرة الطويلة: سقف عدد الملاحظات وحجم JSON التقريبي */
@@ -125,6 +149,7 @@ const PERSONA_RULES = `قواعد الرد:
 - ممنوع تقول «هعمل» أو «ثواني ويكونوا عندك» من غير ما تستدعي الأداة فعلاً في نفس الرد. لو محتاج أداة، استدعيها قبل ما ترد، وبعدها قول اللي حصل.
 - متخترعش أرقام ولا مصادر ولا مواعيد. لو مش متأكد قول إنك مش متأكد.
 - ممنوع تقول «تمام» أو «ماشي» أو «عملت» على حاجة مش قادر تنفذها أو مش شايفها. لو مش فاهم هو بيشاور على إيه، اسأل سؤال واحد: «تقصد إيه بالظبط؟» — وبعدها نفّذ.
+- الذاكرة الدائمة: لما مروان يقول حاجة دائمة عن نفسه أو شغله (مشروع، حساب، تفضيل، قرار)، سجّلها فورًا بـmemory_add بنفس كلامه. ممنوع تخترع أو تستنتج حقيقة من كلامه. ممنوع تحفظ باسورد أو مفتاح أو كود. لما يسأل «إيه اللي فاكره عني» استخدم memory_list واعرض البنود بأرقامها.
 - قبل ما ترد، راجع تفاصيل المحادثة (الأسماء، الأرقام، التواريخ، القوائم، الشروط) واستخدمها زي ما هي. لو التفصيلة موجودة في السياق أو في ملخص المحادثة، استخدمها ومتسألش عنها تاني.
 - متكتبش Markdown (نجوم وشرط ومائل) - تليجرام هنا بيعرضه نص عادي. اكتب سطور عادية، والنقط بالشرطة.
 - متقولش اسم موديل أو مزوّد.`;
@@ -1588,7 +1613,7 @@ async function onCommand(env, chatId, cmd, rest) {
       await quizStart(env, chatId, 'brand');
     } else if (cmd === '/emoji' || cmd === '/ايموجي' || cmd === '/إيموجي') {
       await quizStart(env, chatId, 'emoji');
-    } else if (cmd === '/memory' || cmd === '/ذاكرة') {
+    } else if (cmd === '/memgame' || cmd === '/لعبة-الذاكرة') {
       await memStart(env, chatId);
     } else if (cmd === '/games' || cmd === '/العاب' || cmd === '/ألعاب') {
       await gamesMenu(env, chatId);
@@ -1828,22 +1853,31 @@ async function onCommand(env, chatId, cmd, rest) {
     } else if (cmd === '/reset') {
       await env.MONO_KV.delete(KV_KEY(chatId));
       await tg(env, 'sendMessage', { chat_id: chatId, text: 'مسحت المحادثة. نبدأ من جديد ✅\n(الذاكرة الطويلة زي ما هي، امسحها بـ/forget)' });
-    } else if (cmd === '/memory') {
-      const mem = await loadMemory(env, chatId);
-      const body = memoryText(mem);
+    } else if (cmd === '/memory' || cmd === '/ذاكرة') {
+      const facts = await loadFacts(env, chatId);
+      let body;
+      if (!facts.length) body = 'لسه مفيش حاجات دائمة محفوظة عنك.\nقولّي أي حاجة دائمة (مشروع، حساب، تفضيل، قرار) وأنا أسجلها.';
+      else body = '🧠 الحاجات الدائمة اللي فاكرها عنك:\n' + facts.map((f, i) => (i + 1) + ') ' + f.text).join('\n') + '\n\nتحب تشيل حاجة؟ ابعت: /forget رقم';
       for (const part of chunk(body, TG_MAX)) {
         await tg(env, 'sendMessage', { chat_id: chatId, text: part, disable_web_page_preview: true });
       }
     } else if (cmd === '/forget') {
-      const yes = /^(confirm|تأكيد|اكيد|أكيد|متأكد)$/i.test(rest || '');
-      if (!yes) {
+      const arg = String(rest || '').trim();
+      if (/^(confirm|تأكيد|اكيد|أكيد|متأكد|all|كل)$/i.test(arg)) {
+        await env.MONO_KV.delete(FACT_KEY(chatId));
+        await tg(env, 'sendMessage', { chat_id: chatId, text: 'مسحت كل الحاجات الدائمة. مش فاكر حاجة عنك دلوقتي ✅' });
+      } else if (/^\d+$/.test(arg)) {
+        try {
+          const r = await toolMemoryForget(env, chatId, Number(arg));
+          await tg(env, 'sendMessage', { chat_id: chatId, text: 'شلت: «' + r.removed + '»\nالباقي: ' + r.left + ' بند.' });
+        } catch (e) {
+          await tg(env, 'sendMessage', { chat_id: chatId, text: String((e && e.message) || e) });
+        }
+      } else {
         await tg(env, 'sendMessage', {
           chat_id: chatId,
-          text: 'متأكد إنك عايز أمسح كل اللي فاكره عنك؟\nلو أيوه ابعت: /forget confirm'
+          text: 'تشيل أنهي بند؟ ابعت /forget ورقمه (زي /forget 2) — أو /forget confirm عشان تمسح كل حاجة.'
         });
-      } else {
-        await env.MONO_KV.delete(MEM_KEY(chatId));
-        await tg(env, 'sendMessage', { chat_id: chatId, text: 'مسحت الذاكرة الطويلة. مش فاكر حاجة عنك دلوقتي ✅' });
       }
     } else {
       await tg(env, 'sendMessage', { chat_id: chatId, text: 'الأمر ده مش موجود. جرّب /help' });
@@ -2601,7 +2635,8 @@ async function replyTo(env, chatId, userText, media) {
   }
 
   // بعد ما الرد وصل: تحديث الذاكرة الطويلة (كتابة رقم ٢). أي فشل هنا مابيكسرش الرد.
-  if (!failed) {
+  /* الاستخراج الأوتوماتيك للذاكرة اتوقف: كان بيستنتج. التسجيل بقى بكلام مروان نفسه عبر memory_add. */
+  if (false) {
     try {
       const changed = await updateMemory(env, chatId, userText, answer, mem);
       // ملاحظات البوت بتتحفظ في ملفه هو في درايف (مش ملف التطبيق)، وبنكتب بس لو الذاكرة اتغيرت
@@ -3517,6 +3552,11 @@ async function geminiReply(env, history, mem, appMem, agent, chatId, mediaParts)
         '\nلو رسالته الجديدة بتعدّل في المعاينة دي، عدّل نفس البنود: نفس الاسم بيستبدل البند، وticktick_pending_drop بيشيل بند برقمه، وticktick_pending_get بيرجّع البنود بأرقامها. متطلبش منه يبعت المهام تاني.';
     }
   } catch (e) {}
+  /* الحقائق الدائمة: بتتحقن كل رسالة */
+  try {
+    const facts0 = await loadFacts(env, chatId);
+    if (facts0.length) system += factsBlock(facts0);
+  } catch (e) {}
   /* ملخص الأقدم من نافذة السياق: عشان التفاصيل القديمة تفضل موجودة */
   try {
     const dg = await env.MONO_KV.get(DIGEST_KEY(chatId));
@@ -4227,6 +4267,9 @@ const TOOL_DECLS = [
   { name: 'ticktick_projects', description: 'مشاريع TickTick (قوايم المهام) بتاعة مروان.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'ticktick_tasks', description: 'مهام قايمة معيّنة في TickTick. «اليوم» أو Today مش قايمة — دي فلتر، وبتنفع تمررها هنا وترجّع المستحق النهارده من كل القوايم.', parameters: { type: 'OBJECT', properties: { project: { type: 'STRING', description: 'اسم المشروع' } }, required: ['project'] } },
   { name: 'ticktick_add_task', description: 'إضافة مهمة جديدة في TickTick — بتتسجل كمعاينة وبتتعرض على مروان بأزرار، ومفيش كتابة قبل موافقته. لمهمة موجودة استخدم ticktick_update_task — متعملش نسخة جديدة.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING', description: 'عنوان المهمة' }, project: { type: 'STRING', description: 'اسم المشروع، الافتراضي Inbox' }, content: { type: 'STRING', description: 'تفاصيل اختيارية' }, due: { type: 'STRING', description: 'تاريخ الاستحقاق ISO 8601 زي 2026-12-25T09:00:00+0200' }, repeat: { type: 'STRING', description: 'تكرار: daily / weekdays / weekly / monthly / yearly، أو RRULE كامل. سيبه فاضي لو مفيش تكرار.' } }, required: ['title'] } },
+  { name: 'memory_add', description: 'يسجّل حقيقة دائمة عن مروان (مشروع، حساب، تفضيل، قرار) بكلامه هو. استخدمها لما يقول حاجة دائمة عن نفسه أو شغله. ممنوع تخترع أو تستنتج — انقل اللي اتقال بس. ممنوع تخزّن باسوردات أو مفاتيح أو أكواد.', parameters: { type: 'OBJECT', properties: { text: { type: 'STRING', description: 'الحقيقة بكلام مروان نفسه، سطر واحد قصير' } }, required: ['text'] } },
+  { name: 'memory_list', description: 'يعرض كل الحاجات الدائمة اللي متسجلة عن مروان بأرقامها. استخدمها لما يقول «إيه اللي فاكره عني».', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'memory_forget', description: 'يشيل حقيقة دائمة برقمها (من memory_list).', parameters: { type: 'OBJECT', properties: { n: { type: 'NUMBER', description: 'رقم البند' } }, required: ['n'] } },
   { name: 'ticktick_pending_get', description: 'يقرأ المعاينة المعلّقة (المهام اللي مستنية موافقة مروان) بأرقامها. استخدمها لو مروان بيعدّل في معاينة موجودة.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'ticktick_pending_drop', description: 'يشيل بند واحد من المعاينة المعلّقة برقمه (من غير أي كتابة في TickTick).', parameters: { type: 'OBJECT', properties: { index: { type: 'NUMBER', description: 'رقم البند زي ما ظاهر في المعاينة (يبدأ من ١)' } }, required: ['index'] } },
   { name: 'ticktick_find_task', description: 'بحث عن مهمة بالاسم في كل مشاريع TickTick ويرجّع id وموعدها وتكرارها.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING', description: 'جزء من اسم المهمة' } }, required: ['query'] } },
@@ -4624,6 +4667,35 @@ async function ttConfirm(env, chatId, ok, cb) {
   await tg(env, 'sendMessage', { chat_id: chatId, text: done.join('\n') }).catch(() => {});
 }
 
+/* ---------- ذاكرة الحقائق الدائمة ---------- */
+async function toolMemoryAdd(env, chatId, text) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!t) throw new Error('محتاج نص الحقيقة');
+  if (t.length > FACT_LEN) throw new Error('الحقيقة طويلة — اختصرها في سطر (أقصى ' + FACT_LEN + ' حرف).');
+  if (FACT_SECRET.test(t)) throw new Error('ممنوع تحفظ أسرار (باسورد/مفتاح/كود/بيانات بطاقة). قول لمروان إنك مش بتحفظ الحاجات دي.');
+  const facts = await loadFacts(env, chatId);
+  const norm = (x) => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  if (facts.some((f) => norm(f.text) === norm(t))) return { ok: true, saved: false, note: 'الحقيقة دي متسجلة أصلاً.' };
+  facts.push({ id: factId(), text: t, at: Date.now() });
+  await saveFacts(env, chatId, facts);
+  return { ok: true, saved: true, count: facts.length, note: 'اتسجلت في الذاكرة الدائمة.' };
+}
+
+async function toolMemoryList(env, chatId) {
+  const facts = await loadFacts(env, chatId);
+  return { count: facts.length, items: facts.map((f, i) => ({ n: i + 1, text: f.text })) };
+}
+
+async function toolMemoryForget(env, chatId, n) {
+  const facts = await loadFacts(env, chatId);
+  const i = Number(n);
+  if (!facts.length) throw new Error('مفيش حاجات محفوظة أصلاً.');
+  if (!i || i < 1 || i > facts.length) throw new Error('رقم غلط — المحفوظ ' + facts.length + ' بند.');
+  const gone = facts.splice(i - 1, 1)[0];
+  await saveFacts(env, chatId, facts);
+  return { ok: true, removed: gone.text, left: facts.length };
+}
+
 /* قراءة/تعديل المعاينة المعلّقة من غير أي كتابة في TickTick */
 async function toolTickPendingGet(env, chatId) {
   const pend = await ttPendGet(env, chatId);
@@ -4699,6 +4771,9 @@ async function runTool(env, name, args, chatId, userText) {
     if (name === 'ticktick_projects') return { ok: true, result: await toolTickProjects(env) };
     if (name === 'ticktick_tasks') return { ok: true, result: await toolTickTasks(env, a.project) };
     if (name === 'ticktick_add_task') return { ok: true, result: await toolTickAddTask(env, a) };
+    if (name === 'memory_add') return { ok: true, result: await toolMemoryAdd(env, chatId, a.text) };
+    if (name === 'memory_list') return { ok: true, result: await toolMemoryList(env, chatId) };
+    if (name === 'memory_forget') return { ok: true, result: await toolMemoryForget(env, chatId, a.n) };
     if (name === 'ticktick_pending_get') return { ok: true, result: await toolTickPendingGet(env, chatId) };
     if (name === 'ticktick_pending_drop') return { ok: true, result: await toolTickPendingDrop(env, chatId, a.index) };
     if (name === 'ticktick_find_task') return { ok: true, result: await toolTickFindTask(env, a.query) };
