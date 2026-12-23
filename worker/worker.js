@@ -140,6 +140,8 @@ export default {
         if ((request.headers.get('Origin') || '') !== GOOGLE_APP_ORIGIN) return googleJson({ error: 'bad_origin' }, 403);
         return url.pathname === '/google/exchange' ? await googleExchange(request, env) : await googleRefresh(request, env);
       }
+      /* تشخيص داخلي للميديا (POST، بسكرت الويبهوك) — للتأكد إن الصوت/الفيديو بيتقروا */
+      if (url.pathname === '/diag/media') return await diagMedia(request, url, env);
       /* كانفا: رجوع الـOAuth من صفحة كانفا (مفتوح للتحويل بس، والحماية في الـstate) */
       if (url.pathname === '/canva/callback') return await canvaCallback(url, env);
       /* تطبيق MONO: مسارات وسيطة — كل نداء خارجي بيعدي من هنا، والمفاتيح على السيرفر بس */
@@ -3138,6 +3140,49 @@ function agentSystem(agent) {
 }
 
 /* ---------- Gemini ---------- */
+/* تشخيص داخلي (بسكرت الويبهوك): بياخد بايتس (POST) ويمررها لنفس مسار الميديا:
+   inline لو صغيرة أو Files API لو كبيرة، وبعدين يسأل الموديل عليها. للتأكد إن الصوت/الفيديو بيتقروا. */
+async function diagMedia(request, url, env) {
+  const k = url.searchParams.get('key') || '';
+  if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
+  if (request.method !== 'POST') return text('method_not_allowed', 405);
+  const mime = url.searchParams.get('mime') || 'application/octet-stream';
+  const name = url.searchParams.get('name') || 'diag-media';
+  const ask = url.searchParams.get('ask') || 'قول لي انت شايف/سامع إيه بالظبط في الملف ده، بجملة واحدة.';
+  const buf = await request.arrayBuffer();
+  if (!buf.byteLength) return text('empty body', 400);
+  let part = null;
+  let uploaded = [];
+  try {
+    if (buf.byteLength <= INLINE_MAX) {
+      part = { inlineData: { mimeType: mime, data: bytesToBase64(new Uint8Array(buf)) } };
+    } else {
+      const up = await geminiUpload(env, buf, mime, name);
+      part = { fileData: { fileUri: up.uri, mimeType: mime } };
+      uploaded = [up.name];
+    }
+  } catch (e) {
+    return new Response(JSON.stringify({ ok: false, stage: 'upload', error: String((e && e.message) || e) }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8' } });
+  }
+  const payload = { contents: [{ role: 'user', parts: [{ text: ask }, part] }], generationConfig: { temperature: 0, maxOutputTokens: 512 } };
+  const models = modelList(env, true);
+  const t0 = Date.now();
+  const got = await geminiPost(env, payload, models, (d) => {
+    const cc = d && d.candidates && d.candidates[0];
+    const pp = (cc && cc.content && Array.isArray(cc.content.parts)) ? cc.content.parts : [];
+    return pp.some((x) => x && x.text && !x.thought);
+  });
+  for (const n of uploaded) { try { await geminiDeleteFiles(env, [n]); } catch (e) {} }
+  const cp = (got.data && got.data.candidates && got.data.candidates[0] && got.data.candidates[0].content && got.data.candidates[0].content.parts) || [];
+  const out = {
+    ok: !!got.ok, model: got.model || '', status: got.status || 0, ms: Date.now() - t0,
+    bytes: buf.byteLength, mime: mime, inline: buf.byteLength <= INLINE_MAX,
+    text: got.ok ? cp.filter((x) => x && !x.thought).map((x) => x.text || '').join('').trim().slice(0, 800) : '',
+    error: got.ok ? '' : String(got.message || '').slice(0, 200)
+  };
+  return new Response(JSON.stringify(out, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
 /* تشخيص داخلي (بسكرت الويبهوك): مشاريع TickTick + بحث عن مهمة — قراءة بس */
 async function diagTicktick(url, env) {
   const k = url.searchParams.get('key') || '';
@@ -3427,19 +3472,19 @@ async function mediaPart(env, media) {
   const limit = MEDIA_LIMITS[media.kind] || MEDIA_LIMITS.audio;
   const mb = (n) => Math.round((n / (1024 * 1024)) * 10) / 10;
   const label = media.kind === 'photo' ? 'الصورة' : media.kind === 'audio' ? 'الصوت' : 'الفيديو';
-  if (media.size && media.size > TG_FILE_MAX) throw new Error(label + ' حجمه ' + mb(media.size) + ' ميجا، وتيليجرام نفسه مابيسيبني أنزّل أكتر من 20 ميجا للبوت. ابعته أصغر، أو اعمله ضغط، أو حط لينك يوتيوب.');
+  if (media.size && media.size > TG_FILE_MAX) throw new Error(label + ' حجمه ' + mb(media.size) + ' ميجا، وبوت تيليجرام نفسه مابيسيبهولي أنزّل أكتر من 20 ميجا. ابعته مقطوع (أول دقيقة مثلًا) أو بجودة أقل، أو ارفعه على درايف/يوتيوب وابعت اللينك.');
   if (media.size && media.size > limit) throw new Error(label + ' حجمه ' + mb(media.size) + ' ميجا، وأنا بقرا لحد ' + mb(limit) + ' ميجا. ابعته أصغر أو حط لينك.');
 
   const f = await tg(env, 'getFile', { file_id: media.fileId });
   const path = f && f.file_path;
   if (!path) throw new Error('تيليجرام مارجّعش مسار ' + label + '.');
   const size = Number((f && f.file_size) || media.size || 0);
-  if (size > TG_FILE_MAX) throw new Error(label + ' حجمه ' + mb(size) + ' ميجا، وتيليجرام مابيسيبني أنزّله.');
+  if (size > TG_FILE_MAX) throw new Error(label + ' حجمه ' + mb(size) + ' ميجا، وبوت تيليجرام مابيسيبني أنزّل أكتر من 20 ميجا. ابعته مقطوع أو بجودة أقل، أو لينك درايف/يوتيوب.');
 
   const r = await fetch('https://api.telegram.org/file/bot' + env.TELEGRAM_TOKEN + '/' + path);
   if (!r.ok) throw new Error('مقدرتش أنزّل ' + label + ' من تيليجرام (HTTP ' + r.status + ').');
   const buf = await r.arrayBuffer();
-  if (buf.byteLength > TG_FILE_MAX) throw new Error(label + ' حجمه ' + mb(buf.byteLength) + ' ميجا، وتيليجرام مابيسيبني أنزّله.');
+  if (buf.byteLength > TG_FILE_MAX) throw new Error(label + ' حجمه ' + mb(buf.byteLength) + ' ميجا، وبوت تيليجرام مابيسيبني أنزّل أكتر من 20 ميجا. ابعته مقطوع أو بجودة أقل، أو لينك درايف/يوتيوب.');
   const mime = media.mime || 'application/octet-stream';
 
   if (buf.byteLength <= INLINE_MAX) {
