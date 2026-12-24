@@ -7,11 +7,12 @@
 window.MonoOffers = (function () {
   const STORE = 'mono_offers_v1';
   const SKILLS = ['skills/content-offers.md', 'skills/content-pricing.md'];
+  const EDITOR = 'skills/content-offers-editor.md';
   const P = 'of';
   const MODELS = ['gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash'];
   const MS = 75000;
 
-  let skill = '', busy = false, msg = '', curId = '', hydrated = false;
+  let skill = '', editorText = '', busy = false, msg = '', curId = '', hydrated = false;
 
   function rows() { try { const a = JSON.parse(localStorage.getItem(STORE) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
   function setRows(a) { try { localStorage.setItem(STORE, JSON.stringify(a.slice(0, 40))); } catch (e) {} }
@@ -29,6 +30,16 @@ window.MonoOffers = (function () {
     }
     skill = out.join('\n\n') || 'إنت بتكتب عرض خدمة. الأسعار من الملف بس، وأي سعر مش موجود تكتب «ناقص». ممنوع اختراع سعر أو خصم أو وعد بالنتايج.';
     return skill;
+  }
+
+  async function loadEditor() {
+    if (editorText) return editorText;
+    try {
+      const r = await fetch(EDITOR + '?v=' + (window.__IV || '0'), { cache: 'no-cache' });
+      if (r.ok) { const t = await r.text(); if (t && t.length > 200) editorText = t; }
+    } catch (e) {}
+    if (!editorText) editorText = 'إنت مراجع إملاء. صحّح أي غلطة في النص (بيشرع→بيبدأ، متفصلة→مفصلة)، شيل الإنجليزي الزيادة، سيب الأسعار زي ما هي، وسيب آخر سطر «راجع السعر قبل الإرسال». رجّع النص كامل بس.';
+    return editorText;
   }
 
   async function callTimed(sys, user, model) {
@@ -110,7 +121,14 @@ window.MonoOffers = (function () {
         '\n\nاكتب العرض بالشكل اللي في التعليمات، عربي مصري، من غير أي كلام قبله أو بعده.' +
         (window.toolPreNote ? window.toolPreNote('offers') : '');
       const res = await callBest(sys, user);
-      const row = { id: uid(), at: Date.now(), topic: client, model: res.model, output: res.out };
+      let out = res.out, model = res.model;
+      try {
+        say('مراجعة إملاء… خطوة أخيرة');
+        const ed = await loadEditor();
+        const fixed = await callBest(ed, 'العرض اللي عايز تراجعه:\n\n' + out);
+        if (fixed.out && fixed.out.length > out.length * 0.6) { out = fixed.out; model = fixed.model + ' + مراجع'; }
+      } catch (e) {}
+      const row = { id: uid(), at: Date.now(), topic: client, model: model, output: out };
       const all = rows(); all.unshift(row); setRows(all);
       curId = row.id;
       if (window.MonoFBOf) { try { window.MonoFBOf.save(row); } catch (e) {} }
