@@ -6,7 +6,7 @@
 window.MonoOffice = (function () {
   const CDN = 'https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.min.js';
   const MAX = 5;
-  const PAL = ['#0F766E', '#0E7490', '#115E59', '#15803D', '#B45309'];
+  const PAL = ['#2563EB', '#1D4ED8', '#0369A1', '#075985', '#3B82F6'];
 
   let mod = null, loadP = null, loadErr = '';
   let wrap = null, canvas = null, noteEl = null;
@@ -17,8 +17,8 @@ window.MonoOffice = (function () {
   let frames = 0, fpsT0 = 0, fps = 0, lastT = 0, swayT = 0, msSum = 0, msN = 0, msAvg = 0;
   let pointers = new Map(), dragMoved = 0, pinchD = 0, dragging = false;
   let ro = null, mo = null, mq = null;
-  const target = { x: 0, y: 0.95, z: 0 };
-  const HEAD_Y = 1.14;
+  const target = { x: 0, y: 1.02, z: 0 };
+  const HEAD_Y = 1.32;
 
   function css(name, fb) {
     try {
@@ -30,13 +30,21 @@ window.MonoOffice = (function () {
     const dark = isDark();
     return {
       dark: dark,
-      floor: dark ? '#223D36' : '#E6E0CF',
-      rug: dark ? '#1D3630' : '#EFEAD9',
-      wall: dark ? '#29473E' : '#F1EDE3',
-      desk: dark ? '#4E655A' : '#CBB894',
-      chair: dark ? '#35503F' : '#DCD4C2',
-      eye: dark ? '#0A1210' : '#10201C',
-      shadow: dark ? 0.30 : 0.10
+      bg: dark ? '#070E14' : '#F6F7F4',
+      floor: dark ? '#3A3123' : '#E8DCC3',
+      wall: dark ? '#3A332A' : '#F4EDDF',
+      desk: dark ? '#55432F' : '#C9AE86',
+      deskTop: dark ? '#64523D' : '#D8C0A0',
+      chair: dark ? '#453B2E' : '#D9CDB6',
+      rug: dark ? '#423827' : '#E2D6BD',
+      shelf: dark ? '#4E4032' : '#BFA37B',
+      glass: dark ? '#16303F' : '#EAF4FF',
+      frame: dark ? '#57493B' : '#CDB694',
+      pot: dark ? '#3E4A3E' : '#C9B49B',
+      leaf: dark ? '#3A7A57' : '#5E9C6B',
+      hair: dark ? '#14100C' : '#2A3340',
+      skin: dark ? '#C7AE97' : '#EBD9C4',
+      shadow: dark ? 0.34 : 0.12
     };
   }
   function isDark() {
@@ -44,6 +52,14 @@ window.MonoOffice = (function () {
     if (t === 'dark') return true;
     if (t === 'light') return false;
     try { return !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches); } catch (e) { return false; }
+  }
+  /* تفتيح/تغميق لون بسيط من غير مكتبات */
+  function shade(hex, amt) {
+    const h = String(hex || '#2563EB').replace('#', '');
+    const n = parseInt(h.length === 3 ? h.replace(/./g, c => c + c) : h, 16);
+    let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    const f = v => Math.max(0, Math.min(255, Math.round(amt >= 0 ? v + (255 - v) * amt : v * (1 + amt))));
+    return '#' + [f(r), f(g), f(b)].map(v => v.toString(16).padStart(2, '0')).join('');
   }
 
   /* ---------- تحميل three.js مرة واحدة ---------- */
@@ -54,17 +70,34 @@ window.MonoOffice = (function () {
     return loadP;
   }
 
-  /* ---------- بناء الغرفة ---------- */
-  function box(w, h, d, color, x, y, z) {
+  /* ---------- مساعدات بناء ---------- */
+  function box(w, h, d, color, x, y, z, basic) {
     const g = new mod.BoxGeometry(w, h, d);
+    const m = basic ? new mod.MeshBasicMaterial({ color: color }) : new mod.MeshLambertMaterial({ color: color });
+    disposables.push(g, m);
+    const mesh = new mod.Mesh(g, m);
+    mesh.position.set(x, y, z);
+    return mesh;
+  }
+  function ball(r, color, x, y, z, sy) {
+    const g = new mod.SphereGeometry(r, 14, 10);
+    const m = new mod.MeshLambertMaterial({ color: color });
+    disposables.push(g, m);
+    const mesh = new mod.Mesh(g, m);
+    mesh.position.set(x, y, z);
+    if (sy) mesh.scale.y = sy;
+    return mesh;
+  }
+  function cyl(r1, r2, h, color, x, y, z) {
+    const g = new mod.CylinderGeometry(r1, r2, h, 10);
     const m = new mod.MeshLambertMaterial({ color: color });
     disposables.push(g, m);
     const mesh = new mod.Mesh(g, m);
     mesh.position.set(x, y, z);
     return mesh;
   }
-  function flatCircle(r, color, x, y, z, opacity) {
-    const g = new mod.CircleGeometry(r, 28);
+  function flatRect(w, d, color, x, y, z, opacity) {
+    const g = new mod.PlaneGeometry(w, d);
     const m = new mod.MeshBasicMaterial({ color: color, transparent: opacity != null, opacity: opacity == null ? 1 : opacity, depthWrite: false });
     disposables.push(g, m);
     const mesh = new mod.Mesh(g, m);
@@ -73,123 +106,129 @@ window.MonoOffice = (function () {
     return mesh;
   }
 
+  /* ---------- الغرفة ----------
+     مقاس الغرفة والمكتب بيتحسبوا من عدد الوكلاء: وكيل واحد = مكتب صغير دافي،
+     وخمسة = غرفة أوسع. كل التفاصيل أشكال بدائية (مفيش موديلات ولا تكتشرات). */
   function buildScene(agents) {
     const C = themeColors();
+    const n = Math.max(1, agents.length);
+    const spread = n === 1 ? 0 : Math.max(1.7, 0.92 * (n - 1));
+    const deskW = n === 1 ? 1.9 : spread + 1.7;
+    const roomW = Math.max(4.2, deskW + 2.6);
+    const roomD = n === 1 ? 4.2 : 4.8;
+    const backZ = -roomD / 2;
+    const deskZ = n === 1 ? 0.55 : 0.75;
+
     scene = new mod.Scene();
-    scene.background = new mod.Color(C.dark ? '#060E0C' : '#F6F7F4');
+    scene.background = new mod.Color(C.bg);
 
     camera = new mod.PerspectiveCamera(42, 1, 0.1, 60);
 
-    scene.add(new mod.HemisphereLight(C.dark ? 0xa9bdb7 : 0xffffff, C.dark ? 0x0a1310 : 0xd8d2c2, C.dark ? 1.5 : 1.1));
-    const key = new mod.DirectionalLight(0xffffff, C.dark ? 1.2 : 1.15);
-    key.position.set(2.6, 6.0, 4.2);
-    scene.add(key);
-    /* ضوء تعبئة من ناحية الكاميرا عشان الأوجه اللي قصادنا تبان في الوضع الغامق */
-    const fill = new mod.DirectionalLight(0xffffff, C.dark ? 0.75 : 0.3);
-    fill.position.set(0, 2.4, 6);
+    /* إضاءة دافية: سما دافية + شمس من ناحية الشباك + تعبئة باردة خفيفة */
+    scene.add(new mod.HemisphereLight(C.dark ? 0xC9D8E4 : 0xFFF6E8, C.dark ? 0x1A1410 : 0xB9A98C, C.dark ? 1.6 : 1.1));
+    const sun = new mod.DirectionalLight(C.dark ? 0xBFD4E6 : 0xFFF1D6, C.dark ? 0.9 : 1.05);
+    sun.position.set(2.2, 5.4, 2.8);
+    scene.add(sun);
+    const fill = new mod.DirectionalLight(0xDCEAF2, C.dark ? 0.55 : 0.28);
+    fill.position.set(-1.5, 2.2, 5.5);
     scene.add(fill);
 
-    const floorG = new mod.PlaneGeometry(11, 9);
-    const floorM = new mod.MeshLambertMaterial({ color: C.floor });
-    disposables.push(floorG, floorM);
-    const floor = new mod.Mesh(floorG, floorM);
-    floor.rotation.x = -Math.PI / 2;
-    scene.add(floor);
+    /* أرضية وحيطان */
+    scene.add(flatRect(roomW + 3, roomD + 3, C.floor, 0, 0, 0.4));
+    scene.add(box(roomW + 3, 3.4, 0.16, C.wall, 0, 1.7, backZ));
+    scene.add(box(0.16, 3.4, roomD + 1.6, C.wall, -roomW / 2 - 0.3, 1.7, 0.1));
+    scene.add(box(0.16, 3.4, roomD + 1.6, C.wall, roomW / 2 + 0.3, 1.7, 0.1));
 
-    /* الحيطة اللي ورا الوكلاء + حيطتين على الجناب (الكاميرا بتتحرك حواليهم) */
-    scene.add(box(11, 4.4, 0.14, C.wall, 0, 2.2, -2.75));
-    scene.add(box(0.14, 4.4, 4.9, C.wall, -4.7, 2.2, -0.35));
-    scene.add(box(0.14, 4.4, 4.9, C.wall, 4.7, 2.2, -0.35));
+    /* سجادة تحت المكتب */
+    scene.add(flatRect(deskW + 1.5, 2.5, C.rug, 0, 0.01, deskZ - 0.55));
 
-    const n = Math.max(1, agents.length);
-    const spread = n === 1 ? 0 : Math.max(1.9, 0.9 * (n - 1));
-    const deskW = spread + 2.0;
-    const deskZ = 0.95;
+    /* شباك بإضاءة نهارية على الحيطة الورا */
+    const winW = Math.min(2.1, roomW * 0.42), winH = 1.25, winY = 1.95;
+    scene.add(box(winW, winH, 0.06, C.glass, 0, winY, backZ + 0.09, true));
+    scene.add(box(winW + 0.14, 0.09, 0.1, C.frame, 0, winY + winH / 2, backZ + 0.1));
+    scene.add(box(winW + 0.14, 0.09, 0.1, C.frame, 0, winY - winH / 2, backZ + 0.1));
+    scene.add(box(0.08, winH, 0.1, C.frame, -winW / 2, winY, backZ + 0.1));
+    scene.add(box(0.08, winH, 0.1, C.frame, winW / 2, winY, backZ + 0.1));
+    scene.add(box(0.06, winH, 0.08, C.frame, 0, winY, backZ + 0.1));
 
-    /* المكتب اللي قدامهم */
-    scene.add(box(deskW, 0.1, 0.72, C.desk, 0, 0.76, deskZ));
-    [[-1, -0.26], [1, -0.26], [-1, 0.26], [1, 0.26]].forEach(p => {
-      scene.add(box(0.09, 0.74, 0.09, C.desk, p[0] * (deskW / 2 - 0.12), 0.37, deskZ + p[1]));
+    /* رف على الحيطة الشمال بشوية كتب */
+    const shX = -roomW / 2 + 0.25;
+    scene.add(box(0.26, 0.06, 1.15, C.shelf, shX, 1.55, -0.9));
+    scene.add(box(0.26, 0.06, 1.15, C.shelf, shX, 1.02, -0.9));
+    [[-1.15, 0.22, '#2563EB'], [-0.88, 0.2, '#1D4ED8'], [-0.62, 0.24, '#0369A1'], [-0.9, 0.19, '#B45309']].forEach((b, i) => {
+      scene.add(box(0.2, b[1], 0.09, b[2], shX, 1.58 + b[1] / 2, b[0]));
     });
-    /* لابتوبات + كوباية على المكتب */
-    for (let i = 0; i < n; i++) {
-      const lx = n === 1 ? 0 : -spread / 2 + (spread / (n - 1)) * i;
-      scene.add(box(0.42, 0.26, 0.03, C.dark ? '#132521' : '#3A4A44', lx, 0.95, deskZ - 0.08));
-      scene.add(box(0.42, 0.02, 0.2, C.dark ? '#0E1B18' : '#4A5A54', lx, 0.82, deskZ + 0.04));
-    }
-    scene.add(box(0.1, 0.14, 0.1, C.desk, deskW / 2 - 0.35, 0.88, deskZ + 0.2));
 
-    /* الشخصيات: قاعدين ورا المكتب وباصّين للكاميرا */
+    /* نبات في الركن */
+    const px2 = roomW / 2 - 0.55, pz2 = backZ + 0.7;
+    scene.add(cyl(0.16, 0.12, 0.26, C.pot, px2, 0.13, pz2));
+    scene.add(ball(0.2, C.leaf, px2, 0.4, pz2));
+    scene.add(ball(0.15, shade(C.leaf, 0.12), px2 - 0.12, 0.52, pz2 + 0.05));
+    scene.add(ball(0.13, shade(C.leaf, -0.1), px2 + 0.13, 0.5, pz2 - 0.04));
+
+    /* المكتب */
+    scene.add(box(deskW, 0.09, 0.72, C.deskTop, 0, 0.76, deskZ));
+    scene.add(box(deskW, 0.06, 0.72, C.desk, 0, 0.70, deskZ));
+    [[-1, -0.26], [1, -0.26], [-1, 0.26], [1, 0.26]].forEach(p => {
+      scene.add(box(0.08, 0.7, 0.08, C.desk, p[0] * (deskW / 2 - 0.1), 0.35, deskZ + p[1]));
+    });
+
+    /* الشخصيات */
     chars = [];
     labels = [];
     for (let i = 0; i < agents.length; i++) {
       const a = agents[i];
       const t = agents.length === 1 ? 0.5 : i / (agents.length - 1);
       const px = n === 1 ? 0 : -spread / 2 + spread * t;
-      const pz = -0.45 - 0.3 * (1 - Math.pow(2 * t - 1, 2));
+      const pz = -0.5 - 0.25 * (1 - Math.pow(2 * t - 1, 2));
       const col = a.col || PAL[i % PAL.length];
-
       const g = new mod.Group();
       g.position.set(px, 0, pz);
 
       /* كرسي */
-      g.add(box(0.64, 0.08, 0.56, C.chair, 0, 0.45, 0.02));
-      g.add(box(0.64, 0.54, 0.08, C.chair, 0, 0.74, -0.26));
-      const legG = new mod.CylinderGeometry(0.05, 0.07, 0.45, 8);
-      const legM = new mod.MeshLambertMaterial({ color: C.chair });
-      disposables.push(legG, legM);
-      const leg = new mod.Mesh(legG, legM); leg.position.set(0, 0.22, 0.02); g.add(leg);
+      g.add(box(0.6, 0.08, 0.54, C.chair, 0, 0.46, 0.03));
+      g.add(box(0.6, 0.5, 0.08, C.chair, 0, 0.72, -0.25));
+      g.add(cyl(0.05, 0.07, 0.46, C.chair, 0, 0.23, 0.03));
 
-      /* الجسم */
-      const bodyG = new mod.CapsuleGeometry(0.19, 0.3, 4, 10);
-      const bodyM = new mod.MeshLambertMaterial({ color: col });
-      disposables.push(bodyG, bodyM);
-      const body = new mod.Mesh(bodyG, bodyM);
-      body.position.set(0, 0.79, 0);
-      g.add(body);
+      /* جسم (قميص بلون الوكيل) + كتفين */
+      g.add(box(0.42, 0.5, 0.3, col, 0, 0.87, 0));
+      g.add(box(0.5, 0.12, 0.32, shade(col, -0.15), 0, 1.1, 0));
 
-      /* دراعات — شكلين رفيعين على الجناب عشان الشخصية تتقرأ كإنسان مش عمود */
-      const armG = new mod.CapsuleGeometry(0.05, 0.26, 3, 6);
-      const armM = new mod.MeshLambertMaterial({ color: col });
-      disposables.push(armG, armM);
-      [-0.23, 0.23].forEach(dx => {
-        const arm = new mod.Mesh(armG, armM);
-        arm.position.set(dx, 0.8, 0.02);
-        arm.rotation.z = dx > 0 ? -0.12 : 0.12;
+      /* دراعات ممدودة على المكتب */
+      [-0.24, 0.24].forEach(dx => {
+        const arm = cyl(0.055, 0.055, 0.42, shade(col, -0.08), dx, 0.86, 0.18);
+        arm.rotation.x = 1.15;
         g.add(arm);
       });
 
-      /* الراس */
-      const headG = new mod.SphereGeometry(0.185, 18, 12);
-      const headM = new mod.MeshLambertMaterial({ color: col });
-      disposables.push(headG, headM);
-      const head = new mod.Mesh(headG, headM);
-      head.position.set(0, 1.14, 0.01);
-      g.add(head);
+      /* رقبة + راس + شعر */
+      g.add(cyl(0.06, 0.06, 0.08, C.skin, 0, 1.18, 0));
+      g.add(ball(0.17, C.skin, 0, 1.32, 0));
+      const hair = ball(0.176, C.hair, 0, 1.395, -0.015, 0.5);
+      g.add(hair);
 
-      /* عينين على الوش (ناحية +z = ناحية الكاميرا) */
-      const eyeG = new mod.SphereGeometry(0.042, 8, 6);
-      const eyeM = new mod.MeshBasicMaterial({ color: C.eye });
-      disposables.push(eyeG, eyeM);
-      [-0.072, 0.072].forEach(dx => {
-        const e = new mod.Mesh(eyeG, eyeM);
-        e.position.set(dx, 1.16, 0.152);
-        g.add(e);
+      /* عينين */
+      [-0.065, 0.065].forEach(dx => {
+        const eye = ball(0.028, C.hair, dx, 1.33, 0.155);
+        g.add(eye);
       });
 
       g.userData.agentId = a.id;
       scene.add(g);
-      chars.push({ group: g, id: a.id, name: a.name || '', x: px, z: pz, col: col, lift: agents.length >= 4 ? (i % 3) * 0.24 + 0.3 : (i % 2 ? 0.36 : 0.58) });
+      chars.push({ group: g, id: a.id, name: a.name || '', x: px, z: pz, col: col, lift: agents.length >= 4 ? (i % 3) * 0.22 + 0.3 : 0.42 });
     }
 
-    /* ظل أرضي بسيط بدل ظلال الـGPU */
+    /* لابتوب قصاد كل وكيل + كوباية على المكتب */
     chars.forEach(c => {
-      const sh = flatCircle(0.4, 0x000000, c.x, 0.02, c.z + 0.1, C.shadow);
+      scene.add(box(0.4, 0.25, 0.02, C.dark ? '#16222C' : '#37474F', c.x, 0.95, deskZ - 0.1));
+      scene.add(box(0.4, 0.02, 0.18, C.dark ? '#111B23' : '#455A64', c.x, 0.81, deskZ + 0.03));
+      const sh = flatRect(0.62, 0.62, 0x000000, c.x, 0.02, c.z + 0.12, C.shadow);
       sh.renderOrder = 1;
       scene.add(sh);
     });
+    scene.add(cyl(0.05, 0.045, 0.11, C.dark ? '#4A5A50' : '#B9583F', deskW / 2 - 0.3, 0.86, deskZ + 0.22));
 
-    /* أسماء فوق الروس (DOM — أوضح من تكتشر وأرخص) */
+    /* أسماء فوق الروس (DOM) */
     labels.forEach(l => l.remove());
     labels = chars.map(c => {
       const el = document.createElement('button');
@@ -218,11 +257,11 @@ window.MonoOffice = (function () {
   function baseDistance() {
     if (!camera) return 7;
     const n = Math.max(1, chars.length);
-    const spread = n === 1 ? 0 : Math.max(1.9, 0.9 * (n - 1));
-    const halfW = spread / 2 + 1.5;
+    const spread = n === 1 ? 0 : Math.max(1.7, 0.92 * (n - 1));
+    const halfW = spread / 2 + 1.7;
     const vFov = camera.fov * Math.PI / 180;
     const byWidth = halfW / (Math.tan(vFov / 2) * Math.max(0.5, camera.aspect));
-    const byHeight = 2.3 / (2 * Math.tan(vFov / 2));
+    const byHeight = 2.5 / (2 * Math.tan(vFov / 2));
     return Math.max(4.6, Math.min(13, Math.max(byWidth, byHeight) * 1.12));
   }
   function placeCamera() {

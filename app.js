@@ -8,10 +8,10 @@ const LABEL = { proposed: 'مقترح', running: 'قيد التنفيذ', approv
 const CLS = { proposed: 's-proposed', running: 's-running', approval: 's-approval', done: 's-done', failed: 's-failed' };
 
 const TEMPLATES = [
-  { name: 'الكاتب', role: 'كتابة محتوى', av: '✍️', col: '#0F766E', instructions: 'إنت كاتب محتوى محترف. اكتب نصوص واضحة ومباشرة على حسب الـbrief. فرّق بين الميزة (Feature) والفايدة (Benefit)، وتجنب التكرار، وخلّي الخطاب محايد للجنسين لو مفيش داعي غير كده. ابدأ بالمسودة وبعدها اشرح اختياراتك في سطرين.' },
-  { name: 'الباحث', role: 'بحث وتحليل', av: '🔍', col: '#0E7490', instructions: 'إنت باحث سوق. لخّص المعلومات اللي في الـbrief والمهمة، وحدد الجمهور والمنافسين والفرص. ما تخترعش أرقام أو مصادر؛ لو المعلومة مش عندك قول "غير متوفر" واقترح إزاي تتحقق منها.' },
-  { name: 'مراقب الجودة', role: 'مراجعة', av: '🛡️', col: '#B45309', instructions: 'إنت مراقب جودة صارم. راجع النص المرفق من حيث: التكرار، وضوح الـUSP، الادعاءات اللي محتاجة إثبات، الحقوق، واللغة. اديني قائمة ملاحظات مرقمة ثم نسخة معدّلة مقترحة.' },
-  { name: 'مدير الفريق', role: 'تخطيط وتوزيع', av: '🧭', col: '#115E59', instructions: 'إنت مدير مشروع. حوّل الهدف لخطوات صغيرة مرتبة، وحدد لكل خطوة نوع الوكيل المناسب والمخرج المتوقع ومعيار القبول.' }
+  { name: 'الكاتب', role: 'كتابة محتوى', av: '✍️', col: '#2563EB', instructions: 'إنت كاتب محتوى محترف. اكتب نصوص واضحة ومباشرة على حسب الـbrief. فرّق بين الميزة (Feature) والفايدة (Benefit)، وتجنب التكرار، وخلّي الخطاب محايد للجنسين لو مفيش داعي غير كده. ابدأ بالمسودة وبعدها اشرح اختياراتك في سطرين.' },
+  { name: 'الباحث', role: 'بحث وتحليل', av: '🔍', col: '#0369A1', instructions: 'إنت باحث سوق. لخّص المعلومات اللي في الـbrief والمهمة، وحدد الجمهور والمنافسين والفرص. ما تخترعش أرقام أو مصادر؛ لو المعلومة مش عندك قول "غير متوفر" واقترح إزاي تتحقق منها.' },
+  { name: 'مراقب الجودة', role: 'مراجعة', av: '🛡️', col: '#1D4ED8', instructions: 'إنت مراقب جودة صارم. راجع النص المرفق من حيث: التكرار، وضوح الـUSP، الادعاءات اللي محتاجة إثبات، الحقوق، واللغة. اديني قائمة ملاحظات مرقمة ثم نسخة معدّلة مقترحة.' },
+  { name: 'مدير الفريق', role: 'تخطيط وتوزيع', av: '🧭', col: '#075985', instructions: 'إنت مدير مشروع. حوّل الهدف لخطوات صغيرة مرتبة، وحدد لكل خطوة نوع الوكيل المناسب والمخرج المتوقع ومعيار القبول.' }
 ];
 
 const GREETING = 'أزيك يا مارو، تحب نعمل إيه انهارده؟';
@@ -74,7 +74,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '196';
+const APP_V = '197';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -188,10 +188,10 @@ const LOOKS = [
   '💰', '💳', '🛒', '🛍️', '🏷️', '📦', '🤝', '👥', '🧑‍💼', '🧑‍💻', '🧑‍🎨', '🧑‍🏫',
   '🌱', '🍀', '☕', '🧊', '🌙', '☀️', '🔔', '🔒', '🔑', '🧿', '🪄', '🤖'
 ];
-const BRAND = '#0F766E';
-const COLS = ['#0F766E', '#0E7490', '#15803D', '#B45309', '#B91C1C', '#115E59', '#7C3AED', '#475569'];
+const BRAND = '#2563EB';
+const COLS = ['#2563EB', '#1D4ED8', '#0369A1', '#075985', '#0EA5E9', '#475569'];
 /* ألوان النسخة القديمة (أزرق/بنفسجي) — أي وكيل محفوظ بيها بيتحوّل للنيل */
-const LEGACY_COLS = ['#3B82F6', '#8B5CF6', '#16A34A', '#D97706', '#DC2626', '#0891B2', '#DB2777'];
+const LEGACY_COLS = ['#3B82F6', '#8B5CF6', '#16A34A', '#D97706', '#DC2626', '#0891B2', '#DB2777', '#0F766E', '#0E7490', '#115E59', '#15803D', '#7C3AED'];
 let formLook = { av: '', col: '', shape: '', eyes: '' };
 
 /* شكل الوكيل: شكل + عينين + لون (زي Cue). الإيموجي باقي كبديل لأي وكيل قديم. */
@@ -314,7 +314,7 @@ function eyeMarkup(name, faceCol) {
 }
 function eyeThumb(name) {
   const tid = 'thc' + (++EYE_SEQ);
-  return `<svg class="eye-thumb" viewBox="17 17 66 55" width="34" height="28" aria-hidden="true" focusable="false"><clipPath id="${tid}"><circle cx="50" cy="50" r="46"/></clipPath><rect x="0" y="0" width="100" height="100" rx="50" fill="#3B82F6"/><g clip-path="url(#${tid})">${eyeMarkup(name, '#3B82F6')}</g></svg>`;
+  return `<svg class="eye-thumb" viewBox="17 17 66 55" width="34" height="28" aria-hidden="true" focusable="false"><clipPath id="${tid}"><circle cx="50" cy="50" r="46"/></clipPath><rect x="0" y="0" width="100" height="100" rx="50" fill="#2563EB"/><g clip-path="url(#${tid})">${eyeMarkup(name, '#2563EB')}</g></svg>`;
 }
 /* ---------- حركة العيون: رمشة + الحدقة بتلف + بصة على الجنب ----------
    مفيش مكتبة ولا صور متحركة: transform على الـSVG بس.
@@ -1265,8 +1265,8 @@ ul{margin:0 0 10px;padding-inline-start:1.5em}
 li{margin:0 0 5px}
 p.num{margin:0 0 5px;padding-inline-start:1.2em}
 .foot{margin-top:26px;border-top:1px solid #d8dee9;padding-top:8px;color:#64748b;font-size:10pt}
-.bar{position:fixed;inset-inline:0;bottom:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;padding:10px;background:#0f172a;color:#fff;font-size:13px}
-.bar button{font:inherit;padding:8px 18px;border:0;border-radius:8px;background:#3b82f6;color:#fff;cursor:pointer}
+.bar{position:fixed;inset-inline:0;bottom:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;padding:10px;background:#0B1512;color:#fff;font-size:13px}
+.bar button{font:inherit;padding:8px 18px;border:0;border-radius:8px;background:#2563EB;color:#fff;cursor:pointer}
 @media print{html,body{background:#fff}.page{width:auto;min-height:0;margin:0;padding:0;box-shadow:none}.bar{display:none}}
 </style></head>
 <body>
@@ -1702,7 +1702,7 @@ async function exportWord(id) {
 /* ---------- تصدير PowerPoint: pptx حقيقي بمكتبة pptxgenjs (بتتحمّل وقت الاستخدام بس) ---------- */
 const PPTX_CDN = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js';
 const PPTX_FONT = 'Cairo';
-const PP = { bg: '0B1020', card: '111C33', line: '24304A', text: 'E6EDF7', muted: '94A3B8', white: 'FFFFFF', blue: '3B82F6', purple: '8B5CF6' };
+const PP = { bg: '08110F', card: '101B18', line: '1F2F2A', text: 'E9EFEC', muted: '9AAAA4', white: 'FFFFFF', blue: '2563EB', purple: '1D4ED8' };
 let pptxLoad = null;
 
 function loadPptx() {
