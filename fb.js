@@ -979,3 +979,4 @@ window.MonoFBPub = { save: fbPubSave, list: fbPubList, del: fbPubDel };
 window.MonoFBStats = { save: fbStatsSave, list: fbStatsList, del: fbStatsDel };
 window.MonoFBNums = { save: r => fbRowSave('contentnums', r), list: () => fbRowList('contentnums'), del: id => fbRowDel('contentnums', id) };
 window.MonoFBOf = { save: r => fbRowSave('contentoffers', r), list: () => fbRowList('contentoffers'), del: id => fbRowDel('contentoffers', id) };
+window.MonoFBMarket = { save: r => fbRowSave('marketagent', r), list: () => fbRowList('marketagent'), del: id => fbRowDel('marketagent', id) };

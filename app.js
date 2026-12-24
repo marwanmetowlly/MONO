@@ -16,7 +16,7 @@ const TEMPLATES = [
 
 const GREETING = 'أزيك يا مارو، تحب نعمل إيه انهارده؟';
 /* الأدوات اللي ممكن وكيل يتربط بيها: تاب في التطبيق + اسم الأداة */
-const TOOL_LABEL = { week: 'وكيل الأسبوع', fable: 'وكيل الحلقة', pub: 'وكيل النشر', stats: 'وكيل التحليل', nums: 'وكيل الأرقام', writer: 'كاتب المحتوى', editing: 'المونتاج', ideas: 'صائد الأفكار', visual: 'المدير الفني', offers: 'وكيل العروض' };
+const TOOL_LABEL = { week: 'وكيل الأسبوع', fable: 'وكيل الحلقة', pub: 'وكيل النشر', stats: 'وكيل التحليل', nums: 'وكيل الأرقام', writer: 'كاتب المحتوى', editing: 'المونتاج', ideas: 'صائد الأفكار', visual: 'المدير الفني', offers: 'وكيل العروض', market: 'ورقة السوق' };
 /* الوكيل اللي فتح الصفحة: سطر يظهر فوق، وسطر يتبعت مع الطلب */
 window.toolPreLine = function (tool) {
   const p = window.__toolPrefill;
@@ -164,7 +164,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '214';
+const APP_V = '215';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -1022,6 +1022,7 @@ function render() {
   if (!v && S.tab === 'stats' && window.MonoPub) v = window.MonoPub.statsPage;
   if (!v && S.tab === 'nums' && window.MonoNums) v = window.MonoNums.page;
   if (!v && S.tab === 'offers' && window.MonoOffers) v = window.MonoOffers.page;
+  if (!v && S.tab === 'market' && window.MonoMarket) v = window.MonoMarket.page;
   $('#view').innerHTML = (v || vHome)();
   EYE_RIG.kick();   // العيون بتبدأ تتحرك في أي شاشة فيها أفاتار
   if (window.MonoGames) window.MonoGames.afterRender(S.tab);
@@ -1031,6 +1032,7 @@ function render() {
   if (window.MonoPub) window.MonoPub.afterRender(S.tab);
   if (window.MonoNums) window.MonoNums.afterRender(S.tab);
   if (window.MonoOffers) window.MonoOffers.afterRender(S.tab);
+  if (window.MonoMarket) window.MonoMarket.afterRender(S.tab);
   if (typeof cvMaybeSync === 'function') { try { cvMaybeSync(S.tab === 'settings'); } catch (e) {} }
   if (typeof arMaybeSync === 'function' && S.tab === 'settings') { try { arMaybeSync(); } catch (e) {} }
 }
@@ -1077,6 +1079,11 @@ function vHome() {
     <div class="row between"><h3>وكيل العروض للعملاء</h3><span class="badge">Contentory</span></div>
     <p class="muted" style="margin-top:6px">عرض صفحة واحدة لعميل جديد، من ملف الأسعار. أي سعر مش موجود بيتكتب «ناقص».</p>
     <button class="primary" data-act="tab" data-v="offers">افتح وكيل العروض</button>
+  </div>
+  <div class="card">
+    <div class="row between"><h3>ورقة السوق — الصق وحلّل</h3><span class="badge">Contentory</span></div>
+    <p class="muted" style="margin-top:6px">الصق لينك إعلان أو نص منشور أو سكرين شوت → الزاوية، الجمهور، العرض، ونقط الضعف. أي رقم مش في اللي اتلزق بيتكتب «ناقص».</p>
+    <button class="primary" data-act="tab" data-v="market">افتح ورقة السوق</button>
   </div>
   <div class="grid">
     <div class="card stat"><b>${pagents().length}</b><span class="muted">وكيل</span></div>
