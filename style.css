@@ -35,7 +35,7 @@
   --blue:#0F766E; --purple:#0B5F52; --navy:#0B1512; --ink:#0E1A17;
   --bg:#F6F7F4; --card:#FFFFFF; --text:#12201C; --muted:#5C6B66; --line:#E2E5DE;
   --ok:#15803D; --warn:#B45309; --bad:#B91C1C;
-  --grad:linear-gradient(135deg,#0F766E,#0B5F52);
+  --grad:#0F766E;   /* لون واحد مسطّح — مفيش تدرّج */
 }
 :root[data-theme="dark"]{
   --bg:#08110F; --card:#101B18; --text:#E9EFEC; --muted:#9AAAA4; --line:#1F2F2A;
