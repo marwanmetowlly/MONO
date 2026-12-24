@@ -507,7 +507,7 @@ function callHTML(a) {
 
   <div class="vc-top">
     <div class="vc-who">
-      ${avHTML(a, 34)}
+      ${avHTML(Object.assign({}, a, { col: "#0F766E" }), 34)}
       <div class="vc-who-txt">
         <b>${esc(a.name)}</b>
         <span id="vcVoice">🔊 ${esc(voiceLabel(a))}</span>
