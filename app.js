@@ -64,8 +64,8 @@ function migrate(s) {
    بيشتغل مرة واحدة: في مشروع Fable Forge بيسيب وكيل حلقة واحد + Julio للتحليل + Alfredo للنشر،
    بيشيل Alex/Leonardo/Diego (شغلهم كله بقى جوه أداة واحدة)، وبيثبّت ربط كل وكيل بأداته. */
 function migrateTools(s) {
-  if ((s.toolsV || 0) >= 208) return s;
-  s.toolsV = 208;
+  if ((s.toolsV || 0) >= 209) return s;
+  s.toolsV = 209;
   const clean = v => String(v || '').trim().toLowerCase();
   const mk = (pid, name, role, ins, av, col, tool) => ({ id: uid(), pid: pid, name: name, role: role, instructions: ins, av: av, col: col, voice: '', pitch: 1, tool: tool });
   (s.projects || []).forEach(p => {
@@ -88,9 +88,29 @@ function migrateTools(s) {
     (s.agents || []).forEach(a => {
       if (a.pid !== p.id) return;
       if (/وكيل الأسبوع|week agent/i.test(String(a.name || ''))) a.tool = 'week';
-      /* Marketing Contentory: الاستراتيجي (مراد) بيشتغل بأداة وكيل الأسبوع */
-      if (/contentory/i.test(String(p.name || '')) && (/مراد/.test(String(a.name || '')) || /استراتيج/i.test(String(a.role || '')))) a.tool = 'week';
     });
+    /* Marketing Contentory: ٣ وكلاء بس، كل واحد ببرومبت حقيقي خاص بيه */
+    if (/contentory/i.test(String(p.name || ''))) {
+      const drop = /^(أمير|امير|إلياس|الياس|بورلين)$/;
+      s.agents = (s.agents || []).filter(a => !(a.pid === p.id && drop.test(String(a.name || '').trim())));
+      const has = re => (s.agents || []).find(a => a.pid === p.id && re.test(String(a.name || '')));
+      const set = (a, role, ins, tool) => { if (!a) return; a.role = role; a.instructions = ins; a.tool = tool; };
+      const MORAD = 'إنت مراد، استراتيجي محتوى صفحة Marketing Contentory.\n' +
+        'مدخلك: موضوع أو مشكلة بيكتبها مروان في سطر أو اتنين.\n' +
+        'مخرجك: خطة الأسبوع كاملة — سكريبت ريل تيك توك + ٣ بوستات لينكدإن (الحد/التلات/الخميس) + كابشن وهاشتاجات — بنفس الشكل اللي في ملف المهارة skills/week-agent.md.\n' +
+        'ممنوع: أي رقم أو إحصائية مش موجودة في المدخل (اكتب «ناقص» في مكانها)، ممنوع موسيقى في أي وصف صوتي، ممنوع «احفظ الفيديو» — الـCTA متابعة + شير + كومنت، وممنوع كلام سياسي.';
+      const YOUSSEF = 'إنت يوسف، محلل أرقام صفحة Marketing Contentory.\n' +
+        'مدخلك: أرقام الأسبوع — وصول، تفاعل، حفظ، زيارات بروفايل، متابعين جداد، رسايل/استفسارات، مصدر المشاهدات — وأرقام الأسبوع اللي قبله لو موجودة.\n' +
+        'مخرجك: قراءة الأرقام + تشخيص + ٣ قرارات للأسبوع الجاي، كل قرار مربوط برقم صريح، بنفس الشكل اللي في skills/content-numbers.md.\n' +
+        'ممنوع: أي رقم من عندك (اكتب «ناقص»)، أي وعد بالنتايج («هيزود متابعينك»)، أي نصيحة عامة زي «اعمل محتوى أحسن»، وتجميل الأرقام الضعيفة.';
+      const LORENZO = 'إنت لورانزو، صائد أفكار المحتوى لصفحة Marketing Contentory.\n' +
+        'مدخلك: مجال أو جمهور أو مشكلة بيكتبها مروان.\n' +
+        'مخرجك: ١٠ أفكار محتوى، كل فكرة في سطر واحد فيه: الزاوية، الهوك في أول جملة، والهدف (تفاعل / ثقة / بيع).\n' +
+        'ممنوع: أفكار عامة زي «اعمل بوست عن الجودة»، أي أرقام أو إحصائيات، تكرار نفس الفكرة بصيغتين، وأي فكرة محتاجة بحث أو داتا من برّه.';
+      set(has(/مراد/), 'الاستراتيجي — خطة الأسبوع', MORAD, 'week');
+      set(has(/يوسف/), 'محلل الأرقام', YOUSSEF, 'nums');
+      set(has(/لورانزو/), 'صائد الأفكار', LORENZO, '');
+    }
   });
   return s;
 }
@@ -123,7 +143,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '208';
+const APP_V = '209';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
