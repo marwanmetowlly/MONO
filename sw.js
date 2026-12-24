@@ -1,5 +1,5 @@
-const CACHE = 'mono-v209'; // غيّر الرقم مع كل تحديث للملفات
-const VERSION = '209';     // نفس رقم CACHE — لازم يتطابق مع version.json و __IV في index.html
+const CACHE = 'mono-v210'; // غيّر الرقم مع كل تحديث للملفات
+const VERSION = '210';     // نفس رقم CACHE — لازم يتطابق مع version.json و __IV في index.html
 const FILES = ['./', './index.html', './style.css', './app.js', './scope.js', './google.js', './srv.js', './trello.js', './eleven.js', './pixabay.js', './github.js', './notion.js', './canva.js', './memory.js', './fb.js', './gemini.js', './vo.js', './call.js', './office.js', './weekagent.js', './fableagent.js', './fablepub.js', './numbersagent.js', './skills/week-agent.md', './skills/week-agent-editor.md', './skills/fable-episode.md', './skills/fable-canon.md', './skills/fable-canon-review.md', './skills/fable-publish.md', './skills/fable-analytics.md', './skills/content-numbers.md', './persona.js', './games.js', './levels.js', './sokoban.js', './chess.js', './platformer.js', './runner.js', './fight.js', './shift.js', './update.js', './version.json', './fighters.json', './manifest.json', './icon.svg',
   './fonts/cairo-arabic.woff2', './fonts/cairo-latin.woff2',
   './fonts/tajawal-arabic-400.woff2', './fonts/tajawal-arabic-700.woff2',
