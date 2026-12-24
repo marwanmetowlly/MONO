@@ -843,3 +843,32 @@ document.addEventListener('click', function (e) {
     intgSet(a, true);
   }
 });
+
+/* ---------- صفوف «وكيل الأسبوع» في فايرستور ----------
+   كل ملف بيتحفظ كصف مستقل: users/{uid}/weekagent/{id} — تحت نفس قواعد المستخدم. */
+async function fbWeekSave(row) {
+  try {
+    if (!row || !row.id) return false;
+    if (!(await fbLoad())) return false;
+    const uid = await fbUid(); if (!uid) return false;
+    const { doc, setDoc } = fbM.db;
+    await setDoc(doc(fbDb, 'users/' + uid + '/weekagent/' + String(row.id)), {
+      id: String(row.id), at: Number(row.at) || Date.now(),
+      topic: String(row.topic || ''), notes: String(row.notes || ''),
+      model: String(row.model || ''), output: String(row.output || '')
+    });
+    return true;
+  } catch (e) { return false; }
+}
+async function fbWeekList() {
+  try {
+    if (!(await fbLoad())) return [];
+    const uid = await fbUid(); if (!uid) return [];
+    const { collection, getDocs } = fbM.db;
+    const snap = await getDocs(collection(fbDb, 'users/' + uid + '/weekagent'));
+    const out = [];
+    snap.forEach(d => out.push(d.data()));
+    return out.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+  } catch (e) { return []; }
+}
+window.MonoFBWeek = { save: fbWeekSave, list: fbWeekList };
