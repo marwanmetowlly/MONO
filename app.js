@@ -164,7 +164,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '213';
+const APP_V = '214';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -2647,13 +2647,57 @@ document.addEventListener('click', async e => {
       catch (err) { out.innerHTML = '<span class="err">' + esc(err.message) + '</span>'; }
       break;
     }
-    case 'export': download('mono-backup-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(S, null, 2), 'application/json'); break;
+    case 'export': {
+      const pack = {
+        mono: true, v: APP_V, at: Date.now(),
+        email: ((typeof gLoadState === 'function' && gLoadState()) || {}).email || '',
+        projects: (S.projects || []).length, agents: (S.agents || []).length, tasks: (S.tasks || []).length,
+        state: S
+      };
+      download('mono-backup-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(pack, null, 2), 'application/json');
+      logEvt('نسخة احتياطية', 'تنزيل نسخة كاملة');
+      toast('اتنزلت نسخة كاملة');
+      break;
+    }
     case 'import': $('#impFile').click(); break;
     case 'wipe':
       if (!confirm('مسح كل البيانات والمفتاح من الجهاز؟')) return;
       localStorage.removeItem(ST); S = fresh(); applyTheme(); render(); toast('اتمسح كل حاجة'); break;
   }
 });
+
+/* ---------- دمج آمن: مفيش حاجة محلية تتمسح ----------
+   الاتحاد بالـ id: اللي جاي من الملف يكسب لو نفس الـ id، وأي حاجة محلية مش موجودة في الملف تفضل. */
+function mergeStates(base, incoming) {
+  const out = Object.assign({}, base);
+  const union = (a, b) => {
+    const m = new Map();
+    (a || []).forEach(x => { if (x && x.id) m.set(x.id, x); });
+    (b || []).forEach(x => { if (x && x.id) m.set(x.id, x); });
+    return Array.from(m.values());
+  };
+  out.projects = union(base.projects, incoming.projects);
+  out.agents = union(base.agents, incoming.agents);
+  out.tasks = union(base.tasks, incoming.tasks);
+  out.log = (incoming.log || []).concat(base.log || []).slice(0, 300);
+  out.chats = Object.assign({}, base.chats || {}, incoming.chats || {});
+  out.settings = Object.assign({}, base.settings || {}, incoming.settings || {});
+  const cur = incoming.cur;
+  out.cur = (cur && out.projects.some(p => p.id === cur)) ? cur : (base.cur || (out.projects[0] || {}).id);
+  out.updatedAt = Date.now();
+  return out;
+}
+
+/* نسخة محلية قبل أي استيراد — آخر نسختين */
+function preImportBackup() {
+  try {
+    const key = 'mono_preimport_' + new Date().toISOString().replace(/[:.]/g, '-');
+    localStorage.setItem(key, JSON.stringify(S));
+    const keys = Object.keys(localStorage).filter(k => k.indexOf('mono_preimport_') === 0).sort();
+    keys.slice(0, Math.max(0, keys.length - 2)).forEach(k => localStorage.removeItem(k));
+    return key;
+  } catch (e) { return ''; }
+}
 
 function saveAI() {
   const s = S.settings;
@@ -2670,10 +2714,17 @@ document.addEventListener('change', e => {
     const r = new FileReader();
     r.onload = () => {
       try {
-        const d = JSON.parse(r.result);
+        const raw = JSON.parse(r.result);
+        const d = (raw && raw.state && Array.isArray(raw.state.projects)) ? raw.state : raw;
         if (!d || !Array.isArray(d.agents) || !Array.isArray(d.projects) || !d.projects.length || !Array.isArray(d.tasks)) throw new Error('bad');
-        if (!confirm('الاستعادة هتستبدل البيانات الحالية. كمّل؟')) return;
-        S = migrate(Object.assign(fresh(), d)); save(); applyTheme(); render(); toast('اتستعادت النسخة');
+        const before = { p: (S.projects || []).length, a: (S.agents || []).length, t: (S.tasks || []).length };
+        if (!confirm('الاستعادة بتضيف اللي في الملف وتحافظ على اللي عندك. كمّل؟')) return;
+        preImportBackup();
+        S = migrate(mergeStates(Object.assign(fresh(), S), d));
+        save(); applyTheme(); render();
+        const after = { p: S.projects.length, a: S.agents.length, t: S.tasks.length };
+        logEvt('استعادة نسخة', 'مشاريع ' + before.p + '→' + after.p + ' · وكلاء ' + before.a + '→' + after.a + ' · مهام ' + before.t + '→' + after.t);
+        toast('اتدمجت: مشاريع ' + before.p + '→' + after.p + ' · وكلاء ' + before.a + '→' + after.a);
       } catch (err) { toast('الملف مش نسخة MONO سليمة'); }
     };
     r.readAsText(f);

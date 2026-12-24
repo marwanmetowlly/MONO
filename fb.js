@@ -468,10 +468,22 @@ function fbLocalBackup() {
 function fbApplyRemote(payload, uid) {
   if (!payload || !payload.state) return false;
   fbLocalBackup();
+  /* بنحتفظ بأي حاجة محلية مش موجودة في السحابة — السحب ميمسحش شغل */
+  const localOnly = {};
+  try {
+    ['projects', 'agents', 'tasks'].forEach(function (k) {
+      const remoteIds = new Set(((payload.state[k]) || []).map(function (x) { return x.id; }));
+      localOnly[k] = ((S && S[k]) || []).filter(function (x) { return x && x.id && !remoteIds.has(x.id); });
+    });
+  } catch (e) { localOnly = {}; }
   fbApplying = true;
   try {
     S = (typeof migrate === 'function') ? migrate(Object.assign((typeof fresh === 'function' ? fresh() : {}), payload.state))
                                         : Object.assign({}, payload.state);
+    ['projects', 'agents', 'tasks'].forEach(function (k) {
+      const have = new Set((S[k] || []).map(function (x) { return x.id; }));
+      (localOnly[k] || []).forEach(function (x) { if (!have.has(x.id)) { S[k] = S[k] || []; S[k].push(x); } });
+    });
     S.updatedAt = Number(payload.updatedAt || Date.now());
     if (uid) S._uid = String(uid);          /* صاحب الحالة — حارس ضد التسريب بين الحسابات */
     try { const c = Object.assign({}, S); delete c.tab; save.__cmp = JSON.stringify(c); } catch (e) {}
