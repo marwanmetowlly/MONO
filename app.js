@@ -74,7 +74,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '198';
+const APP_V = '199';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -203,12 +203,17 @@ function charIdOf(a) {
 function charMeta() { return (window.MonoCharsMeta || []).slice(); }
 function charButtons() {
   const list = charMeta().filter(m => (charTab === 'f' ? m.i > 10 : m.i <= 10));
-  return list.map(m => `<button type="button" class="cbtn${m.i === formLook.charId ? ' on' : ''}" data-act="pickChar" data-v="${m.i}" title="${esc(m.cap)}">${m.i}</button>`).join('');
+  return list.map(m => `<button type="button" class="cbtn${m.i === formLook.charId ? ' on' : ''}" data-act="pickChar" data-v="${m.i}" title="${esc(m.cap)}">
+      <img src="chars/agents/${m.i}.png" alt="${esc(m.i + ' — ' + m.cap)}" width="96" height="96" loading="lazy" decoding="async">
+      <span class="cnum">${m.i}</span>
+      <span class="cgen">${m.g === 'ست' ? 'ست' : 'رجل'}</span>
+      <span class="cok" aria-hidden="true">✓</span>
+    </button>`).join('');
 }
 function charNote() {
   const m = charMeta().find(x => x.i === formLook.charId);
   if (!m) return 'الشكل الافتراضي بيتحدد من اسم الوكيل.';
-  return m.i + ' — ' + (m.g === 'ست' ? 'ست' : 'رجل') + ' · ' + m.cap;
+  return 'المختار: ' + m.i + ' — ' + (m.g === 'ست' ? 'ست' : 'رجل') + ' · ' + m.cap;
 }
 function paintCharPrev() {
   const cv = document.getElementById('charPrev');
@@ -1079,11 +1084,8 @@ function agentForm(a) {
       <button type="button" class="chip${charTab === 'm' ? ' on' : ''}" data-act="pickCharTab" data-v="m">رجالة</button>
       <button type="button" class="chip${charTab === 'f' ? ' on' : ''}" data-act="pickCharTab" data-v="f">ستات</button>
     </div>
-    <div class="charpick">
-      <canvas id="charPrev" width="150" height="150" aria-label="معاينة شكل الوكيل"></canvas>
-      <div class="chargrid" id="fCharGrid">${charButtons()}</div>
-    </div>
-    <p class="muted" id="charNote" style="margin:4px 0 0">${charNote()}</p>
+    <p class="muted" id="charNote" style="margin:0 0 6px">${charNote()}</p>
+    <div class="chargrid" id="fCharGrid">${charButtons()}</div>
     <label>إيموجي جنب الاسم (اختياري)</label>
     <div class="chips" id="fAv"><button type="button" class="chip av-chip${formLook.av === '' ? ' on' : ''}" data-act="pickAv" data-v="">بدون</button>${LOOKS.map(e => `<button type="button" class="chip av-chip${e === formLook.av ? ' on' : ''}" data-act="pickAv" data-v="${e}">${e}</button>`).join('')}</div>
     <label>التخصص</label><input id="fRole" value="${esc(a.role)}" placeholder="مثلاً: كتابة إعلانات">
@@ -2447,7 +2449,7 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'pickCharTab': { charTab = el.dataset.v === 'f' ? 'f' : 'm'; document.querySelectorAll('#fCharTabs .chip').forEach(b => b.classList.toggle('on', (b.dataset.v === 'f' ? 'f' : 'm') === charTab)); const g = document.getElementById('fCharGrid'); if (g) g.innerHTML = charButtons(); break; }
-    case 'pickChar': { formLook.charId = Number(el.dataset.v) || 1; formLook.gender = formLook.charId > 10 ? 'f' : 'm'; document.querySelectorAll('#fCharGrid .cbtn').forEach(b => b.classList.toggle('on', Number(b.dataset.v) === formLook.charId)); paintCharPrev(); const n = document.getElementById('charNote'); if (n) n.textContent = charNote(); break; }
+    case 'pickChar': { formLook.charId = Number(el.dataset.v) || 1; formLook.gender = formLook.charId > 10 ? 'f' : 'm'; document.querySelectorAll('#fCharGrid .cbtn').forEach(b => b.classList.toggle('on', Number(b.dataset.v) === formLook.charId)); const n = document.getElementById('charNote'); if (n) n.textContent = charNote(); break; }
     case 'pickVSrc': { vFilter = el.dataset.v || 'all'; document.querySelectorAll('#fVSrc .chip').forEach(b => b.classList.toggle('on', b.dataset.v === vFilter)); paintVoiceList(); break; }
     case 'tryVoice': previewVoice(); break;
     case 'addTpl': { const t = TEMPLATES[+el.dataset.i]; S.agents.push({ id: uid(), pid: proj().id, name: t.name, role: t.role, instructions: t.instructions, av: t.av || '', col: t.col || '', voice: '', pitch: 1 }); logEvt('إنشاء وكيل', t.name); save(); render(); toast('اتضاف ' + t.name); break; }

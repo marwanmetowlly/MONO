@@ -200,7 +200,7 @@ window.MonoOffice = (function () {
       const col = a.col || PAL[i % PAL.length];
       const g = new mod.Group();
       const spec = charSpec(a);
-      const zOff = spec ? (deskZ - 0.4) : 0;
+      const zOff = spec ? (deskZ + 0.02) : 0;
       g.position.set(px, 0, pz + zOff);
 
       if (spec) {

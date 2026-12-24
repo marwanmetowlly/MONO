@@ -722,11 +722,15 @@ body.dark .fb-acct .fb-mail{color:#dfe4f2}
 .office-lbl.sm{font-size:9px;padding:1px 6px;max-width:78px}
 
 /* ---------- اختيار شكل الوكيل (3D) ---------- */
-.charpick{display:flex;gap:10px;align-items:flex-start;margin:2px 0 0}
-.charpick canvas{width:110px;height:110px;border-radius:12px;background:#F1EFE9;border:1px solid #DBD5C9;flex:0 0 auto}
-.chargrid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;flex:1}
-.cbtn{font:inherit;font-size:12px;font-weight:700;padding:7px 0;border-radius:10px;border:1px solid #D6DEE8;background:#F4F7FB;color:#31527A;cursor:pointer}
-.cbtn.on{background:#2563EB;color:#fff;border-color:#2563EB}
-[data-theme="dark"] .charpick canvas{background:#0B1520;border-color:#243040}
-[data-theme="dark"] .cbtn{background:#16222C;border-color:#243040;color:#BFD4E6}
-[data-theme="dark"] .cbtn.on{background:#2563EB;color:#fff;border-color:#2563EB}
+.chargrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:2px 0 0}
+.cbtn{position:relative;display:block;padding:0;overflow:hidden;border-radius:14px;border:2px solid #D6DEE8;background:#F1EFE9;cursor:pointer;line-height:0}
+.cbtn img{width:100%;height:auto;display:block;aspect-ratio:1/1;object-fit:cover}
+.cbtn.on{border-color:#2563EB;box-shadow:0 0 0 2px rgba(37,99,235,.22)}
+.cbtn .cnum{position:absolute;top:5px;right:6px;font-size:11px;font-weight:800;line-height:1;color:#fff;background:rgba(20,30,45,.72);border-radius:7px;padding:3px 5px}
+.cbtn .cgen{position:absolute;bottom:5px;left:6px;font-size:10px;font-weight:700;line-height:1;color:#31527A;background:rgba(255,255,255,.9);border-radius:7px;padding:3px 5px}
+.cbtn .cok{position:absolute;top:5px;left:6px;display:none;font-size:12px;font-weight:800;line-height:1;color:#fff;background:#2563EB;border-radius:999px;width:18px;height:18px;text-align:center;padding-top:3px;box-sizing:border-box}
+.cbtn.on .cok{display:block}
+[data-theme="dark"] .cbtn{border-color:#243040;background:#0B1520}
+[data-theme="dark"] .cbtn.on{border-color:#60A5FA;box-shadow:0 0 0 2px rgba(96,165,250,.25)}
+[data-theme="dark"] .cbtn .cgen{color:#BFD4E6;background:rgba(11,21,32,.85)}
+[data-theme="dark"] .cbtn .cok{background:#60A5FA;color:#0B1520}

@@ -54,9 +54,11 @@ function seated(g,o){
 function hcap(g,hy,c,r){sp(g,r||0.185,c,0,hy+0.075,-0.045,{sy:0.72});}
 function hlong(g,hy,c){hcap(g,hy,c);bx(g,0.34,0.30,0.10,c,0,hy-0.13,-0.10);[-0.165,0.165].forEach(d=>bx(g,0.08,0.34,0.11,c,d,hy-0.10,0));}
 function hbob(g,hy,c){hcap(g,hy,c);[-0.17,0.17].forEach(d=>bx(g,0.07,0.20,0.15,c,d,hy-0.02,0));bx(g,0.30,0.13,0.10,c,0,hy-0.07,-0.13);}
-function hbun(g,hy,c){hcap(g,hy,c);sp(g,0.088,c,0,hy+0.13,-0.17,{seg:8,seg2:5});}
-function hpony(g,hy,c){hcap(g,hy,c);bx(g,0.09,0.24,0.09,c,0,hy-0.09,-0.19);sp(g,0.07,c,0,hy-0.21,-0.20,{seg:6,seg2:4});}
-function hcurl(g,hy,c){sp(g,0.20,c,0,hy+0.07,-0.05,{sy:0.78,seg:8,seg2:5});[[-0.155,0.05],[0.155,0.05],[0,0.14]].forEach(p=>sp(g,0.078,c,p[0],hy+p[1],-0.03,{seg:6,seg2:4}));}
+/* خصلات جانبية بتنزل لحد الكتف — بتخلي الشكل الأنثوي يبان من قدام */
+function hlocks(g,hy,c){[-1,1].forEach(s=>{bx(g,0.075,0.32,0.125,c,s*0.158,hy-0.125,0.005);bx(g,0.062,0.10,0.10,c,s*0.148,hy-0.30,0.0);});bx(g,0.36,0.16,0.11,c,0,hy-0.06,-0.115);}
+function hbun(g,hy,c){hcap(g,hy,c);hlocks(g,hy,c);sp(g,0.095,c,0,hy+0.155,-0.13,{seg:8,seg2:6});}
+function hpony(g,hy,c){hcap(g,hy,c);hlocks(g,hy,c);bx(g,0.09,0.24,0.09,c,0,hy-0.09,-0.19);sp(g,0.07,c,0,hy-0.21,-0.20,{seg:6,seg2:4});}
+function hcurl(g,hy,c){sp(g,0.205,c,0,hy+0.07,-0.05,{sy:0.80,seg:8,seg2:5});[[-0.16,0.045],[0.16,0.045],[0,0.145]].forEach(p=>sp(g,0.082,c,p[0],hy+p[1],-0.02,{seg:6,seg2:4}));hlocks(g,hy,c);}
 function hbald(g,hy,sk){[-0.152,0.152].forEach(d=>bx(g,0.045,0.09,0.11,shade(sk,-0.32),d,hy+0.02,-0.03));}
 function hijab(g,hy,c){sp(g,0.196,c,0,hy+0.025,-0.078,{sy:1.04,sz:1.0,seg:10,seg2:7});bx(g,0.44,0.28,0.14,c,0,hy-0.19,-0.10);bx(g,0.36,0.085,0.13,c,0,hy+0.175,-0.04);bx(g,0.32,0.045,0.045,c,0,hy+0.152,0.105);}
 const SPECS=[];
