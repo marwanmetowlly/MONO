@@ -15,26 +15,26 @@ body{
 .jr-title{display:flex;align-items:center;gap:7px;font-weight:700;font-size:15px;color:#F0D9A6}
 .jr-globe{font-size:16px}
 .jr-snd{width:34px;height:34px;border-radius:50%;border:1px solid #6B5228;background:linear-gradient(180deg,#2E2214,#241A10);color:#E8C06A;font-size:15px;line-height:1;display:grid;place-items:center;cursor:pointer}
-.jr-snd.off{color:#7A6337;opacity:.75}
+.jr-snd.off{color:#C4A96F;opacity:.75}
 
 /* ---------- الشاشات ---------- */
 .scr{display:flex;flex-direction:column;gap:8px;flex:1 1 auto;min-height:0}
 
 /* ---------- شريط المعلومات ---------- */
 .jr-hud{display:grid;grid-template-columns:repeat(3,1fr);background:linear-gradient(180deg,#2C2013,#22190F);border:1px solid #6B5228;border-radius:13px;padding:7px 4px;box-shadow:inset 0 1px 0 rgba(232,192,106,.12),0 2px 8px rgba(0,0,0,.35)}
-.hud-i{display:flex;flex-direction:column;align-items:center;border-left:1px solid rgba(232,192,106,.14)}
+.hud-i{display:flex;flex-direction:column;align-items:center;border-left:1px solid rgba(232,192,106,.14);padding:2px 6px}
 .hud-i:last-child{border-left:0}
-.hud-i span{font-size:10.5px;color:#B99A63}
+.hud-i span{font-size:12px;color:#B99A63}
 .hud-i b{font-size:16px;color:#F7EAD0;line-height:1.3;font-weight:700}
-.hud-i i{font-size:9.5px;color:#8E7442;font-style:normal;margin-top:-1px}
+.hud-i i{font-size:11px;color:#C9AE7C;font-style:normal;margin-top:-1px}
 .jr-days{height:5px;border-radius:4px;background:#241A10;border:1px solid #4C3A1D;overflow:hidden}
 .jr-days i{display:block;height:100%;width:0;background:linear-gradient(90deg,#B8862F,#F0D9A6);transition:width .4s}
 
 /* ---------- الهدف ---------- */
 .jr-goal{background:linear-gradient(180deg,#2C2013,#22190F);border:1px solid #6B5228;border-radius:13px;padding:7px 9px;display:flex;flex-direction:column;gap:6px}
 .goal-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
-.goal-h span{font-size:10.5px;color:#B99A63}
-.goal-h b{font-size:10.5px;color:#8E7442;font-weight:400}
+.goal-h span{font-size:12px;color:#B99A63}
+.goal-h b{font-size:12px;color:#C9AE7C;font-weight:400}
 .goal-list{display:flex;gap:6px;flex-wrap:wrap}
 .goal-i{display:flex;align-items:center;gap:5px;background:#1B1409;border:1px solid #4C3A1D;border-radius:10px;padding:3px 8px;min-width:74px;justify-content:center}
 .goal-i .gi-e{font-size:16px;line-height:1}
@@ -56,7 +56,7 @@ body{
 .tile[data-t="4"] .tf{background:linear-gradient(180deg,#57491C,#332B10);border-color:#8A7630}
 .tile[data-t="5"] .tf{background:linear-gradient(180deg,#333A63,#1E233C);border-color:#4E588C}
 .tile.goal .tf{box-shadow:inset 0 0 0 1.5px #E8C06A,0 0 8px rgba(232,192,106,.35)}
-.tile.sel .tf{transform:scale(.9);box-shadow:0 0 0 2px #F7EAD0,0 0 12px rgba(247,234,208,.5)}
+.tile.sel .tf{transform:scale(.9);box-shadow:0 0 0 2px #F7EAD0,0 4px 12px rgba(0,0,0,.45)}
 .tile.pop .tf{animation:pop .19s ease forwards}
 @keyframes pop{60%{transform:scale(1.16)}100%{transform:scale(.15);opacity:0}}
 .tile.spawn .tf{animation:spawn .2s ease}
@@ -68,27 +68,27 @@ body{
 .jr-msg-in p{margin:0 0 12px;font-size:12.5px;color:#C9A96A;line-height:1.6}
 .jr-msg-in .jr-btn{font-size:14px;padding:10px}
 
-.jr-hint{margin:0;text-align:center;font-size:10.5px;color:#7A6337}
+.jr-hint{margin:0;text-align:center;font-size:12px;color:#C4A96F}
 
 /* ---------- كارت المدينة ---------- */
 .jr-card{display:flex;flex-direction:column;flex:1 1 auto;background:linear-gradient(180deg,#F9EDD4 0%,#EFDCB6 100%);border:1px solid #B89456;border-radius:16px;padding:10px;color:#3A2A12;box-shadow:0 6px 18px rgba(0,0,0,.4),inset 0 1px 0 #FFF8E8}
 .jr-card-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:0 2px 8px}
 .jr-card-h h2{margin:0;font-size:17px;font-weight:700;color:#2E1F0C}
-.jr-card-h span{font-size:11px;color:#7A5A2A;white-space:nowrap}
+.jr-card-h span{font-size:12px;color:#7A5A2A;white-space:nowrap}
 .jr-hero{flex:1 1 auto;min-height:140px;margin:0 0 7px;position:relative;border-radius:11px;overflow:hidden;border:1px solid #C9A76A;background:#2A1C0C}
 .jr-hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 42%}
 .jr-hero figcaption{position:absolute;inset:auto 0 0 0;padding:22px 9px 6px;background:linear-gradient(0deg,rgba(22,14,5,.94) 12%,rgba(22,14,5,.55) 60%,rgba(22,14,5,0) 100%);color:#F9EDD4}
 .jr-hero b{display:block;font-size:13.5px;line-height:1.4}
-.jr-hero span{display:block;font-size:11px;line-height:1.5;color:#E7D2A6;margin-top:1px}
+.jr-hero span{display:block;font-size:12px;line-height:1.5;color:#E7D2A6;margin-top:1px}
 .jr-lm{display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px dashed rgba(122,90,42,.4)}
 .jr-lm img{width:62px;height:50px;object-fit:cover;border-radius:8px;border:1px solid #C9A76A;flex:0 0 auto}
 .jr-lm b{display:block;font-size:12.5px;line-height:1.4}
-.jr-lm span{display:block;font-size:10.5px;line-height:1.5;color:#6B4E24}
+.jr-lm span{display:block;font-size:12px;line-height:1.5;color:#B39A6A}
 
 /* ---------- الخريطة ---------- */
-.jr-map{position:relative;border-radius:14px;overflow:hidden;border:1px solid #6B5228;background:#0B1B2E;box-shadow:inset 0 0 26px rgba(0,0,0,.6)}
+.jr-map{position:relative;border-radius:14px;overflow:hidden;border:1px solid #6B5228;background:#0B1B2E;box-shadow:inset 0 0 26px rgba(0,0,0,.6);padding:6px}
 .jr-map svg{display:block;width:100%;height:auto}
-.jr-map-chip{position:absolute;bottom:6px;right:7px;background:rgba(18,12,6,.86);border:1px solid #6B5228;border-radius:9px;padding:2px 8px;font-size:10.5px;color:#EBD6A8}
+.jr-map-chip{position:absolute;bottom:6px;right:7px;background:rgba(18,12,6,.86);border:1px solid #6B5228;border-radius:9px;padding:2px 8px;font-size:12px;color:#EBD6A8}
 .jr-map .dot{fill:#F3E3C3;stroke:#5C4319;stroke-width:.4}
 .jr-map .dot.done{fill:#E8C06A}
 .jr-map .pulse{fill:none;stroke:#F0D9A6;stroke-width:.55;transform-box:fill-box;transform-origin:center;animation:pl 2.6s ease-out infinite}
@@ -96,7 +96,7 @@ body{
 @keyframes pl{0%{opacity:.9;transform:scale(.55)}70%{opacity:0;transform:scale(2.6)}100%{opacity:0;transform:scale(2.6)}}
 .jr-travel{background:linear-gradient(180deg,#2C2013,#22190F);border:1px solid #6B5228;border-radius:13px;padding:9px 11px;display:flex;flex-direction:column;gap:3px}
 .jr-travel b{font-size:14px;color:#F7EAD0}
-.jr-travel span{font-size:11.5px;color:#B99A63}
+.jr-travel span{font-size:12px;color:#B99A63}
 
 /* ---------- الزرار ---------- */
 .jr-actions{margin-top:auto;padding-top:2px}
@@ -107,12 +107,12 @@ body{
 .jr-route{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 0;scrollbar-width:none;margin-top:auto}
 .jr-route::-webkit-scrollbar{display:none}
 .rt-i{flex:0 0 auto;display:flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;border:1px solid #4C3A1D;background:#1C150E;color:#9C8355;font-size:11px;white-space:nowrap}
-.rt-i b{font-size:9.5px;color:#6E5A33;font-weight:700}
+.rt-i b{font-size:11px;color:#BCA470;font-weight:700}
 .rt-i.done{border-color:#8A6A2F;color:#E8C06A;background:#2A2013}
 .rt-i.cur{border-color:#F0D9A6;color:#2A1C08;background:linear-gradient(180deg,#EFCA7B,#C8952F);font-weight:700}
 .rt-i.cur b{color:#4A3410}
 .rt-sep{flex:0 0 auto;align-self:center;width:9px;height:1px;background:#4C3A1D}
-.jr-credit{text-align:center;font-size:9.5px;color:#6E5A33}
+.jr-credit{text-align:center;font-size:12px;color:#BCA470}
 .jr-toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:rgba(24,16,8,.95);border:1px solid #6B5228;color:#F3E3C3;padding:8px 14px;border-radius:11px;font-size:12.5px;z-index:9;max-width:86%;text-align:center}
 
 /* جوه التطبيق: العنوان موجود في شريط التطبيق فوق */
@@ -132,29 +132,29 @@ body[data-scr="play"] .jr-credit{display:none}
 .goal-i .gi-ic{width:18px;height:18px;color:#E8C06A;flex:0 0 auto}
 .goal-i.done .gi-ic{color:#8FD3A4}
 .goal-i .gi-n{display:flex;align-items:baseline;gap:3px;font-size:12px;color:#E8C06A;font-weight:700}
-.goal-i .gi-n i{font-style:normal;font-size:9.5px;color:#8E7442;font-weight:400}
+.goal-i .gi-n i{font-style:normal;font-size:11px;color:#C9AE7C;font-weight:400}
 
 /* ---------- شريط المحطة ---------- */
 .jr-station{display:flex;align-items:center;gap:9px;background:linear-gradient(180deg,#2C2013,#22190F);border:1px solid #6B5228;border-radius:13px;padding:7px 9px}
 .jr-station img{width:40px;height:40px;border-radius:9px;object-fit:cover;border:1px solid #6B5228;flex:0 0 auto}
 .jr-station b{display:block;font-size:13px;color:#F7EAD0}
-.jr-station span{display:block;font-size:10.5px;color:#B99A63}
-.jr-station .st-days{margin-inline-start:auto;font-size:10.5px;color:#E8C06A;border:1px solid #6B5228;border-radius:8px;padding:2px 7px;white-space:nowrap;flex:0 0 auto}
+.jr-station span{display:block;font-size:12px;color:#B99A63}
+.jr-station .st-days{margin-inline-start:auto;font-size:12px;color:#E8C06A;border:1px solid #6B5228;border-radius:8px;padding:2px 7px;white-space:nowrap;flex:0 0 auto}
 
 /* ---------- النقاط والمضاعف ---------- */
 .jr-score{display:grid;grid-template-columns:repeat(3,1fr);background:linear-gradient(180deg,#2C2013,#22190F);border:1px solid #6B5228;border-radius:12px;padding:5px 4px}
-.sc-i{display:flex;flex-direction:column;align-items:center;border-left:1px solid rgba(232,192,106,.14)}
+.sc-i{display:flex;flex-direction:column;align-items:center;border-left:1px solid rgba(232,192,106,.14);padding:2px 6px}
 .sc-i:last-child{border-left:0}
-.sc-i span{font-size:9.5px;color:#B99A63}
+.sc-i span{font-size:11px;color:#B99A63}
 .sc-i b{font-size:14px;color:#F7EAD0;line-height:1.25}
-.sc-i b.hot{color:#F0B44A;text-shadow:0 0 10px rgba(240,180,74,.6)}
+.sc-i b.hot{color:#F0B44A}
 
 #scrMap{justify-content:center}
 #scrMap .jr-map{margin-bottom:2px}
 
 /* ---------- معلومات أكتر ---------- */
 .jr-hero[data-lm],.jr-lm[data-lm]{cursor:pointer}
-.lm-more{display:inline-block;margin-top:5px;font-style:normal;font-size:10.5px;color:#7A4E10;background:rgba(255,255,255,.5);border:1px solid #C9A76A;border-radius:8px;padding:1px 7px}
+.lm-more{display:inline-block;margin-top:5px;font-style:normal;font-size:12px;color:#7A4E10;background:rgba(255,255,255,.5);border:1px solid #C9A76A;border-radius:8px;padding:1px 7px}
 .lm-more-sm{align-self:flex-end;margin-top:0;flex:0 0 auto}
 .lm-ov{position:fixed;inset:0;z-index:20;background:rgba(6,4,2,.84);display:flex;align-items:flex-end;justify-content:center;padding:10px}
 .lm-sheet{position:relative;width:100%;max-width:520px;max-height:88vh;overflow:auto;background:linear-gradient(180deg,#F9EDD4,#EFDCB6);border:1px solid #B89456;border-radius:16px;color:#3A2A12;box-shadow:0 10px 30px rgba(0,0,0,.5)}
@@ -174,7 +174,7 @@ body[data-scr="play"] .jr-credit{display:none}
 .jr-end p{margin:0;font-size:12.5px;color:#C9A96A;line-height:1.75;max-width:300px}
 .end-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%;margin-top:12px}
 .end-stats div{background:#1B1409;border:1px solid #4C3A1D;border-radius:11px;padding:7px 4px}
-.end-stats span{display:block;font-size:9.5px;color:#B99A63}
+.end-stats span{display:block;font-size:11px;color:#B99A63}
 .end-stats b{font-size:15px;color:#F7EAD0}
 #scrEnd .jr-actions{margin-top:0}
 .end-badge svg{width:64px;height:64px;display:block;color:#E8C06A}
