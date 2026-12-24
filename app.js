@@ -74,7 +74,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '197';
+const APP_V = '198';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -192,7 +192,28 @@ const BRAND = '#2563EB';
 const COLS = ['#2563EB', '#1D4ED8', '#0369A1', '#075985', '#0EA5E9', '#475569'];
 /* ألوان النسخة القديمة (أزرق/بنفسجي) — أي وكيل محفوظ بيها بيتحوّل للنيل */
 const LEGACY_COLS = ['#3B82F6', '#8B5CF6', '#16A34A', '#D97706', '#DC2626', '#0891B2', '#DB2777', '#0F766E', '#0E7490', '#115E59', '#15803D', '#7C3AED'];
-let formLook = { av: '', col: '', shape: '', eyes: '' };
+let formLook = { av: '', col: '', shape: '', eyes: '', charId: 0, gender: '' };
+let charTab = 'm';
+function charIdOf(a) {
+  if (a && a.charId) return Number(a.charId);
+  let h = 0; const nm = String((a && a.name) || '');
+  for (let i = 0; i < nm.length; i++) h = (h * 31 + nm.codePointAt(i)) | 0;
+  return (Math.abs(h) % 20) + 1;
+}
+function charMeta() { return (window.MonoCharsMeta || []).slice(); }
+function charButtons() {
+  const list = charMeta().filter(m => (charTab === 'f' ? m.i > 10 : m.i <= 10));
+  return list.map(m => `<button type="button" class="cbtn${m.i === formLook.charId ? ' on' : ''}" data-act="pickChar" data-v="${m.i}" title="${esc(m.cap)}">${m.i}</button>`).join('');
+}
+function charNote() {
+  const m = charMeta().find(x => x.i === formLook.charId);
+  if (!m) return 'الشكل الافتراضي بيتحدد من اسم الوكيل.';
+  return m.i + ' — ' + (m.g === 'ست' ? 'ست' : 'رجل') + ' · ' + m.cap;
+}
+function paintCharPrev() {
+  const cv = document.getElementById('charPrev');
+  if (cv && window.MonoOffice && MonoOffice.previewChar) MonoOffice.previewChar(cv, formLook.charId || 1);
+}
 
 /* شكل الوكيل: شكل + عينين + لون (زي Cue). الإيموجي باقي كبديل لأي وكيل قديم. */
 const SHAPES = [
@@ -1040,7 +1061,8 @@ function vSettings() {
 /* ---------- نماذج ---------- */
 function agentForm(a) {
   a = a || { name: '', role: '', instructions: '' };
-  formLook = { av: a.av || '', col: colorOf(a), shape: shapeOf(a) || 'circle', eyes: eyesOf(a) || 'relaxed' };
+  formLook = { av: a.av || '', col: colorOf(a), shape: shapeOf(a) || 'circle', eyes: eyesOf(a) || 'relaxed', charId: charIdOf(a), gender: (a.gender || '') };
+  charTab = formLook.charId > 10 ? 'f' : 'm';
   const pitch = a.pitch ? Number(a.pitch) : 1;
   const vcAll = vCounts();
   openSheet(`<h2>${a.id ? 'تعديل وكيل' : 'وكيل جديد'}</h2>
@@ -1052,6 +1074,16 @@ function agentForm(a) {
     <div class="chips" id="fEyes">${EYES.map(x => `<button type="button" class="chip ey-chip${x[0] === formLook.eyes ? ' on' : ''}" data-act="pickEyes" data-v="${x[0]}" title="${esc(x[1])}" aria-label="${esc(x[1])}">${eyeThumb(x[0])}<span>${esc(x[1])}</span></button>`).join('')}</div>
     <label>اللون</label>
     <div class="chips" id="fCol">${COLS.map(c => `<button type="button" class="sw${c === formLook.col ? ' on' : ''}" data-act="pickCol" data-v="${c}" style="background:${c}" aria-label="لون ${c}"></button>`).join('')}</div>
+    <label>شكل الوكيل في المكتب (3D)</label>
+    <div class="chips" id="fCharTabs" style="margin-bottom:6px">
+      <button type="button" class="chip${charTab === 'm' ? ' on' : ''}" data-act="pickCharTab" data-v="m">رجالة</button>
+      <button type="button" class="chip${charTab === 'f' ? ' on' : ''}" data-act="pickCharTab" data-v="f">ستات</button>
+    </div>
+    <div class="charpick">
+      <canvas id="charPrev" width="150" height="150" aria-label="معاينة شكل الوكيل"></canvas>
+      <div class="chargrid" id="fCharGrid">${charButtons()}</div>
+    </div>
+    <p class="muted" id="charNote" style="margin:4px 0 0">${charNote()}</p>
     <label>إيموجي جنب الاسم (اختياري)</label>
     <div class="chips" id="fAv"><button type="button" class="chip av-chip${formLook.av === '' ? ' on' : ''}" data-act="pickAv" data-v="">بدون</button>${LOOKS.map(e => `<button type="button" class="chip av-chip${e === formLook.av ? ' on' : ''}" data-act="pickAv" data-v="${e}">${e}</button>`).join('')}</div>
     <label>التخصص</label><input id="fRole" value="${esc(a.role)}" placeholder="مثلاً: كتابة إعلانات">
@@ -1070,6 +1102,7 @@ function agentForm(a) {
     <label>التعليمات (الدور)</label><textarea id="fIns" style="min-height:150px" placeholder="إنت مين، بتشتغل إزاي، إيه الممنوع، شكل المخرج...">${esc(a.instructions)}</textarea>
     <div class="row" style="margin-top:14px"><button class="primary" data-act="saveAgent" data-id="${a.id || ''}">حفظ</button><button data-act="close">إلغاء</button>${a.id ? '<button class="danger" data-act="delAgent" data-id="' + a.id + '">حذف</button>' : ''}</div>`);
   watchVoices();   /* دايماً: لازم نجيب أصوات Gemini حتى لو أصوات الجهاز موجودة */
+  setTimeout(paintCharPrev, 80);
 }
 function taskForm(t, agentId) {
   if (!pagents().length) return toast('أضف وكيل الأول');
@@ -2413,13 +2446,15 @@ document.addEventListener('click', async e => {
       document.querySelectorAll('#fVoiceList .vrow').forEach(r => r.classList.toggle('on', r.dataset.v === (el.dataset.v || '')));
       break;
     }
+    case 'pickCharTab': { charTab = el.dataset.v === 'f' ? 'f' : 'm'; document.querySelectorAll('#fCharTabs .chip').forEach(b => b.classList.toggle('on', (b.dataset.v === 'f' ? 'f' : 'm') === charTab)); const g = document.getElementById('fCharGrid'); if (g) g.innerHTML = charButtons(); break; }
+    case 'pickChar': { formLook.charId = Number(el.dataset.v) || 1; formLook.gender = formLook.charId > 10 ? 'f' : 'm'; document.querySelectorAll('#fCharGrid .cbtn').forEach(b => b.classList.toggle('on', Number(b.dataset.v) === formLook.charId)); paintCharPrev(); const n = document.getElementById('charNote'); if (n) n.textContent = charNote(); break; }
     case 'pickVSrc': { vFilter = el.dataset.v || 'all'; document.querySelectorAll('#fVSrc .chip').forEach(b => b.classList.toggle('on', b.dataset.v === vFilter)); paintVoiceList(); break; }
     case 'tryVoice': previewVoice(); break;
     case 'addTpl': { const t = TEMPLATES[+el.dataset.i]; S.agents.push({ id: uid(), pid: proj().id, name: t.name, role: t.role, instructions: t.instructions, av: t.av || '', col: t.col || '', voice: '', pitch: 1 }); logEvt('إنشاء وكيل', t.name); save(); render(); toast('اتضاف ' + t.name); break; }
     case 'saveAgent': {
       const name = val('fName').trim(), ins = val('fIns').trim();
       if (!name || !ins) return toast('الاسم والتعليمات مطلوبين');
-      const look = { av: formLook.av || '', col: formLook.col || '', shape: formLook.shape || '', eyes: formLook.eyes || '', voice: val('fVoice') || '', pitch: Number(val('fPitch')) || 1 };
+      const look = { av: formLook.av || '', col: formLook.col || '', shape: formLook.shape || '', eyes: formLook.eyes || '', voice: val('fVoice') || '', pitch: Number(val('fPitch')) || 1, charId: Number(formLook.charId) || 0, gender: formLook.gender || '' };
       if (id) { const a = agent(id); Object.assign(a, look, { name, role: val('fRole'), instructions: ins }); logEvt('تعديل وكيل', name); }
       else { S.agents.push(Object.assign({ id: uid(), pid: proj().id, name, role: val('fRole'), instructions: ins }, look)); logEvt('إنشاء وكيل', name); }
       save(); closeSheet(); render(); break;

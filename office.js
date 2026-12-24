@@ -109,6 +109,21 @@ window.MonoOffice = (function () {
   /* ---------- الغرفة ----------
      مقاس الغرفة والمكتب بيتحسبوا من عدد الوكلاء: وكيل واحد = مكتب صغير دافي،
      وخمسة = غرفة أوسع. كل التفاصيل أشكال بدائية (مفيش موديلات ولا تكتشرات). */
+  /* شكل الوكيل: charId صريح، وإلا شكل ثابت من اسمه (1..20) */
+  function charSpec(a) {
+    if (!window.MonoChars || !mod) return null;
+    try {
+      const L = window.MonoChars(mod);
+      let id = Number(a && a.charId) || 0;
+      if (!id) {
+        let h = 0; const nm = String((a && a.name) || '');
+        for (let i = 0; i < nm.length; i++) h = (h * 31 + nm.codePointAt(i)) | 0;
+        id = (Math.abs(h) % 20) + 1;
+      }
+      return L.byIndex(id);
+    } catch (e) { return null; }
+  }
+
   function buildScene(agents) {
     const C = themeColors();
     const n = Math.max(1, agents.length);
@@ -175,6 +190,7 @@ window.MonoOffice = (function () {
 
     /* الشخصيات */
     chars = [];
+    let specFailed = false;
     labels = [];
     for (let i = 0; i < agents.length; i++) {
       const a = agents[i];
@@ -183,45 +199,41 @@ window.MonoOffice = (function () {
       const pz = -0.5 - 0.25 * (1 - Math.pow(2 * t - 1, 2));
       const col = a.col || PAL[i % PAL.length];
       const g = new mod.Group();
-      g.position.set(px, 0, pz);
+      const spec = charSpec(a);
+      const zOff = spec ? (deskZ - 0.4) : 0;
+      g.position.set(px, 0, pz + zOff);
 
-      /* كرسي */
-      g.add(box(0.6, 0.08, 0.54, C.chair, 0, 0.46, 0.03));
-      g.add(box(0.6, 0.5, 0.08, C.chair, 0, 0.72, -0.25));
-      g.add(cyl(0.05, 0.07, 0.46, C.chair, 0, 0.23, 0.03));
-
-      /* جسم (قميص بلون الوكيل) + كتفين */
-      g.add(box(0.42, 0.5, 0.3, col, 0, 0.87, 0));
-      g.add(box(0.5, 0.12, 0.32, shade(col, -0.15), 0, 1.1, 0));
-
-      /* دراعات ممدودة على المكتب */
-      [-0.24, 0.24].forEach(dx => {
-        const arm = cyl(0.055, 0.055, 0.42, shade(col, -0.08), dx, 0.86, 0.18);
-        arm.rotation.x = 1.15;
-        g.add(arm);
-      });
-
-      /* رقبة + راس + شعر */
-      g.add(cyl(0.06, 0.06, 0.08, C.skin, 0, 1.18, 0));
-      g.add(ball(0.17, C.skin, 0, 1.32, 0));
-      const hair = ball(0.176, C.hair, 0, 1.395, -0.015, 0.5);
-      g.add(hair);
-
-      /* عينين */
-      [-0.065, 0.065].forEach(dx => {
-        const eye = ball(0.028, C.hair, dx, 1.33, 0.155);
-        g.add(eye);
-      });
+      if (spec) {
+        /* شكل من مكتبة الشخصيات (chars.js) — بيرسم كرسيه وقاعدته بنفسه */
+        try { spec.build(g); } catch (e) { specFailed = true; }
+      }
+      if (!spec || specFailed) {
+        /* الشكل القديم كخطة بديلة */
+        g.add(box(0.6, 0.08, 0.54, C.chair, 0, 0.46, 0.03));
+        g.add(box(0.6, 0.5, 0.08, C.chair, 0, 0.72, -0.25));
+        g.add(cyl(0.05, 0.07, 0.46, C.chair, 0, 0.23, 0.03));
+        g.add(box(0.42, 0.5, 0.3, col, 0, 0.87, 0));
+        g.add(box(0.5, 0.12, 0.32, shade(col, -0.15), 0, 1.1, 0));
+        [-0.24, 0.24].forEach(dx => {
+          const arm = cyl(0.055, 0.055, 0.42, shade(col, -0.08), dx, 0.86, 0.18);
+          arm.rotation.x = 1.15;
+          g.add(arm);
+        });
+        g.add(cyl(0.06, 0.06, 0.08, C.skin, 0, 1.18, 0));
+        g.add(ball(0.17, C.skin, 0, 1.32, 0));
+        g.add(ball(0.176, C.hair, 0, 1.395, -0.015, 0.5));
+        [-0.065, 0.065].forEach(dx => { g.add(ball(0.028, C.hair, dx, 1.33, 0.155)); });
+      }
 
       g.userData.agentId = a.id;
       scene.add(g);
-      chars.push({ group: g, id: a.id, name: a.name || '', x: px, z: pz, col: col, lift: agents.length >= 4 ? (i % 3) * 0.22 + 0.3 : 0.42 });
+      chars.push({ group: g, id: a.id, name: a.name || '', x: px, z: pz + zOff, col: col, lib: !!spec && !specFailed, lift: agents.length >= 4 ? (i % 3) * 0.22 + 0.3 : 0.42 });
     }
 
     /* لابتوب قصاد كل وكيل + كوباية على المكتب */
     chars.forEach(c => {
-      scene.add(box(0.4, 0.25, 0.02, C.dark ? '#16222C' : '#37474F', c.x, 0.95, deskZ - 0.1));
-      scene.add(box(0.4, 0.02, 0.18, C.dark ? '#111B23' : '#455A64', c.x, 0.81, deskZ + 0.03));
+      if (!c.lib) scene.add(box(0.4, 0.25, 0.02, C.dark ? '#16222C' : '#37474F', c.x, 0.95, deskZ - 0.1));
+      if (!c.lib) scene.add(box(0.4, 0.02, 0.18, C.dark ? '#111B23' : '#455A64', c.x, 0.81, deskZ + 0.03));
       const sh = flatRect(0.62, 0.62, 0x000000, c.x, 0.02, c.z + 0.12, C.shadow);
       sh.renderOrder = 1;
       scene.add(sh);
@@ -246,6 +258,33 @@ window.MonoOffice = (function () {
     baseDist = 0;
     dirty = true;
     paintNote();
+  }
+
+  /* معاينة واحدة للشكل في شاشة الاختيار — context واحد بس في أي وقت */
+  let pv = null;
+  function previewChar(cv, id) {
+    if (!cv) return;
+    loadThree().then(() => {
+      const spec = (window.MonoChars && mod) ? window.MonoChars(mod).byIndex(id) : null;
+      if (!spec) return;
+      if (pv && pv.canvas !== cv) { try { pv.dispose(); } catch (e) {} pv = null; }
+      try {
+        const r = (pv && pv.canvas === cv) ? pv.r : new mod.WebGLRenderer({ canvas: cv, antialias: true });
+        r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        r.setSize(cv.width, cv.height, false);
+        const sc = new mod.Scene();
+        const dark = isDark();
+        sc.background = new mod.Color(dark ? '#0B1520' : '#F1EFE9');
+        sc.add(new mod.HemisphereLight(dark ? 0xC9D8E4 : 0xFFF6E8, dark ? 0x1A1410 : 0xB9A98C, dark ? 1.5 : 1.15));
+        const sun = new mod.DirectionalLight(dark ? 0xBFD4E6 : 0xFFF1D6, 1.0);
+        sun.position.set(1.8, 4.2, 2.6); sc.add(sun);
+        const g = new mod.Group(); spec.build(g); sc.add(g);
+        const cam = new mod.PerspectiveCamera(34, cv.width / cv.height, 0.1, 40);
+        cam.position.set(0.30, 1.22, 1.85); cam.lookAt(0, 1.02, 0.15);
+        r.render(sc, cam);
+        pv = { r: r, canvas: cv, dispose: function () { try { r.dispose(); } catch (e) {} try { r.forceContextLoss(); } catch (e) {} } };
+      } catch (e) {}
+    }).catch(() => {});
   }
 
   function openAgent(id) {
@@ -537,6 +576,7 @@ window.MonoOffice = (function () {
   }
 
   return {
+    previewChar: previewChar,
     afterRender: afterRender,
     demo: demo,
     stats: () => ({ fps: fps, ms: msAvg, running: running, reduce: reduce, chars: chars.length, calls: renderer ? renderer.info.render.calls : 0, tris: renderer ? renderer.info.render.triangles : 0, err: loadErr })

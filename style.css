@@ -32,7 +32,7 @@
 
 :root{
   /* لوحة «نيل ورمل»: أخضر نيل غامق + نحاسي دافي — بدل تدرّج الأزرق/البنفسجي */
-  --blue:#2563EB; --purple:#1D4ED8; --navy:#0B1512; --ink:#0E1A17;
+  --teal:#0F766E; --teal-d:#0D5F59; --blue:#2563EB; --purple:#1D4ED8; --navy:#0B1512; --ink:#0E1A17;
   --bg:#F6F7F4; --card:#FFFFFF; --text:#12201C; --muted:#5C6B66; --line:#E2E5DE;
   --ok:#15803D; --warn:#B45309; --bad:#B91C1C;
   --grad:#2563EB;   /* لون واحد مسطّح — مفيش تدرّج */
@@ -62,7 +62,7 @@ html,body{margin:0}
 body{background:var(--bg);color:var(--text);font-family:"Cairo","Tajawal",system-ui,-apple-system,"Segoe UI",Tahoma,"Noto Naskh Arabic","Noto Sans Arabic",Arial,sans-serif;line-height:1.7;padding-bottom:76px;-webkit-text-size-adjust:100%}
 .top{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:var(--card);border-bottom:1px solid var(--line);overflow:hidden}
 .brand{display:flex;align-items:center;gap:8px;font-size:18px}
-.logo{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--grad);color:#fff;font-weight:700}
+.logo{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--teal);color:#fff;font-weight:700}
 .top-actions{display:flex;gap:6px;align-items:center;min-width:0;overflow:hidden}
 select,input,textarea,button{font:inherit;color:inherit}
 select,input,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
@@ -226,7 +226,7 @@ input[type=range]{accent-color:var(--blue)}
 .call-live.hidden{display:none}
 .call-type{margin-top:8px}
 .call-bar{display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:10px}
-.call-mic{width:78px;height:78px;border-radius:50%;border:0;background:var(--grad);color:#fff;font-size:30px;
+.call-mic{width:78px;height:78px;border-radius:50%;border:0;background:var(--teal);color:#fff;font-size:30px;
   display:grid;place-items:center;box-shadow:0 6px 18px rgba(0,0,0,.22)}
 .call-mic.on{animation:callpulse 1.2s infinite}
 .call-mic.think{opacity:.55}
@@ -239,7 +239,7 @@ input[type=range]{accent-color:var(--blue)}
 .name-row{display:flex;align-items:center;gap:8px;flex-wrap:nowrap}
 .name-row h3{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 @media (max-width:430px){.name-row h3{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.3;word-break:break-word}}
-.call-btn{flex:0 0 auto;width:30px;height:30px;padding:0;border:0;border-radius:50%;background:var(--grad);color:#fff;
+.call-btn{flex:0 0 auto;width:30px;height:30px;padding:0;border:0;border-radius:50%;background:var(--teal);color:#fff;
   font-size:15px;line-height:1;display:grid;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.18)}
 .call-btn:active{transform:scale(.94)}
 
@@ -299,7 +299,7 @@ input[type=range]{accent-color:var(--blue)}
 /* ---------- فقاعة مكالمة في المحادثة ---------- */
 .callb{align-self:center;display:inline-flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);
   color:var(--muted);font-size:13.5px;border-radius:99px;padding:6px 12px}
-.callb-ico{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--grad);color:#fff}
+.callb-ico{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--teal);color:#fff}
 .typing{display:inline-flex;gap:5px;align-items:center;font-size:13px;color:var(--muted)}
 .typing span{display:none}
 .typing::after{content:"بيكتب…"}
@@ -720,3 +720,13 @@ body.dark .fb-acct .fb-mail{color:#dfe4f2}
 @media (max-width:430px){.tabs button{font-size:11px;padding:12px 1px}}
 .office-lbl{max-width:96px;overflow:hidden;text-overflow:ellipsis;font-size:10px}
 .office-lbl.sm{font-size:9px;padding:1px 6px;max-width:78px}
+
+/* ---------- اختيار شكل الوكيل (3D) ---------- */
+.charpick{display:flex;gap:10px;align-items:flex-start;margin:2px 0 0}
+.charpick canvas{width:110px;height:110px;border-radius:12px;background:#F1EFE9;border:1px solid #DBD5C9;flex:0 0 auto}
+.chargrid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;flex:1}
+.cbtn{font:inherit;font-size:12px;font-weight:700;padding:7px 0;border-radius:10px;border:1px solid #D6DEE8;background:#F4F7FB;color:#31527A;cursor:pointer}
+.cbtn.on{background:#2563EB;color:#fff;border-color:#2563EB}
+[data-theme="dark"] .charpick canvas{background:#0B1520;border-color:#243040}
+[data-theme="dark"] .cbtn{background:#16222C;border-color:#243040;color:#BFD4E6}
+[data-theme="dark"] .cbtn.on{background:#2563EB;color:#fff;border-color:#2563EB}
