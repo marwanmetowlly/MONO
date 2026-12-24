@@ -80,13 +80,12 @@ window.MonoMarket = (function () {
   }
 
   /* فتح اللينك اللي اتلزق بس (مش بحث). لو الموقع منع القراءة → نطلب نص أو سكرين شوت. */
+  /* فتح اللينك بيعدي على سيرفر MONO (/app/webread) — بحدود وحماية، والتوكن بتاع الحساب */
   async function fetchLink(url) {
-    const proxied = 'https://api.allorigins.win/raw?url=' + encodeURIComponent(url);
-    const r = await fetch(proxied, { cache: 'no-store' });
-    if (!r.ok) throw new Error('open ' + r.status);
-    const raw = await r.text();
-    const txt = htmlToText(raw);
-    if (!txt || txt.length < 120) throw new Error('empty');
+    if (typeof srvWebRead !== 'function') throw new Error('no_reader');
+    const d = await srvWebRead(url);
+    const txt = String((d && d.text) || '');
+    if (!d || !d.ok || txt.trim().length < 80) throw new Error('empty');
     return txt.slice(0, MAXTXT);
   }
 
@@ -162,7 +161,7 @@ window.MonoMarket = (function () {
         catch (e) { body = ''; }
         if (!body) {
           busy = false;
-          say('الموقع ده مش بيسمح بالقراءة من برّه (إنستجرام وفيسبوك كده). الزق نص المنشور أو ارفع سكرين شوت.');
+          say('مقدرتش أفتح اللينك ده (إنستجرام وفيسبوك بيمنعوا القراءة عادة). الزق نص المنشور أو ارفع سكرين شوت.');
           render(); return;
         }
       }
