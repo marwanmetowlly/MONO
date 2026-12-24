@@ -72,6 +72,12 @@ window.MonoFable = (function () {
     throw lastErr || new Error('no model answered');
   }
 
+  /* لو الموديل رجّع الكانون أو أي كلام قبل ملف الحلقة، بنقطع من أول "# EPISODE" */
+  function cutEp(t) {
+    const i = String(t || '').indexOf('# EPISODE');
+    return i > 0 ? String(t).slice(i).trim() : String(t || '').trim();
+  }
+
   function say(t) { msg = t; const el = document.getElementById('fbMsg'); if (el) el.textContent = t; }
 
   function outHTML(row) {
@@ -148,11 +154,12 @@ window.MonoFable = (function () {
         '\n\nUse only the characters, props and rules in the canon below. Write the full file in English, in the exact structure from your instructions, with no text before or after it.';
       say('بيكتب الحلقة…');
       const first = await callBest(s.ep, user + '\n\n=== CANON ===\n' + s.canon, CALL_MS);
-      let out = first.out, model = first.model;
+      let out = cutEp(first.out), model = first.model;
       try {
         say('بيراجع الكانون… خطوة أخيرة');
         const fixed = await callBest(s.rev, '=== CANON ===\n' + s.canon + '\n\n=== EPISODE FILE ===\n' + out, CALL_MS);
-        if (fixed.out && fixed.out.length > out.length * 0.5) { out = fixed.out; model = fixed.model + ' + canon'; }
+        const fx = cutEp(fixed.out);
+        if (fx && fx.length > out.length * 0.5) { out = fx; model = fixed.model + ' + canon'; }
       } catch (e) {}
       const row = { id: uid(), at: Date.now(), topic: idea + (chap ? ' — ' + chap : ''), notes: chars, model: model, output: out };
       const all = rows(); all.unshift(row); setRows(all);
