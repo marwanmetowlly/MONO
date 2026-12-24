@@ -8,12 +8,13 @@
 window.MonoMarket = (function () {
   const STORE = 'mono_market_v1';
   const SKILL = 'skills/market-paste.md';
+  const EDITOR = 'skills/market-paste-editor.md';
   const P = 'mk';
   const MODELS = ['gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash'];
   const MS = 75000;
   const MAXTXT = 14000;
 
-  let skill = '', busy = false, msg = '', curId = '', hydrated = false, shot = null, linkNote = '';
+  let skill = '', editorText = '', busy = false, msg = '', curId = '', hydrated = false, shot = null, linkNote = '';
 
   function rows() { try { const a = JSON.parse(localStorage.getItem(STORE) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
   function setRows(a) { try { localStorage.setItem(STORE, JSON.stringify(a.slice(0, 40))); } catch (e) {} }
@@ -29,6 +30,16 @@ window.MonoMarket = (function () {
     } catch (e) {}
     if (!skill) skill = 'إنت بتحلل إعلان أو عرض من اللي اتلزق بس. المخرج: الزاوية، الجمهور، العرض، نقط الضعف، ناقص. أي رقم أو معلومة مش في اللي اتلزق اكتب «ناقص». ممنوع تخمين أرقام المنافس أو الكلام عن السوق من برّه المنشور.';
     return skill;
+  }
+
+  async function loadEditor() {
+    if (editorText) return editorText;
+    try {
+      const r = await fetch(EDITOR + '?v=' + (window.__IV || '0'), { cache: 'no-cache' });
+      if (r.ok) { const t = await r.text(); if (t && t.trim().length > 100) editorText = t; }
+    } catch (e) {}
+    if (!editorText) editorText = 'إنت مراجع إملاء. صحّح الإملاء والترقيم بس. ممنوع تغيّر أي رقم أو تشيل «ناقص» أو تحذف/تضيف سطر. رجّع النص كامل بس.';
+    return editorText;
   }
 
   async function callTimed(sys, user, media, model) {
@@ -162,12 +173,19 @@ window.MonoMarket = (function () {
       const media = shot ? [{ inlineData: { mimeType: shot.mime, data: shot.data } }] : null;
       say('بيحلل… من ١٠ لـ ٣٠ ثانية'); render();
       const res = await callBest(sys, user, media);
+      let out = res.out, model = res.model;
+      try {
+        say('مراجعة إملاء… خطوة أخيرة');
+        const ed = await loadEditor();
+        const fixed = await callBest(ed, 'التحليل اللي عايز تراجعه:\n\n' + out);
+        if (fixed.out && fixed.out.length > out.length * 0.7) { out = fixed.out; model = fixed.model + ' + مراجع'; }
+      } catch (e) {}
       const head = body ? body.replace(/\s+/g, ' ').slice(0, 70) : 'سكرين شوت';
-      const row = { id: uid(), at: Date.now(), topic: head, model: res.model, output: res.out, source: source, link: link };
+      const row = { id: uid(), at: Date.now(), topic: head, model: model, output: out, source: source, link: link };
       const all = rows(); all.unshift(row); setRows(all);
       curId = row.id;
       if (window.MonoFBMarket) { try { window.MonoFBMarket.save(row); } catch (e) {} }
-      busy = false; say('خلص — ' + Math.round(res.out.length / 100) / 10 + 'k حرف');
+      busy = false; say('خلص — ' + Math.round(out.length / 100) / 10 + 'k حرف');
       render();
       const c = document.getElementById(P + 'OutCard'); if (c) c.scrollIntoView({ block: 'start' });
     } catch (e) {
