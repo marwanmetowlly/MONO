@@ -16,7 +16,7 @@ const TEMPLATES = [
 
 const GREETING = 'أزيك يا مارو، تحب نعمل إيه انهارده؟';
 /* الأدوات اللي ممكن وكيل يتربط بيها: تاب في التطبيق + اسم الأداة */
-const TOOL_LABEL = { week: 'وكيل الأسبوع', fable: 'وكيل الحلقة', pub: 'وكيل النشر', stats: 'وكيل التحليل' };
+const TOOL_LABEL = { week: 'وكيل الأسبوع', fable: 'وكيل الحلقة', pub: 'وكيل النشر', stats: 'وكيل التحليل', nums: 'وكيل الأرقام' };
 /* الوكيل اللي فتح الصفحة: سطر يظهر فوق، وسطر يتبعت مع الطلب */
 window.toolPreLine = function (tool) {
   const p = window.__toolPrefill;
@@ -64,8 +64,8 @@ function migrate(s) {
    بيشتغل مرة واحدة: في مشروع Fable Forge بيسيب وكيل حلقة واحد + Julio للتحليل + Alfredo للنشر،
    بيشيل Alex/Leonardo/Diego (شغلهم كله بقى جوه أداة واحدة)، وبيثبّت ربط كل وكيل بأداته. */
 function migrateTools(s) {
-  if ((s.toolsV || 0) >= 206) return s;
-  s.toolsV = 206;
+  if ((s.toolsV || 0) >= 208) return s;
+  s.toolsV = 208;
   const clean = v => String(v || '').trim().toLowerCase();
   const mk = (pid, name, role, ins, av, col, tool) => ({ id: uid(), pid: pid, name: name, role: role, instructions: ins, av: av, col: col, voice: '', pitch: 1, tool: tool });
   (s.projects || []).forEach(p => {
@@ -88,6 +88,8 @@ function migrateTools(s) {
     (s.agents || []).forEach(a => {
       if (a.pid !== p.id) return;
       if (/وكيل الأسبوع|week agent/i.test(String(a.name || ''))) a.tool = 'week';
+      /* Marketing Contentory: الاستراتيجي (مراد) بيشتغل بأداة وكيل الأسبوع */
+      if (/contentory/i.test(String(p.name || '')) && (/مراد/.test(String(a.name || '')) || /استراتيج/i.test(String(a.role || '')))) a.tool = 'week';
     });
   });
   return s;
@@ -121,7 +123,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '207';
+const APP_V = '208';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -977,6 +979,7 @@ function render() {
   if (!v && S.tab === 'fable' && window.MonoFable) v = window.MonoFable.page;
   if (!v && S.tab === 'pub' && window.MonoPub) v = window.MonoPub.pubPage;
   if (!v && S.tab === 'stats' && window.MonoPub) v = window.MonoPub.statsPage;
+  if (!v && S.tab === 'nums' && window.MonoNums) v = window.MonoNums.page;
   $('#view').innerHTML = (v || vHome)();
   EYE_RIG.kick();   // العيون بتبدأ تتحرك في أي شاشة فيها أفاتار
   if (window.MonoGames) window.MonoGames.afterRender(S.tab);
@@ -984,6 +987,7 @@ function render() {
   if (window.MonoWeek) window.MonoWeek.afterRender(S.tab);
   if (window.MonoFable) window.MonoFable.afterRender(S.tab);
   if (window.MonoPub) window.MonoPub.afterRender(S.tab);
+  if (window.MonoNums) window.MonoNums.afterRender(S.tab);
   if (typeof cvMaybeSync === 'function') { try { cvMaybeSync(S.tab === 'settings'); } catch (e) {} }
   if (typeof arMaybeSync === 'function' && S.tab === 'settings') { try { arMaybeSync(); } catch (e) {} }
 }
@@ -1020,6 +1024,11 @@ function vHome() {
     <div class="row between"><h3>وكيل التحليل</h3><span class="badge">Fable Forge</span></div>
     <p class="muted" style="margin-top:6px">أرقام الحلقة (أو سكرين شوت) → تشخيص + ٣ قرارات للحلقة الجاية، كل قرار مربوط برقم.</p>
     <button class="primary" data-act="tab" data-v="stats">افتح وكيل التحليل</button>
+  </div>
+  <div class="card">
+    <div class="row between"><h3>وكيل أرقام المنشورات</h3><span class="badge">Contentory</span></div>
+    <p class="muted" style="margin-top:6px">أرقام الأسبوع (وصول، تفاعل، حفظ، زيارات، متابعين، رسايل) → تشخيص و٣ قرارات، كل قرار مربوط برقم.</p>
+    <button class="primary" data-act="tab" data-v="nums">افتح وكيل الأرقام</button>
   </div>
   <div class="grid">
     <div class="card stat"><b>${pagents().length}</b><span class="muted">وكيل</span></div>

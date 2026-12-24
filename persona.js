@@ -155,7 +155,8 @@ const TOOL_SKILLS = {
   fable: ['skills/fable-episode.md', 'skills/fable-canon.md'],
   pub: ['skills/fable-publish.md'],
   stats: ['skills/fable-analytics.md'],
-  week: ['skills/week-agent.md']
+  week: ['skills/week-agent.md'],
+  nums: ['skills/content-numbers.md']
 };
 const SKILL_CACHE = {};
 async function toolSkillText(tool) {

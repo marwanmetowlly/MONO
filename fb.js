@@ -965,3 +965,4 @@ function fbStatsList() { return fbRowList('fablestats'); }
 function fbStatsDel(id) { return fbRowDel('fablestats', id); }
 window.MonoFBPub = { save: fbPubSave, list: fbPubList, del: fbPubDel };
 window.MonoFBStats = { save: fbStatsSave, list: fbStatsList, del: fbStatsDel };
+window.MonoFBNums = { save: r => fbRowSave('contentnums', r), list: () => fbRowList('contentnums'), del: id => fbRowDel('contentnums', id) };
