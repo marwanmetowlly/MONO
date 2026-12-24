@@ -14,6 +14,11 @@ window.MonoWeek = (function () {
   const STORE = 'mono_week_v1';
   const SKILL_URL = 'skills/week-agent.md';
   const KEEP = 40;
+  const EDITOR_URL = 'skills/week-agent-editor.md';
+  /* موديلات مجانية بترتيب الأولوية — لو واحد علّق أو فشل بننزل للتالي */
+  const MODELS = ['gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash'];
+  const CALL_MS = 75000;      /* أي نداء يعلّق أكتر من كده يتقطع، مفيش جولة تفضل معلقة */
+  const EDIT_MS = 75000;
 
   /* نسخة احتياطية قصيرة — لو ملف المهارة مش متاح */
   const FALLBACK = [
@@ -26,7 +31,7 @@ window.MonoWeek = (function () {
     'مفيش كلام سياسي؛ ممنوع الـAI tells (مش X لكن Y، سؤال بيجاوب نفسه، «الحقيقة هي»، شرطة طويلة، بروكري).'
   ].join(' ');
 
-  let skillText = '';
+  let skillText = '', editorText = '';
   let busy = false;
   let msg = '';
   let curId = '';
@@ -56,6 +61,46 @@ window.MonoWeek = (function () {
     } catch (e) {}
     if (!skillText) skillText = FALLBACK;
     return skillText;
+  }
+
+  async function loadEditor() {
+    if (editorText) return editorText;
+    try {
+      const r = await fetch(EDITOR_URL + '?v=' + (window.__IV || '0'), { cache: 'no-cache' });
+      if (r.ok) {
+        const t = await r.text();
+        if (t && t.length > 300) editorText = t;
+      }
+    } catch (e) {}
+    if (!editorText) editorText = 'إنت محرر. رجّع نفس الملف بس بعد إصلاح: أي جملة «مش X، Y» تخليها جملة واحدة، شيل «بس» المكررة، خلي كل بوست ٤–٦ فقرات كل فقرة جملتين، كل بوست ينتهي بسؤال، شيل أي رقم أو [محتاج …]، وصحّح الإملاء.';
+    return editorText;
+  }
+
+  /* نداء بموديل محدد ومهلة — بيرجع النص أو يرمي */
+  async function callTimed(sys, user, model, ms) {
+    const prev = (S && S.settings) ? S.settings.model : '';
+    let timer = 0;
+    try {
+      if (S && S.settings) S.settings.model = model;
+      const call = callLLM(sys, user);
+      const timeout = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('الموديل ' + model + ' عدّى ' + Math.round(ms / 1000) + ' ثانية من غير رد')), ms); });
+      return await Promise.race([call, timeout]);
+    } finally {
+      clearTimeout(timer);
+      if (S && S.settings) S.settings.model = prev;
+    }
+  }
+
+  /* بيجرب الموديلات بالترتيب، وأول واحد بيرد بنستخدمه */
+  async function callBest(sys, user, ms) {
+    let lastErr = null;
+    for (const m of MODELS) {
+      try {
+        const out = await callTimed(sys, user, m, ms);
+        if (out && out.trim()) return { out: out.trim(), model: m };
+      } catch (e) { lastErr = e; }
+    }
+    throw lastErr || new Error('مفيش موديل رد');
   }
 
   function say(t) { msg = t; const el = document.getElementById('wkMsg'); if (el) el.textContent = t; }
@@ -132,8 +177,17 @@ window.MonoWeek = (function () {
       const today = new Date().toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' });
       const user = 'الموضوع: ' + topic + (notes ? '\nملاحظات من مروان: ' + notes : '') +
         '\n\nالنهارده: ' + today + '\nاكتب الملف كامل بالترتيب اللي في التعليمات، من غير أي كلام قبله أو بعده.';
-      const model = (S && S.settings && S.settings.model) || 'gemini-3.5-flash-lite';
-      const out = await callLLM(sys, user);
+      say('بيكتب… من ١٠ لـ ٣٠ ثانية');
+      const first = await callBest(sys, user, CALL_MS);
+      let out = first.out, model = first.model;
+      /* محرر تاني: نفس الملف بيتنضف ميكانيكيًا قبل ما يتسلّم */
+      try {
+        say('بيحرر… خطوة أخيرة');
+        const ed = await loadEditor();
+        const eUser = 'الموضوع: ' + topic + '\n\nالملف اللي عايز تحرره:\n\n' + out;
+        const fixed = await callBest(ed, eUser, EDIT_MS);
+        if (fixed.out && fixed.out.length > out.length * 0.5) { out = fixed.out; model = fixed.model + ' + محرر'; }
+      } catch (e) { /* لو المحرر فشل، بنسلّم الملف الأول زي ما هو */ }
       const row = { id: uid(), at: Date.now(), topic: topic, notes: notes, model: model, output: out };
       const all = rows(); all.unshift(row); setRows(all);
       curId = row.id;
@@ -144,6 +198,8 @@ window.MonoWeek = (function () {
     } catch (e) {
       busy = false; say('فشل: ' + ((e && e.message) || e));
       render();
+    } finally {
+      if (busy) { busy = false; render(); }   /* مفيش جولة تفضل معلقة تقفل الصفحة */
     }
   }
 
