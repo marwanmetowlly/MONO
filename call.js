@@ -517,7 +517,7 @@ function callHTML(a) {
   </div>
 
   <div class="vc-stage">
-    <div class="vc-av" id="vcAv">${avHTML(a, 116)}</div>
+    <div class="vc-av" id="vcAv">${avHTML(Object.assign({}, a, { col: "#0F766E" }), 116)}</div>
     <div class="vc-name">${esc(a.name)}</div>
     <div class="vc-pill" id="vcPill"><i></i><span id="callStatus">بنجهّز المايك…</span></div>
   </div>
