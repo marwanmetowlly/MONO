@@ -882,3 +882,40 @@ async function fbWeekDel(id) {
   } catch (e) { return false; }
 }
 window.MonoFBWeek = { save: fbWeekSave, list: fbWeekList, del: fbWeekDel };
+
+/* ---------- صفوف «وكيل الحلقة» في فايرستور: users/{uid}/fableagent/{id} ---------- */
+async function fbFableSave(row) {
+  try {
+    if (!row || !row.id) return false;
+    if (!(await fbLoad())) return false;
+    const uid = await fbUid(); if (!uid) return false;
+    const { doc, setDoc } = fbM.db;
+    await setDoc(doc(fbDb, 'users/' + uid + '/fableagent/' + String(row.id)), {
+      id: String(row.id), at: Number(row.at) || Date.now(),
+      topic: String(row.topic || ''), notes: String(row.notes || ''),
+      model: String(row.model || ''), output: String(row.output || '')
+    });
+    return true;
+  } catch (e) { return false; }
+}
+async function fbFableList() {
+  try {
+    if (!(await fbLoad())) return [];
+    const uid = await fbUid(); if (!uid) return [];
+    const { collection, getDocs } = fbM.db;
+    const snap = await getDocs(collection(fbDb, 'users/' + uid + '/fableagent'));
+    const out = []; snap.forEach(d => out.push(d.data()));
+    return out.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+  } catch (e) { return []; }
+}
+async function fbFableDel(id) {
+  try {
+    if (!id) return false;
+    if (!(await fbLoad())) return false;
+    const uid = await fbUid(); if (!uid) return false;
+    const { doc, deleteDoc } = fbM.db;
+    await deleteDoc(doc(fbDb, 'users/' + uid + '/fableagent/' + String(id)));
+    return true;
+  } catch (e) { return false; }
+}
+window.MonoFBFable = { save: fbFableSave, list: fbFableList, del: fbFableDel };

@@ -74,7 +74,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '203';
+const APP_V = '204';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -927,11 +927,13 @@ function render() {
   ps.innerHTML = S.projects.map(p => `<option value="${p.id}" ${p.id === S.cur ? 'selected' : ''}>${esc(p.name)}</option>`).join('') + '<option value="__new">+ مشروع جديد</option>';
   let v = { home: vHome, agents: vAgents, tasks: vTasks, log: vLog, games: vGames, office: vOffice, settings: vSettings }[S.tab];
   if (!v && S.tab === 'week' && window.MonoWeek) v = window.MonoWeek.page;
+  if (!v && S.tab === 'fable' && window.MonoFable) v = window.MonoFable.page;
   $('#view').innerHTML = (v || vHome)();
   EYE_RIG.kick();   // العيون بتبدأ تتحرك في أي شاشة فيها أفاتار
   if (window.MonoGames) window.MonoGames.afterRender(S.tab);
   if (window.MonoOffice) window.MonoOffice.afterRender(S.tab);
   if (window.MonoWeek) window.MonoWeek.afterRender(S.tab);
+  if (window.MonoFable) window.MonoFable.afterRender(S.tab);
   if (typeof cvMaybeSync === 'function') { try { cvMaybeSync(S.tab === 'settings'); } catch (e) {} }
   if (typeof arMaybeSync === 'function' && S.tab === 'settings') { try { arMaybeSync(); } catch (e) {} }
 }
@@ -953,6 +955,11 @@ function vHome() {
     <div class="row between"><h3>وكيل الأسبوع</h3><span class="badge">Marketing Contentory</span></div>
     <p class="muted" style="margin-top:6px">اكتب موضوع، وخد ملف واحد: سكريبت ريل تيك توك + ٣ بوستات لينكدإن (الحد/التلات/الخميس) + كابشن وهاشتاجات.</p>
     <button class="primary" data-act="tab" data-v="week">افتح وكيل الأسبوع</button>
+  </div>
+  <div class="card">
+    <div class="row between"><h3>وكيل الحلقة</h3><span class="badge">Fable Forge</span></div>
+    <p class="muted" style="margin-top:6px">فكرة حلقة، وخد ملف إنجليزي: سكريبت ٤٥–٦٠ ثانية + برومبتات Flow مشهد مشهد + سبتايتلز، مع مراجعة كانون لكل مشهد.</p>
+    <button class="primary" data-act="tab" data-v="fable">افتح وكيل الحلقة</button>
   </div>
   <div class="grid">
     <div class="card stat"><b>${pagents().length}</b><span class="muted">وكيل</span></div>
