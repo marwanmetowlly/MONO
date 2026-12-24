@@ -16,7 +16,7 @@ const TEMPLATES = [
 
 const GREETING = 'أزيك يا مارو، تحب نعمل إيه انهارده؟';
 /* الأدوات اللي ممكن وكيل يتربط بيها: تاب في التطبيق + اسم الأداة */
-const TOOL_LABEL = { week: 'وكيل الأسبوع', fable: 'وكيل الحلقة', pub: 'وكيل النشر', stats: 'وكيل التحليل', nums: 'وكيل الأرقام' };
+const TOOL_LABEL = { week: 'وكيل الأسبوع', fable: 'وكيل الحلقة', pub: 'وكيل النشر', stats: 'وكيل التحليل', nums: 'وكيل الأرقام', writer: 'كاتب المحتوى', editing: 'المونتاج', ideas: 'صائد الأفكار', visual: 'المدير الفني', offers: 'وكيل العروض' };
 /* الوكيل اللي فتح الصفحة: سطر يظهر فوق، وسطر يتبعت مع الطلب */
 window.toolPreLine = function (tool) {
   const p = window.__toolPrefill;
@@ -64,8 +64,8 @@ function migrate(s) {
    بيشتغل مرة واحدة: في مشروع Fable Forge بيسيب وكيل حلقة واحد + Julio للتحليل + Alfredo للنشر،
    بيشيل Alex/Leonardo/Diego (شغلهم كله بقى جوه أداة واحدة)، وبيثبّت ربط كل وكيل بأداته. */
 function migrateTools(s) {
-  if ((s.toolsV || 0) >= 211) return s;
-  s.toolsV = 211;
+  if ((s.toolsV || 0) >= 212) return s;
+  s.toolsV = 212;
   const clean = v => String(v || '').trim().toLowerCase();
   const mk = (pid, name, role, ins, av, col, tool) => ({ id: uid(), pid: pid, name: name, role: role, instructions: ins, av: av, col: col, voice: '', pitch: 1, tool: tool });
   (s.projects || []).forEach(p => {
@@ -101,12 +101,12 @@ function migrateTools(s) {
           ins: 'إنت أمير، كاتب محتوى صفحة Marketing Contentory.\n' +
             'مدخلك: فكرة أو موضوع محدد، والزاوية المطلوبة.\n' +
             'مخرجك: نص جاهز للنشر — سكريبت ريل أو بوست — بجمل قصيرة عربي مصري، وأول سطر هوك.\n' +
-            'ممنوع: تقرر استراتيجية أو تختار موضوع، تذكر أرقام أو إحصائيات، تكتب أكتر من فكرة في نفس النص، وتستخدم كلام إنشائي.' },
+            'مصدرك: skills/content-writer.md.\nممنوع: تقرر استراتيجية أو تختار موضوع، تذكر أرقام أو إحصائيات، تكتب أكتر من فكرة في نفس النص، وتستخدم كلام إنشائي. أي رقم أو ادعاء مش في الملف → اكتب «ناقص».' },
         { nm: 'إلياس', name: /إلياس|الياس/, role: 'مونتاج', tool: '',
           ins: 'إنت إلياس، مسؤول المونتاج لصفحة Marketing Contentory.\n' +
             'مدخلك: سكريبت جاهز.\n' +
             'مخرجك: خطة مونتاج لقطة بلقطة — مدة كل لقطة، النص اللي يظهر على الشاشة، إيقاع القطع، وSFX لكل لقطة مربوط بحركة ظاهرة.\n' +
-            'ممنوع: موسيقى، SFX من غير حاجة ظاهرة على الشاشة، تغيير كلام السكريبت، وإضافة مشاهد مش موجودة فيه.' },
+            'مصدرك: skills/content-editing.md.\nممنوع: موسيقى، SFX من غير حاجة ظاهرة على الشاشة، تغيير كلام السكريبت، وإضافة مشاهد مش موجودة فيه. أي مدة أو أداة مش في الملف → «ناقص».' },
         { nm: 'يوسف', name: /يوسف/, role: 'محلل الأرقام', tool: 'nums',
           ins: 'إنت يوسف، محلل أرقام صفحة Marketing Contentory.\n' +
             'مدخلك: أرقام الأسبوع — وصول، تفاعل، حفظ، زيارات بروفايل، متابعين جداد، رسايل، مصدر المشاهدات — وأرقام الأسبوع اللي قبله لو موجودة.\n' +
@@ -116,16 +116,18 @@ function migrateTools(s) {
           ins: 'إنت لورانزو، صائد أفكار المحتوى لصفحة Marketing Contentory.\n' +
             'مدخلك: مجال أو جمهور أو مشكلة.\n' +
             'مخرجك: ١٠ أفكار محتوى، كل فكرة في سطر واحد فيه الزاوية والهوك والهدف (تفاعل / ثقة / بيع).\n' +
-            'ممنوع: أفكار عامة زي «اعمل بوست عن الجودة»، أرقام أو إحصائيات، تكرار نفس الفكرة بصيغتين، وأي فكرة محتاجة بحث خارجي.' },
+            'مصدرك: skills/content-ideas.md.\nممنوع: «الترند دلوقتي كذا» (اكتب «ناقص — هاتلي لينك أو سكرين شوت»)، أفكار عامة زي «اعمل بوست عن الجودة»، أرقام أو إحصائيات، وتكرار نفس الفكرة بصيغتين.' },
         { nm: 'بورلين', name: /بورلين/, role: 'المدير الفني', tool: '',
           ins: 'إنت بورلين، المدير الفني لصفحة Marketing Contentory.\n' +
             'مدخلك: نص أو سكريبت أو فكرة بوست.\n' +
             'مخرجك: قرارات الشكل — الخط، الألوان، ترتيب العناصر، فكرة الثامبنيل، ونص الثامبنيل في ٣–٥ كلمات.\n' +
-            'ممنوع: تغيير كلام النص، إضافة أرقام أو ادعاءات، اقتراح موسيقى، والخروج عن هوية الصفحة (أزرق #2563EB، واللوجو وزر الاتصال أخضر نيلي #0F766E).' }
+            'مصدرك: skills/content-visual.md.\nممنوع: تغيير كلام النص، إضافة أرقام أو ادعاءات، اقتراح موسيقى، والخروج عن هوية الصفحة (أسود #0B0B0B وذهبي #C9A227)، وأي باليتة من عندك.' }
       ];
+      const SKILL_OF = { 'مراد': 'week', 'أمير': 'writer', 'إلياس': 'editing', 'يوسف': 'nums', 'لورانزو': 'ideas', 'بورلين': 'visual' };
       PROMPTS.forEach(def => {
         const a = (s.agents || []).find(x => x.pid === p.id && def.name.test(String(x.name || '')));
-        if (a) { a.role = def.role; a.instructions = def.ins; a.tool = def.tool; return; }
+        const tool = SKILL_OF[def.nm] !== undefined ? SKILL_OF[def.nm] : def.tool;
+        if (a) { a.role = def.role; a.instructions = def.ins; a.tool = tool; return; }
         /* لو الوكيل مش موجود (اتشال في نسخة قديمة) بنرجّعه ببرومبته الصح */
         s.agents.push({ id: uid(), pid: p.id, name: def.nm, role: def.role, instructions: def.ins, av: '', col: '', voice: '', pitch: 1, tool: def.tool });
       });
@@ -162,7 +164,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '211';
+const APP_V = '212';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -1019,6 +1021,7 @@ function render() {
   if (!v && S.tab === 'pub' && window.MonoPub) v = window.MonoPub.pubPage;
   if (!v && S.tab === 'stats' && window.MonoPub) v = window.MonoPub.statsPage;
   if (!v && S.tab === 'nums' && window.MonoNums) v = window.MonoNums.page;
+  if (!v && S.tab === 'offers' && window.MonoOffers) v = window.MonoOffers.page;
   $('#view').innerHTML = (v || vHome)();
   EYE_RIG.kick();   // العيون بتبدأ تتحرك في أي شاشة فيها أفاتار
   if (window.MonoGames) window.MonoGames.afterRender(S.tab);
@@ -1027,6 +1030,7 @@ function render() {
   if (window.MonoFable) window.MonoFable.afterRender(S.tab);
   if (window.MonoPub) window.MonoPub.afterRender(S.tab);
   if (window.MonoNums) window.MonoNums.afterRender(S.tab);
+  if (window.MonoOffers) window.MonoOffers.afterRender(S.tab);
   if (typeof cvMaybeSync === 'function') { try { cvMaybeSync(S.tab === 'settings'); } catch (e) {} }
   if (typeof arMaybeSync === 'function' && S.tab === 'settings') { try { arMaybeSync(); } catch (e) {} }
 }
@@ -1068,6 +1072,11 @@ function vHome() {
     <div class="row between"><h3>وكيل أرقام المنشورات</h3><span class="badge">Contentory</span></div>
     <p class="muted" style="margin-top:6px">أرقام الأسبوع (وصول، تفاعل، حفظ، زيارات، متابعين، رسايل) → تشخيص و٣ قرارات، كل قرار مربوط برقم.</p>
     <button class="primary" data-act="tab" data-v="nums">افتح وكيل الأرقام</button>
+  </div>
+  <div class="card">
+    <div class="row between"><h3>وكيل العروض للعملاء</h3><span class="badge">Contentory</span></div>
+    <p class="muted" style="margin-top:6px">عرض صفحة واحدة لعميل جديد، من ملف الأسعار. أي سعر مش موجود بيتكتب «ناقص».</p>
+    <button class="primary" data-act="tab" data-v="offers">افتح وكيل العروض</button>
   </div>
   <div class="grid">
     <div class="card stat"><b>${pagents().length}</b><span class="muted">وكيل</span></div>

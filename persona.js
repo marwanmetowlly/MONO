@@ -156,7 +156,12 @@ const TOOL_SKILLS = {
   pub: ['skills/fable-publish.md'],
   stats: ['skills/fable-analytics.md'],
   week: ['skills/week-agent.md'],
-  nums: ['skills/content-numbers.md']
+  nums: ['skills/content-numbers.md'],
+  writer: ['skills/content-writer.md'],
+  editing: ['skills/content-editing.md'],
+  ideas: ['skills/content-ideas.md'],
+  visual: ['skills/content-visual.md'],
+  offers: ['skills/content-offers.md', 'skills/content-pricing.md']
 };
 const SKILL_CACHE = {};
 async function toolSkillText(tool) {
