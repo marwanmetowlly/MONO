@@ -809,9 +809,45 @@ function intgCard() {
       : '<p class="muted" style="margin:2px 0 10px">مش مسجل دخول — البيانات على الجهاز بس. سجّل دخول بجوجل عشان كل حساب يبقى مساحة لوحده.</p>' +
         '<div class="row"><button class="primary" data-iact="signin">الدخول بجوجل</button></div>') +
     '<div style="margin-top:10px">' + rows + '</div>' +
+    '<div class="row" style="margin-top:10px"><button data-iact="testall">اختبر الخدمات</button></div>' +
+    '<div id="intgTest" style="margin-top:8px"></div>' +
     '<p class="muted" style="margin:10px 0 0">الربط هنا بيفعّل الخدمة للحساب ده. مفاتيح الخدمات على سيرفر MONO ومشتركة بين الحسابات، فحساب نوشن/تريلو اللي وراها هو حسابك.</p>' +
     '</div>';
 }
+/* ---------- اختبار حقيقي لكل خدمة (v218) ----------
+   كل نداء بيعدي على سيرفر MONO بالمفتاح المخزّن عنده، فالناتج بيقول إن كان المفتاح شغال فعلًا. */
+const INTG_PROBE = [
+  { id: 'github',  name: 'GitHub',     path: '/app/github/rate_limit',                      ok: d => d && d.resources },
+  { id: 'notion',  name: 'Notion',     path: '/app/notion/v1/users/me',                     ok: d => d && d.object === 'user' },
+  { id: 'trello',  name: 'Trello',     path: '/app/trello/1/members/me',                    ok: d => d && d.id },
+  { id: 'pixabay', name: 'Pixabay',    path: '/app/pixabay/api/?q=test&per_page=3',         ok: d => d && (d.hits || d.total) },
+  { id: 'arteza',  name: 'Arteza',     path: '/app/arteza/balance',                          ok: d => d && d.object === 'balance' },
+  { id: 'eleven',  name: 'ElevenLabs', path: '/app/eleven/v1/user',                          ok: d => d && d.user_id }
+];
+async function intgTestAll() {
+  const box = document.getElementById('intgTest');
+  if (box) box.innerHTML = '<span class="muted">بختبر…</span>';
+  const lines = [];
+  for (const p of INTG_PROBE) {
+    let mark = '✗', note = '';
+    try {
+      const r = await srvFetch(SRV_BASE + p.path, { cache: 'no-store' });
+      let d = null; try { d = await r.json(); } catch (e) { d = null; }
+      if (r.ok && p.ok(d)) { mark = '✓'; note = 'شغال'; }
+      else if (r.status === 503) note = 'المفتاح مش متظبط على السيرفر';
+      else if (r.status === 403) note = 'الطلب مرفوض من السيرفر';
+      else note = 'رد ' + r.status;
+    } catch (e) { note = 'مش قادر أوصل للسيرفر'; }
+    lines.push('<div class="row between" style="padding:4px 0"><span>' + mark + ' ' + esc(p.name) + '</span><span class="muted" style="font-size:12px">' + esc(note) + '</span></div>');
+  }
+  try {
+    const r = await srvFetch(SRV_BASE + '/app/whoami', { cache: 'no-store' });
+    const d = await r.json().catch(() => null);
+    lines.push('<div class="row between" style="padding:4px 0"><span>' + (r.ok ? '✓' : '✗') + ' جوجل</span><span class="muted" style="font-size:12px">' + esc(r.ok ? ('الحساب: ' + (d && d.email || '')) : 'مش مربوط') + '</span></div>');
+  } catch (e) { lines.push('<div class="row between" style="padding:4px 0"><span>✗ جوجل</span><span class="muted" style="font-size:12px">مش قادر أوصل للسيرفر</span></div>'); }
+  if (box) box.innerHTML = lines.join('');
+}
+
 function fbGuardAccount() {
   let u = null;
   try { u = (fbAuth && fbAuth.currentUser) || null; } catch (e) {}
@@ -840,6 +876,7 @@ document.addEventListener('click', function (e) {
   const el = e.target.closest ? e.target.closest('[data-iact]') : null;
   if (!el) return;
   const a = String(el.dataset.iact || '');
+  if (a === 'testall') { intgTestAll(); return; }
   if (a === 'switch') {
     fbSignOut().then(function () { fbSignIn().catch(function (err) { toast('الدخول ماحصلش: ' + ((err && err.message) || '')); }); }).catch(function () {});
     return;
