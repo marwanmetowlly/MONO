@@ -163,7 +163,7 @@ html{overflow-x:hidden}
 .g-name{font-size:14px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46vw}
 .g-row button{padding:6px 12px;font-size:13px}
 .g-no{font-size:12px}
-.hidden{display:none}
+.hidden{display:none !important}   /* تغلب .call/.modal اللي بيحددوا display */
 .g-read{max-height:46vh;margin-top:10px}
 a.g-link{display:inline-block;padding:9px 14px;border-radius:10px;background:var(--grad);color:#fff;text-decoration:none;font-size:14px}
 .exp button.off{opacity:.55}
