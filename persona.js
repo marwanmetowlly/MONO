@@ -174,14 +174,20 @@ async function toolSkillText(tool) {
 }
 
 async function chatSystemFor(a) {
-  const base = chatSystem(a);
   const tool = a && a.tool;
+  const p = proj();
   const common = '\n- قاعدة صارمة: أي رقم أو معلومة مش موجودة في الملف أو في كلام المستخدم، اكتب «ناقص» ومتخمّنش.';
-  if (!tool || !TOOL_SKILLS[tool]) return base + common;
+  if (!tool || !TOOL_SKILLS[tool]) return chatSystem(a) + common;
   const t = await toolSkillText(tool);
+  const label = (typeof TOOL_LABEL !== 'undefined' ? (TOOL_LABEL[tool] || tool) : tool);
+  /* وضع الأداة: مفيش «ردود قصيرة» ولا «خليها مهمة» — الرد لازم يطلع بشكل المهارة كامل */
+  const base = (a.instructions || '') + '\n\nإنت بتتكلم مع المستخدم في شات جوه MONO، وإنت مربوط بأداة «' + label + '».\n' +
+    '- إنت في وضع الأداة: ردك لازم يطلع بنفس شكل المخرج اللي في ملف المهارة، كامل وجاهز للنسخ. مفيش اختصار ومفيش «أجهزهالك كمهمة».\n' +
+    '- متسألش المستخدم عن حاجة موجودة في الملف أو في كلامه. لو معلومة ناقصة فعلًا، اكتب «ناقص» في المكان بتاعها وكمّل.\n' +
+    '- اتكلم مصري في الشرح، لكن محتوى المخرج نفسه بلغة المهارة.\n\n' +
+    'المشروع "' + p.name + '":\n' + (p.brief || '(مفيش brief)');
   if (!t) return base + common;
-  return base + common + '\n\nإنت الوكيل المرتبط بأداة «' + (typeof TOOL_LABEL !== 'undefined' ? (TOOL_LABEL[tool] || tool) : tool) +
-    '». كل رد لازم يطلع من ملف المهارة ده بالحرف، وممنوع أي معلومة من بره:\n\n' + t;
+  return base + common + '\n\nكل رد لازم يطلع من ملف المهارة ده بالحرف، وممنوع أي معلومة من بره:\n\n' + t;
 }
 
 function chatSystem(a) {
