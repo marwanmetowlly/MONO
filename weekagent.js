@@ -98,7 +98,7 @@ window.MonoWeek = (function () {
     ${list.length ? `<div class="card"><h3>ملفات قبل كده (${list.length})</h3>
       ${list.map(r => `<div class="row between" style="margin-top:8px;gap:10px">
         <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.topic)}</span>
-        <button data-wk="${esc(r.id)}">عرض</button>
+        <span class="row" style="flex:0 0 auto;gap:6px"><button data-wk="${esc(r.id)}">عرض</button><button data-wkdel="${esc(r.id)}">حذف</button></span>
       </div>`).join('')}</div>` : ''}
 
     <p class="muted" style="font-size:12px;line-height:1.8">مبني على marketingskills (MIT، Corey Haines) و agency-agents (MIT، AgentLand Contributors) — التفاصيل في <span dir="ltr">skills/week-agent.md</span>.</p>`;
@@ -164,6 +164,14 @@ window.MonoWeek = (function () {
     if (go) go.addEventListener('click', generate);
     const cp = document.getElementById('wkCopy');
     if (cp) cp.addEventListener('click', copyOut);
+    document.querySelectorAll('[data-wkdel]').forEach(b => b.addEventListener('click', async () => {
+      const id = b.getAttribute('data-wkdel');
+      const all = rows().filter(r => r.id !== id);
+      setRows(all);
+      if (curId === id) curId = '';
+      if (window.MonoFBWeek && window.MonoFBWeek.del) { try { await window.MonoFBWeek.del(id); } catch (e) {} }
+      render();
+    }));
     document.querySelectorAll('[data-wk]').forEach(b => b.addEventListener('click', () => {
       curId = b.getAttribute('data-wk'); msg = ''; render();
       const c = document.getElementById('wkOutCard'); if (c) c.scrollIntoView({ block: 'start' });

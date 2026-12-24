@@ -871,4 +871,14 @@ async function fbWeekList() {
     return out.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
   } catch (e) { return []; }
 }
-window.MonoFBWeek = { save: fbWeekSave, list: fbWeekList };
+async function fbWeekDel(id) {
+  try {
+    if (!id) return false;
+    if (!(await fbLoad())) return false;
+    const uid = await fbUid(); if (!uid) return false;
+    const { doc, deleteDoc } = fbM.db;
+    await deleteDoc(doc(fbDb, 'users/' + uid + '/weekagent/' + String(id)));
+    return true;
+  } catch (e) { return false; }
+}
+window.MonoFBWeek = { save: fbWeekSave, list: fbWeekList, del: fbWeekDel };
