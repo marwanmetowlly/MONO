@@ -919,3 +919,49 @@ async function fbFableDel(id) {
   } catch (e) { return false; }
 }
 window.MonoFBFable = { save: fbFableSave, list: fbFableList, del: fbFableDel };
+
+
+/* ---------- مساعد عام: صف مستقل لكل نتيجة (users/{uid}/{col}/{id}) ---------- */
+async function fbRowSave(col, row) {
+  try {
+    if (!row || !row.id) return false;
+    if (!(await fbLoad())) return false;
+    const uid = await fbUid(); if (!uid) return false;
+    const { doc, setDoc } = fbM.db;
+    await setDoc(doc(fbDb, 'users/' + uid + '/' + col + '/' + String(row.id)), {
+      id: String(row.id), at: Number(row.at) || Date.now(),
+      topic: String(row.topic || ''), model: String(row.model || ''), output: String(row.output || '')
+    });
+    return true;
+  } catch (e) { return false; }
+}
+async function fbRowList(col) {
+  try {
+    if (!(await fbLoad())) return [];
+    const uid = await fbUid(); if (!uid) return [];
+    const { collection, getDocs } = fbM.db;
+    const snap = await getDocs(collection(fbDb, 'users/' + uid + '/' + col));
+    const out = []; snap.forEach(d => out.push(d.data()));
+    return out.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+  } catch (e) { return []; }
+}
+async function fbRowDel(col, id) {
+  try {
+    if (!id) return false;
+    if (!(await fbLoad())) return false;
+    const uid = await fbUid(); if (!uid) return false;
+    const { doc, deleteDoc } = fbM.db;
+    await deleteDoc(doc(fbDb, 'users/' + uid + '/' + col + '/' + String(id)));
+    return true;
+  } catch (e) { return false; }
+}
+
+/* ---------- صفوف وكيل النشر ووكيل التحليل: users/{uid}/fablepub/{id} ---------- */
+function fbPubSave(row) { return fbRowSave('fablepub', row); }
+function fbPubList() { return fbRowList('fablepub'); }
+function fbPubDel(id) { return fbRowDel('fablepub', id); }
+function fbStatsSave(row) { return fbRowSave('fablestats', row); }
+function fbStatsList() { return fbRowList('fablestats'); }
+function fbStatsDel(id) { return fbRowDel('fablestats', id); }
+window.MonoFBPub = { save: fbPubSave, list: fbPubList, del: fbPubDel };
+window.MonoFBStats = { save: fbStatsSave, list: fbStatsList, del: fbStatsDel };

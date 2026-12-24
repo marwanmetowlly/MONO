@@ -74,7 +74,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '204';
+const APP_V = '205';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -928,12 +928,15 @@ function render() {
   let v = { home: vHome, agents: vAgents, tasks: vTasks, log: vLog, games: vGames, office: vOffice, settings: vSettings }[S.tab];
   if (!v && S.tab === 'week' && window.MonoWeek) v = window.MonoWeek.page;
   if (!v && S.tab === 'fable' && window.MonoFable) v = window.MonoFable.page;
+  if (!v && S.tab === 'pub' && window.MonoPub) v = window.MonoPub.pubPage;
+  if (!v && S.tab === 'stats' && window.MonoPub) v = window.MonoPub.statsPage;
   $('#view').innerHTML = (v || vHome)();
   EYE_RIG.kick();   // العيون بتبدأ تتحرك في أي شاشة فيها أفاتار
   if (window.MonoGames) window.MonoGames.afterRender(S.tab);
   if (window.MonoOffice) window.MonoOffice.afterRender(S.tab);
   if (window.MonoWeek) window.MonoWeek.afterRender(S.tab);
   if (window.MonoFable) window.MonoFable.afterRender(S.tab);
+  if (window.MonoPub) window.MonoPub.afterRender(S.tab);
   if (typeof cvMaybeSync === 'function') { try { cvMaybeSync(S.tab === 'settings'); } catch (e) {} }
   if (typeof arMaybeSync === 'function' && S.tab === 'settings') { try { arMaybeSync(); } catch (e) {} }
 }
@@ -960,6 +963,16 @@ function vHome() {
     <div class="row between"><h3>وكيل الحلقة</h3><span class="badge">Fable Forge</span></div>
     <p class="muted" style="margin-top:6px">فكرة حلقة، وخد ملف إنجليزي: سكريبت ٤٥–٦٠ ثانية + برومبتات Flow مشهد مشهد + سبتايتلز، مع مراجعة كانون لكل مشهد.</p>
     <button class="primary" data-act="tab" data-v="fable">افتح وكيل الحلقة</button>
+  </div>
+  <div class="card">
+    <div class="row between"><h3>وكيل النشر</h3><span class="badge">Fable Forge</span></div>
+    <p class="muted" style="margin-top:6px">٣ عناوين يوتيوب + وصف + ٥ هاشتاجات تيك توك + كابشن إنستجرام + نص الثامبنيل + سؤال آخر ٣ ثواني.</p>
+    <button class="primary" data-act="tab" data-v="pub">افتح وكيل النشر</button>
+  </div>
+  <div class="card">
+    <div class="row between"><h3>وكيل التحليل</h3><span class="badge">Fable Forge</span></div>
+    <p class="muted" style="margin-top:6px">أرقام الحلقة (أو سكرين شوت) → تشخيص + ٣ قرارات للحلقة الجاية، كل قرار مربوط برقم.</p>
+    <button class="primary" data-act="tab" data-v="stats">افتح وكيل التحليل</button>
   </div>
   <div class="grid">
     <div class="card stat"><b>${pagents().length}</b><span class="muted">وكيل</span></div>
