@@ -702,3 +702,20 @@ body.dark .fb-acct .fb-mail{color:#dfe4f2}
 .chip .vnum{font-weight:600;opacity:.72;margin-inline-start:5px;font-size:11.5px}
 .vrow.off{opacity:.55;cursor:default}
 .agent-emoji{font-size:16px;line-height:1}
+
+/* ---------- المكتب 3D (three.js) ----------
+   الحاوية بتدي الـcanvas ارتفاع معروف، والأسماء بقت HTML فوق الكانفس. */
+.office-wrap{position:relative;height:min(58vh,460px);min-height:300px;border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;background:var(--bg);touch-action:none}
+.office-wrap canvas{display:block;width:100%;height:100%}
+@media (min-width:760px){.office-wrap{height:min(66vh,560px)}}
+.office-note{position:absolute;left:50%;bottom:var(--sp-2);transform:translateX(-50%);max-width:calc(100% - 24px);
+  padding:var(--sp-1) var(--sp-3);border:1px solid var(--line);border-radius:99px;background:var(--card);
+  color:var(--muted);font-size:11px;line-height:1.7;text-align:center;z-index:3;pointer-events:none;box-shadow:var(--el-1)}
+.office-note.hidden{display:none}
+.office-lbl{position:absolute;top:0;left:0;transform:translate(-50%,-50%);margin:0;padding:2px var(--sp-2);border:1px solid var(--line);border-radius:99px;background:var(--card);color:var(--text);font-size:11px;line-height:1.6;white-space:nowrap;cursor:pointer;user-select:none;box-shadow:var(--el-1);transition:opacity var(--dur) var(--ease)}
+.office-lbl:hover{border-color:var(--blue)}
+.office-lbl:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.tabs button{font-size:12px}
+@media (max-width:430px){.tabs button{font-size:11px;padding:12px 1px}}
+.office-lbl{max-width:96px;overflow:hidden;text-overflow:ellipsis;font-size:10px}
+.office-lbl.sm{font-size:9px;padding:1px 6px;max-width:78px}

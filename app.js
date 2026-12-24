@@ -74,7 +74,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '195';
+const APP_V = '196';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -899,10 +899,11 @@ function render() {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === S.tab));
   const ps = $('#projectSelect');
   ps.innerHTML = S.projects.map(p => `<option value="${p.id}" ${p.id === S.cur ? 'selected' : ''}>${esc(p.name)}</option>`).join('') + '<option value="__new">+ مشروع جديد</option>';
-  const v = { home: vHome, agents: vAgents, tasks: vTasks, log: vLog, games: vGames, settings: vSettings }[S.tab] || vHome;
+  const v = { home: vHome, agents: vAgents, tasks: vTasks, log: vLog, games: vGames, office: vOffice, settings: vSettings }[S.tab] || vHome;
   $('#view').innerHTML = v();
   EYE_RIG.kick();   // العيون بتبدأ تتحرك في أي شاشة فيها أفاتار
   if (window.MonoGames) window.MonoGames.afterRender(S.tab);
+  if (window.MonoOffice) window.MonoOffice.afterRender(S.tab);
   if (typeof cvMaybeSync === 'function') { try { cvMaybeSync(S.tab === 'settings'); } catch (e) {} }
   if (typeof arMaybeSync === 'function' && S.tab === 'settings') { try { arMaybeSync(); } catch (e) {} }
 }
@@ -957,6 +958,23 @@ function vAgents() {
 function vGames() {
   if (window.MonoGames) return window.MonoGames.pageHTML();
   return '<div class="card"><h3>الألعاب</h3><p class="muted">مش متاحة دلوقتي — حدّث الصفحة.</p></div>';
+}
+
+/* ---------- المكتب 3D ----------
+   الشاشة دي بتعرض وكلاء المشروع في غرفة واحدة بـ three.js (office.js).
+   الـHTML هنا خفيف — الشجرة كلها بتتبني في office.js وقت الدخول على الشاشة بس. */
+function vOffice() {
+  const ags = pagents().slice(0, 5);
+  if (!ags.length) return `
+  <h2>المكتب</h2>
+  <div class="card"><h3>مفيش وكلاء لسه</h3><p class="muted">المكتب بيعرض وكلاء المشروع. ضيف وكيل الأول وارجع هنا.</p><button class="primary" data-act="tab" data-v="agents">الوكلاء</button></div>`;
+  return `
+  <h2>المكتب</h2>
+  <div class="card"><p class="muted" style="margin:0">الوكلاء قاعدين في غرفة واحدة. اسحب بإيدك تلف حوالين الغرفة، قرّب بالبينش أو بعجلة الماوس، واضغط على أي شخصية تفتح ملف الوكيل.</p></div>
+  <div class="office-wrap" id="officeWrap">
+    <div class="office-note" id="officeNote">بحمّل الغرفة…</div>
+  </div>
+  <div class="chips" style="margin-top:var(--sp-3)">${ags.map(a => `<button class="chip" data-act="profile" data-id="${a.id}">${avHTML(a, 18)} ${esc(a.name)}</button>`).join('')}</div>`;
 }
 
 function vTasks() {
