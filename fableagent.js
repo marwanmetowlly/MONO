@@ -97,6 +97,7 @@ window.MonoFable = (function () {
       <div>
         <h2 style="margin:0">وكيل الحلقة</h2>
         <span class="muted">Fable Forge Tales · سكريبت + برومبتات Flow + سبتايتلز (إنجليزي)</span>
+        ${window.toolPreLine ? window.toolPreLine('fable') : ''}
       </div>
       <button data-act="tab" data-v="home">رجوع</button>
     </div>
@@ -151,7 +152,8 @@ window.MonoFable = (function () {
     try {
       const s = await loadAll();
       const user = 'EPISODE IDEA: ' + idea + (chap ? '\nCHAPTER: ' + chap : '') + (chars ? '\nCHARACTERS IN THIS EPISODE: ' + chars : '') +
-        '\n\nUse only the characters, props and rules in the canon below. Write the full file in English, in the exact structure from your instructions, with no text before or after it.';
+        '\n\nUse only the characters, props and rules in the canon below. Write the full file in English, in the exact structure from your instructions, with no text before or after it.' +
+        (window.toolPreNote ? window.toolPreNote('fable') : '');
       say('بيكتب الحلقة…');
       const first = await callBest(s.ep, user + '\n\n=== CANON ===\n' + s.canon, CALL_MS);
       let out = cutEp(first.out), model = first.model;

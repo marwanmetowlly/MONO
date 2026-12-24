@@ -150,6 +150,40 @@ function chatPaint() {
   body.scrollTop = body.scrollHeight;
 }
 
+/* ---------- الوكلاء المرتبطين بأدوات: الرد بيتحمّل من ملف المهارة نفسه ---------- */
+const TOOL_SKILLS = {
+  fable: ['skills/fable-episode.md', 'skills/fable-canon.md'],
+  pub: ['skills/fable-publish.md'],
+  stats: ['skills/fable-analytics.md'],
+  week: ['skills/week-agent.md']
+};
+const SKILL_CACHE = {};
+async function toolSkillText(tool) {
+  const files = TOOL_SKILLS[tool] || [];
+  if (!files.length) return '';
+  if (SKILL_CACHE[tool]) return SKILL_CACHE[tool];
+  let out = [];
+  for (const f of files) {
+    try {
+      const r = await fetch(f + '?v=' + (window.__IV || '0'), { cache: 'no-cache' });
+      if (r.ok) { const t = await r.text(); if (t && t.trim()) out.push('=== ' + f + ' ===\n' + t); }
+    } catch (e) {}
+  }
+  SKILL_CACHE[tool] = out.join('\n\n');
+  return SKILL_CACHE[tool];
+}
+
+async function chatSystemFor(a) {
+  const base = chatSystem(a);
+  const tool = a && a.tool;
+  const common = '\n- قاعدة صارمة: أي رقم أو معلومة مش موجودة في الملف أو في كلام المستخدم، اكتب «ناقص» ومتخمّنش.';
+  if (!tool || !TOOL_SKILLS[tool]) return base + common;
+  const t = await toolSkillText(tool);
+  if (!t) return base + common;
+  return base + common + '\n\nإنت الوكيل المرتبط بأداة «' + (typeof TOOL_LABEL !== 'undefined' ? (TOOL_LABEL[tool] || tool) : tool) +
+    '». كل رد لازم يطلع من ملف المهارة ده بالحرف، وممنوع أي معلومة من بره:\n\n' + t;
+}
+
 function chatSystem(a) {
   const p = proj();
   return (a.instructions || '') + '\n\nإنت بتتكلم مع المستخدم في شات جوه MONO. قواعد:\n' +
@@ -217,7 +251,8 @@ async function chatSend(text) {
   if (body) { body.appendChild(typing); body.scrollTop = body.scrollHeight; }
   try {
     const lc = await linkContext(text);
-    const raw = (await callLLM(chatSystem(a), chatContext(CH.agentId) + lc.extra, lc.media) || '').trim();
+    const sys = await chatSystemFor(a);
+    const raw = (await callLLM(sys, chatContext(CH.agentId) + lc.extra, lc.media) || '').trim();
     if (!raw) throw new Error('رد فاضي');
     chatPush(CH.agentId, { who: 'ag', text: raw });
   } catch (e) {

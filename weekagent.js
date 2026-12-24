@@ -123,6 +123,7 @@ window.MonoWeek = (function () {
       <div>
         <h2 style="margin:0">وكيل الأسبوع</h2>
         <span class="muted">Marketing Contentory · سكريبت ريل + ٣ بوستات لينكدإن</span>
+        ${window.toolPreLine ? window.toolPreLine('week') : ''}
       </div>
       <button data-act="tab" data-v="home">رجوع</button>
     </div>
@@ -176,7 +177,8 @@ window.MonoWeek = (function () {
       const sys = await loadSkill();
       const today = new Date().toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' });
       const user = 'الموضوع: ' + topic + (notes ? '\nملاحظات من مروان: ' + notes : '') +
-        '\n\nالنهارده: ' + today + '\nاكتب الملف كامل بالترتيب اللي في التعليمات، من غير أي كلام قبله أو بعده.';
+        '\n\nالنهارده: ' + today + '\nاكتب الملف كامل بالترتيب اللي في التعليمات، من غير أي كلام قبله أو بعده.' +
+        (window.toolPreNote ? window.toolPreNote('week') : '');
       say('بيكتب… من ١٠ لـ ٣٠ ثانية');
       const first = await callBest(sys, user, CALL_MS);
       let out = first.out, model = first.model;

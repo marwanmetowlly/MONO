@@ -15,6 +15,19 @@ const TEMPLATES = [
 ];
 
 const GREETING = 'أزيك يا مارو، تحب نعمل إيه انهارده؟';
+/* الأدوات اللي ممكن وكيل يتربط بيها: تاب في التطبيق + اسم الأداة */
+const TOOL_LABEL = { week: 'وكيل الأسبوع', fable: 'وكيل الحلقة', pub: 'وكيل النشر', stats: 'وكيل التحليل' };
+/* الوكيل اللي فتح الصفحة: سطر يظهر فوق، وسطر يتبعت مع الطلب */
+window.toolPreLine = function (tool) {
+  const p = window.__toolPrefill;
+  if (!p || p.tool !== tool || !p.name) return '';
+  return '<p class="muted" style="margin:6px 0 0">بيشتغل باسم: ' + esc(p.name) + (p.role ? ' — ' + esc(p.role) : '') + '</p>';
+};
+window.toolPreNote = function (tool) {
+  const p = window.__toolPrefill;
+  if (!p || p.tool !== tool || !p.name) return '';
+  return '\n\nREQUESTED BY AGENT: ' + p.name + (p.role ? ' (' + p.role + ')' : '');
+};
 
 /* ---------- الحالة ---------- */
 function uid() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); }
@@ -43,7 +56,41 @@ function migrate(s) {
   /* وحّدنا ألوان الأفاتارات على النيل: أي لون قديم من الباليتة القديمة يتحوّل */
   s.agents.forEach(a => { if (a.col && LEGACY_COLS.indexOf(String(a.col).toUpperCase()) >= 0) a.col = BRAND; });
   if (!s.projects.some(p => p.id === s.cur)) s.cur = s.projects[0].id;
+  migrateTools(s);
   return migrateChats(s);
+}
+
+/* ---------- توصيل الوكلاء بالأدوات (v206) ----------
+   بيشتغل مرة واحدة: في مشروع Fable Forge بيسيب وكيل حلقة واحد + Julio للتحليل + Alfredo للنشر،
+   بيشيل Alex/Leonardo/Diego (شغلهم كله بقى جوه أداة واحدة)، وبيثبّت ربط كل وكيل بأداته. */
+function migrateTools(s) {
+  if ((s.toolsV || 0) >= 206) return s;
+  s.toolsV = 206;
+  const clean = v => String(v || '').trim().toLowerCase();
+  const mk = (pid, name, role, ins, av, col, tool) => ({ id: uid(), pid: pid, name: name, role: role, instructions: ins, av: av, col: col, voice: '', pitch: 1, tool: tool });
+  (s.projects || []).forEach(p => {
+    const fable = /fable/i.test(String(p.name || ''));
+    if (fable) {
+      s.agents = (s.agents || []).filter(a => !(a.pid === p.id && ['alex', 'leonardo', 'diego'].indexOf(clean(a.name)) >= 0));
+      const inP = () => (s.agents || []).filter(a => a.pid === p.id);
+      let ep = inP().find(a => /حلقة|episode/i.test(String(a.name || '') + ' ' + String(a.role || '')));
+      if (!ep) {
+        ep = mk(p.id, 'وكيل الحلقة', 'سكريبت + برومبتات Flow + سبتايتلز',
+          'إنت وكيل الحلقة لـ Fable Forge. بتشتغل من ملف المهارة skills/fable-episode.md وملف الكانون skills/fable-canon.md بس، ومبتخترعش شخصيات ولا تفاصيل من بره الكانون. أي معلومة ناقصة تقول «ناقص».',
+          '🎬', '#0F766E', 'fable');
+        s.agents.push(ep);
+      } else { ep.tool = 'fable'; }
+      const pub = inP().find(a => /نشر|publish|alfredo/i.test(String(a.name || '') + ' ' + String(a.role || '')));
+      if (pub) pub.tool = 'pub';
+      const st = inP().find(a => /تحليل|analy|julio/i.test(String(a.name || '') + ' ' + String(a.role || '')));
+      if (st) st.tool = 'stats';
+    }
+    (s.agents || []).forEach(a => {
+      if (a.pid !== p.id) return;
+      if (/وكيل الأسبوع|week agent/i.test(String(a.name || ''))) a.tool = 'week';
+    });
+  });
+  return s;
 }
 /* ترحيل آمن للمحادثات القديمة (كان مفتاحها agentId بس) لمفتاح pid+agentId.
    مفتاح فيه ':' = جديد خلاص. وكيل مش موجود = بنسيبه زي ما هو، مفيش مسح لأي محادثة. */
@@ -74,7 +121,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '205';
+const APP_V = '206';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -1002,6 +1049,9 @@ function vAgents() {
             <span class="muted agent-meta">${esc(a.role || '')}</span><span class="muted agent-meta">🔊 ${esc(voiceLabel(a))}</span></div>
         </div>
         <div class="row" style="flex:0 0 auto"><button data-act="editAgent" data-id="${a.id}">تعديل</button><button data-act="newTaskFor" data-id="${a.id}">مهمة</button></div>
+      </div>
+      <div class="row" style="margin-top:10px;gap:8px">
+        ${a.tool ? `<button class="primary" data-act="runtool" data-id="${a.id}">شغّل ${TOOL_LABEL[a.tool] || ''}</button>` : `<span class="muted" style="font-size:12px">للكتابة بس — مش مربوط بأداة ومش بياخد قرارات</span>`}
       </div>
       <p class="muted" style="margin-top:10px">${esc((a.instructions || '').slice(0, 140))}${(a.instructions || '').length > 140 ? '…' : ''}</p>
     </div>`).join('') : '<div class="empty">لسه مفيش وكلاء.</div>'}
@@ -2450,6 +2500,11 @@ document.addEventListener('click', async e => {
   const act = el.dataset.act, id = el.dataset.id;
   switch (act) {
     case 'tab': S.tab = el.dataset.v; save(); render(); break;
+    case 'runtool': {
+      const a = agent(id); if (!a || !a.tool) break;
+      window.__toolPrefill = { name: a.name || '', role: a.role || '', tool: a.tool };
+      S.tab = a.tool; save(); render(); break;
+    }
     case 'close': closeSheet(); break;
     case 'editProject': projectForm(proj()); break;
     case 'saveProject': {

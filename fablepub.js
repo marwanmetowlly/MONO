@@ -82,7 +82,7 @@ window.MonoPub = (function () {
     const isStats = which === 'stats';
     return `
     <div class="row between" style="align-items:flex-start">
-      <div><h2 style="margin:0">${cfg.title}</h2><span class="muted">${cfg.sub}</span></div>
+      <div><h2 style="margin:0">${cfg.title}</h2><span class="muted">${cfg.sub}</span>${window.toolPreLine ? window.toolPreLine(which) : ''}</div>
       <button data-act="tab" data-v="home">رجوع</button>
     </div>
 
@@ -147,13 +147,15 @@ window.MonoPub = (function () {
       topic = (chap || 'Episode') + (ev ? ' — ' + ev.slice(0, 60) : '');
       user = 'CHAPTER: ' + (chap || 'not given') + '\n\nEPISODE EVENTS: ' + (ev || '(see the episode file below)') +
         (epFile ? '\n\n=== EPISODE FILE (from the episode agent) ===\n' + epFile : '') +
-        '\n\nWrite the full publish pack in English, exact structure, no text before or after.';
+        '\n\nWrite the full publish pack in English, exact structure, no text before or after.' +
+        (window.toolPreNote ? window.toolPreNote('pub') : '');
     } else {
       const chap = g('stChap').trim(), nums = g('stNums').trim();
       if (!nums && !shot) { say(cfg, 'اكتب الأرقام أو ارفع سكرين شوت'); return; }
       topic = (chap || 'Episode') + ' — أرقام';
       user = 'CHAPTER: ' + (chap || 'not given') + '\n\nNUMBERS GIVEN BY THE USER:\n' + (nums || '(none written, read them from the screenshot)') +
-        '\n\nIf a number is not in the input, write "missing". Never invent a number.';
+        '\n\nIf a number is not in the input, write "ناقص". Never invent a number.' +
+        (window.toolPreNote ? window.toolPreNote('stats') : '');
       if (shot) media = [{ inlineData: { mimeType: shot.mime, data: shot.data } }];
     }
     if (typeof srvLinked === 'function' && !srvLinked()) { say(cfg, 'اربط حساب جوجل من الإعدادات الأول'); return; }
