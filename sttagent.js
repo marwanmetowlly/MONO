@@ -12,8 +12,8 @@ window.MonoSTT = (function () {
   const P = 'st';
   const MODELS = ['gemini-3.5-flash', 'gemini-3.7-flash', 'gemini-3.6-flash'];
   const MS = 150000;              /* التفريغ أطول من الكتابة */
-  const MAX_INLINE = 15 * 1024 * 1024;   /* حد الإرسال المباشر (بعد base64 يبقى ~20 ميجا) */
-  const CHUNK_SEC = 240;                 /* ٤ دقايق = ٧.٦ ميجا WAV */
+  const MAX_INLINE = 6 * 1024 * 1024;    /* حد الإرسال المباشر (بعد base64 ~8 ميجا — المزود بيرفض أكبر من كده) */
+  const CHUNK_SEC = 120;                 /* دقيقتين = ٣.٨ ميجا WAV (٥.١ ميجا بعد base64) */
   const MAX_MIN = 180;                   /* ٣ ساعات حد أقصى */
   const RATE = 16000;
 
@@ -174,7 +174,7 @@ window.MonoSTT = (function () {
       </select>
       <div class="row" style="margin-top:12px"><button id="${P}Go" class="primary" ${busy ? 'disabled' : ''}>${busy ? 'بيفرّغ…' : 'فرّغ'}</button></div>
       <p class="muted" id="${P}Msg" style="margin:8px 0 0">${esc(msg)}</p>
-      <p class="muted" style="margin:6px 0 0;font-size:12px">تحت ١٥ ميجا بيتبعت زي ما هو. أكبر من كده بيتفك في المتصفح ويتقسم أجزاء ٤ دقايق. أقصى مدة ٣ ساعات.</p>
+      <p class="muted" style="margin:6px 0 0;font-size:12px">تحت ٦ ميجا بيتبعت زي ما هو. أكبر من كده بيتفك في المتصفح ويتقسم أجزاء دقيقتين. أقصى مدة ٣ ساعات.</p>
     </div>
 
     ${outHTML(row)}
