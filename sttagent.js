@@ -10,8 +10,8 @@ window.MonoSTT = (function () {
   const STORE = 'mono_stt_v1';
   const SKILL = 'skills/audio-transcribe.md';
   const P = 'st';
-  const MODELS = ['gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash'];
-  const MS = 180000;              /* التفريغ أطول من الكتابة */
+  const MODELS = ['gemini-3.5-flash', 'gemini-3.7-flash', 'gemini-3.6-flash'];
+  const MS = 150000;              /* التفريغ أطول من الكتابة */
   const MAX_INLINE = 15 * 1024 * 1024;   /* حد الإرسال المباشر (بعد base64 يبقى ~20 ميجا) */
   const CHUNK_SEC = 240;                 /* ٤ دقايق = ٧.٦ ميجا WAV */
   const MAX_MIN = 180;                   /* ٣ ساعات حد أقصى */
