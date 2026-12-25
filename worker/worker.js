@@ -387,6 +387,66 @@ function edgeEscape(t) {
   return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+/* ---------- احتياطي Edge (٢٥ ديسمبر ٢٠٢٦) ----------
+   مايكروسوفت بترفض المصافحة دلوقتي (403 Invalid Request) على كل إصدارات العميل،
+   فلو الـwebsocket ما اتفتحش بنلف على Gemini TTS (نفس المفتاح على السيرفر) وبعده Google Translate TTS. */
+function edgeVoiceGender(v) {
+  const id = String(v || '');
+  if (/Salma|Hoda|Aria|Jenny|Elsa|Emel|Isabella|Nora|Leda|Aoede|Zephyr|Shakira|Amany|Fatima/i.test(id)) return 'f';
+  return 'm';
+}
+async function ttsGeminiBytes(rawText, edgeVoice, env) {
+  const key = envStr(env, 'GEMINI_API_KEY');
+  if (!key) return null;
+  const voice = edgeVoiceGender(edgeVoice) === 'f' ? 'Kore' : 'Puck';
+  const payload = {
+    contents: [{ parts: [{ text: 'Read this text aloud in a natural, warm voice, exactly as written, in its own language: ' + String(rawText || '') }] }],
+    generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } }
+  };
+  try {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_TTS_MODEL + ':generateContent', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(payload)
+    });
+    const j = await r.json().catch(() => null);
+    if (!r.ok) return null;
+    const c = j && j.candidates && j.candidates[0];
+    const part = c && c.content && c.content.parts && c.content.parts.find(p => p.inlineData || p.inline_data);
+    const inl = part && (part.inlineData || part.inline_data);
+    if (!inl || !inl.data) return null;
+    const mime = inl.mimeType || inl.mime_type || 'audio/L16;rate=24000';
+    const rate = Number((mime.match(/rate=(\d+)/) || [])[1] || 24000);
+    const bin = atob(inl.data);
+    const pcm = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) pcm[i] = bin.charCodeAt(i);
+    return { bytes: pcmToWav(pcm, rate, 1, 16), type: 'audio/wav', engine: 'gemini', voice: voice };
+  } catch (e) { return null; }
+}
+async function ttsTranslateBytes(rawText, edgeVoice) {
+  const lang = (String(edgeVoice || 'ar-EG').split('-')[0] || 'ar').toLowerCase();
+  const q = String(rawText || '').trim().slice(0, 190);
+  if (!q) return null;
+  try {
+    const r = await fetch('https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' + encodeURIComponent(lang) + '&q=' + encodeURIComponent(q), {
+      headers: { 'user-agent': EDGE_UA }
+    });
+    if (!r.ok) return null;
+    const b = new Uint8Array(await r.arrayBuffer());
+    if (b.length < 500) return null;
+    return { bytes: b, type: 'audio/mpeg', engine: 'translate', voice: lang };
+  } catch (e) { return null; }
+}
+async function ttsEdgeFallback(rawText, edgeVoice, env, why) {
+  const g = await ttsGeminiBytes(rawText, edgeVoice, env);
+  const pick = g || (await ttsTranslateBytes(rawText, edgeVoice));
+  if (!pick) return text('tts: ' + why + ' / no fallback', 502);
+  return new Response(pick.bytes, {
+    headers: {
+      'content-type': pick.type, 'cache-control': 'no-store',
+      'x-tts-voice': edgeVoice, 'x-tts-engine': pick.engine, 'x-tts-fallback': String(why).slice(0, 80)
+    }
+  });
+}
+
 async function ttsEdge(url, env) {
   const k = url.searchParams.get('key') || '';
   if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
@@ -419,10 +479,10 @@ async function ttsEdgeSynth(url, env) {
       }
     });
     ws = res.webSocket;
-    if (!ws) return text('edge: no websocket (' + res.status + ')', 502);
+    if (!ws) return await ttsEdgeFallback(body, voice, env, 'edge: no websocket (' + res.status + ')');
     ws.accept();
   } catch (e) {
-    return text('edge connect: ' + ((e && e.message) || e), 502);
+    return await ttsEdgeFallback(body, voice, env, 'edge connect: ' + ((e && e.message) || e));
   }
 
 
@@ -454,10 +514,10 @@ async function ttsEdgeSynth(url, env) {
   const ssml = 'X-RequestId:' + crypto.randomUUID().replace(/-/g, '') + '\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:' + ts + 'Z\r\nPath:ssml\r\n\r\n'
     + '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="ar-EG"><voice name="' + edgeEscape(voice) + '"><prosody pitch="' + edgeEscape(pitch) + '" rate="' + edgeEscape(rate) + '" volume="+0%">'
     + edgeEscape(body) + '</prosody></voice></speak>';
-  try { ws.send(cfg); ws.send(ssml); } catch (e) { return text('edge send: ' + ((e && e.message) || e), 502); }
+  try { ws.send(cfg); ws.send(ssml); } catch (e) { return await ttsEdgeFallback(body, voice, env, 'edge send: ' + ((e && e.message) || e)); }
 
   const err = await done;
-  if (!chunks.length) return text('edge: ' + (err || 'no audio'), 502);
+  if (!chunks.length) return await ttsEdgeFallback(body, voice, env, 'edge: ' + (err || 'no audio'));
   const total = chunks.reduce((n, c) => n + c.length, 0);
   const out = new Uint8Array(total);
   let off = 0;
