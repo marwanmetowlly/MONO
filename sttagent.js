@@ -17,7 +17,7 @@ window.MonoSTT = (function () {
   const MAX_MIN = 180;                   /* ٣ ساعات حد أقصى */
   const RATE = 16000;
 
-  let skill = '', busy = false, msg = '', curId = '', hydrated = false, progress = '';
+  let skill = '', busy = false, msg = '', curId = '', hydrated = false, progress = '', picked = null;
 
   function rows() { try { const a = JSON.parse(localStorage.getItem(STORE) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
   function setRows(a) { try { localStorage.setItem(STORE, JSON.stringify(a.slice(0, 30))); } catch (e) {} }
@@ -165,7 +165,7 @@ window.MonoSTT = (function () {
     <div class="card" style="margin-top:12px">
       <label class="muted" for="stFile" style="cursor:pointer;border:1px solid currentColor;border-radius:10px;padding:8px 14px;display:inline-block">اختار ملف صوت أو فيديو</label>
       <input id="stFile" type="file" accept="audio/*,video/*" style="display:none">
-      <p class="muted" id="stFileNote" style="margin:8px 0 0">مفيش ملف</p>
+      <p class="muted" id="stFileNote" style="margin:8px 0 0">${picked ? esc(picked.name + ' · ' + fsize(picked.size) + (picked.size > MAX_INLINE ? ' · هيتقسم أجزاء' : '')) : 'مفيش ملف'}</p>
       <label class="muted" for="stLang" style="display:block;margin-top:10px">اللغة</label>
       <select id="stLang" style="width:100%;margin-top:6px">
         <option value="">تلقائي (زي ما هو في الصوت)</option>
@@ -189,7 +189,7 @@ window.MonoSTT = (function () {
   async function run() {
     if (busy) return;
     const f = (document.getElementById('stFile') || {}).files;
-    const file = f && f[0];
+    const file = (f && f[0]) || picked;
     if (!file) { say('اختار ملف الأول'); return; }
     if (typeof srvLinked === 'function' && !srvLinked()) { say('اربط حساب جوجل من الإعدادات الأول'); return; }
     busy = true; say('بيفرّغ…'); render();
@@ -237,7 +237,8 @@ window.MonoSTT = (function () {
     const cp = document.getElementById(P + 'Copy'); if (cp) cp.addEventListener('click', copyOut);
     const f = document.getElementById('stFile');
     if (f) f.addEventListener('change', e => {
-      const file = e.target.files[0];
+      const file = e.target.files[0] || null;
+      picked = file;
       const n = document.getElementById('stFileNote');
       if (n) n.textContent = file ? (file.name + ' · ' + fsize(file.size) + (file.size > MAX_INLINE ? ' · هيتقسم أجزاء' : '')) : 'مفيش ملف';
     });
