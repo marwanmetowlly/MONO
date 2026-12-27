@@ -16,6 +16,40 @@ window.MonoNums = (function () {
 
   let skill = '', busy = false, msg = '', curId = '', hydrated = false;
 
+  /* خانات الأرقام — نفس الستة اللي الوكيل بيفهمها */
+  const FIELDS = [
+    { id: 'reach',   label: 'وصول',            ph: '12400' },
+    { id: 'eng',     label: 'تفاعل',            ph: '640' },
+    { id: 'save',    label: 'حفظ',              ph: '48' },
+    { id: 'profile', label: 'زيارات بروفايل',   ph: '210' },
+    { id: 'follow',  label: 'متابعين جداد',     ph: '37' },
+    { id: 'msg',     label: 'رسايل',            ph: '6' }
+  ];
+  function fieldInputs(prefix) {
+    return FIELDS.map(f => `<label class="muted" style="font-size:13px">${f.label}<input id="${prefix}${f.id}" inputmode="numeric" dir="ltr" placeholder="${f.ph}" style="width:100%;margin-top:4px;text-align:center"></label>`).join('');
+  }
+  function readFields(prefix) {
+    const o = {};
+    FIELDS.forEach(f => {
+      const el = document.getElementById(prefix + f.id);
+      const v = el ? String(el.value || '').trim() : '';
+      if (v) o[f.id] = v;
+    });
+    return o;
+  }
+  function fieldsText(o) {
+    return FIELDS.filter(f => o[f.id]).map(f => f.label + ': ' + o[f.id]).join('\n');
+  }
+  function metricsOf(cur, prev) {
+    const num = (v) => (window.MonoChart && window.MonoChart.num) ? window.MonoChart.num(v) : (isFinite(parseFloat(v)) ? parseFloat(v) : null);
+    return FIELDS.map(f => {
+      const c = cur[f.id] !== undefined ? num(cur[f.id]) : null;
+      const p = prev && prev[f.id] !== undefined ? num(prev[f.id]) : null;
+      if (c === null && p === null) return null;
+      return { id: f.id, label: f.label, value: c, prev: p };
+    }).filter(Boolean);
+  }
+
   function rows() { try { const a = JSON.parse(localStorage.getItem(STORE) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
   function setRows(a) { try { localStorage.setItem(STORE, JSON.stringify(a.slice(0, 40))); } catch (e) {} }
   function curRow() { return rows().find(r => r.id === curId) || null; }
@@ -101,11 +135,22 @@ window.MonoNums = (function () {
     <div class="card" style="margin-top:12px">
       <label class="muted" for="nmWeek">الأسبوع</label>
       <input id="nmWeek" placeholder="مثال: ٢١–٢٧ ديسمبر" style="width:100%;margin-top:6px">
-      <label class="muted" for="nmNums" style="display:block;margin-top:10px">أرقام الأسبوع</label>
-      <textarea id="nmNums" rows="7" placeholder="وصول: 12,400&#10;تفاعل: 640&#10;حفظ: 48&#10;زيارات بروفايل: 210&#10;متابعين جداد: 37&#10;رسايل / استفسارات: 6&#10;مصدر المشاهدات: For You 70% / متابعين 30%" style="width:100%;margin-top:6px"></textarea>
-      <label class="muted" for="nmPrev" style="display:block;margin-top:10px">أرقام الأسبوع اللي قبله (اختياري)</label>
-      <textarea id="nmPrev" rows="3" placeholder="وصول: 9,800 / تفاعل: 510 / متابعين جداد: 21" style="width:100%;margin-top:6px"></textarea>
-      <div class="row" style="margin-top:12px"><button id="${P}Go" class="primary" ${busy ? 'disabled' : ''}>${busy ? 'بيحلل…' : 'حلّل الأرقام'}</button></div>
+      <div class="muted" style="margin-top:12px;font-size:13px">أرقام الأسبوع — اكتب اللي عندك بس، وسيب الباقي فاضي</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px">${fieldInputs('nm_')}</div>
+      <label style="display:flex;gap:8px;align-items:center;margin-top:14px;cursor:pointer">
+        <input type="checkbox" id="nmPrevOn"> <span class="muted">عندي أرقام الأسبوع اللي قبله (بتظهر رسمة التغيير %)</span>
+      </label>
+      <div id="nmPrevBox" style="display:none;margin-top:8px">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${fieldInputs('nmPrev_')}</div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button id="${P}Go" class="primary" ${busy ? 'disabled' : ''}>${busy ? 'بيحلل…' : 'حلّل الأرقام'}</button>
+        <button data-nmpaste="1">الصق أرقام بدل الخانات</button>
+      </div>
+      <div id="nmPasteBox" style="display:none;margin-top:10px">
+        <textarea id="nmPaste" rows="4" placeholder="وصول: 12,400&#10;تفاعل: 640&#10;حفظ: 48" style="width:100%"></textarea>
+        <div class="row" style="margin-top:8px"><button data-nmfill="1">املأ الخانات</button><button data-nmfill="prev">املأ خانات الأسبوع اللي قبله</button></div>
+      </div>
       <p class="muted" id="${P}Msg" style="margin:8px 0 0">${esc(msg)}</p>
     </div>
 
@@ -121,8 +166,12 @@ window.MonoNums = (function () {
   async function generate() {
     if (busy) return;
     const g = id => ((document.getElementById(id) || {}).value || '').trim();
-    const week = g('nmWeek'), nums = g('nmNums'), prev = g('nmPrev');
-    if (!nums) { say('اكتب أرقام الأسبوع الأول'); return; }
+    const week = g('nmWeek');
+    const cur = readFields('nm_');
+    const prevOn = !!(document.getElementById('nmPrevOn') || {}).checked;
+    const prevF = prevOn ? readFields('nmPrev_') : {};
+    const nums = fieldsText(cur), prev = fieldsText(prevF);
+    if (!nums) { say('اكتب رقم واحد على الأقل من خانات الأسبوع'); return; }
     if (typeof srvLinked === 'function' && !srvLinked()) { say('اربط حساب جوجل من الإعدادات الأول'); return; }
     busy = true; say('بيحلل… من ١٠ لـ ٣٠ ثانية'); render();
     try {
@@ -133,8 +182,8 @@ window.MonoNums = (function () {
         (window.toolPreNote ? window.toolPreNote('nums') : '');
       const res = await callBest(sys, user);
       let metrics = [];
-      try { if (window.MonoChart) metrics = window.MonoChart.list(window.MonoChart.parse(nums), prev ? window.MonoChart.parse(prev) : {}); } catch (e) {}
-      const row = { id: uid(), at: Date.now(), topic: week || 'أرقام أسبوع', model: res.model, output: res.out, metrics: metrics };
+      try { metrics = metricsOf(cur, prevF); } catch (e) {}
+      const row = { id: uid(), at: Date.now(), topic: week || 'أرقام أسبوع', model: res.model, output: res.out, metrics: metrics, inputs: { cur: cur, prev: prevF } };
       const all = rows(); all.unshift(row); setRows(all);
       curId = row.id;
       if (window.MonoFBNums) { try { window.MonoFBNums.save(row); } catch (e) {} }
@@ -170,6 +219,25 @@ window.MonoNums = (function () {
     }
     drawCharts();
     const go = document.getElementById(P + 'Go'); if (go) go.addEventListener('click', generate);
+    const pv = document.getElementById('nmPrevOn'), pvb = document.getElementById('nmPrevBox');
+    if (pv && pvb) pv.addEventListener('change', () => { pvb.style.display = pv.checked ? 'block' : 'none'; });
+    const pbtn = document.querySelector('[data-nmpaste]'), pbox = document.getElementById('nmPasteBox');
+    if (pbtn && pbox) pbtn.addEventListener('click', () => { pbox.style.display = pbox.style.display === 'none' ? 'block' : 'none'; });
+    document.querySelectorAll('[data-nmfill]').forEach(b => b.addEventListener('click', () => {
+      const txt = ((document.getElementById('nmPaste') || {}).value || '').trim();
+      if (!txt) { say('الصق الأرقام في المربع الأول'); return; }
+      const isPrev = b.getAttribute('data-nmfill') === 'prev';
+      const parsed = window.MonoChart ? window.MonoChart.parse(txt) : {};
+      let filled = 0;
+      FIELDS.forEach(f => {
+        if (parsed[f.id] !== undefined) {
+          const el = document.getElementById((isPrev ? 'nmPrev_' : 'nm_') + f.id);
+          if (el) { el.value = String(parsed[f.id].value); filled++; }
+        }
+      });
+      if (isPrev) { const c = document.getElementById('nmPrevOn'); if (c) { c.checked = true; const bx = document.getElementById('nmPrevBox'); if (bx) bx.style.display = 'block'; } }
+      say(filled ? ('اتملى ' + filled + ' خانة') : 'مقدرتش أقرا أرقام من النص ده');
+    }));
     const cp = document.getElementById(P + 'Copy'); if (cp) cp.addEventListener('click', copyOut);
     document.querySelectorAll('[data-' + P + 'del]').forEach(b => b.addEventListener('click', async () => {
       const id = b.getAttribute('data-' + P + 'del');

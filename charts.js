@@ -128,5 +128,5 @@ window.MonoChart = (function () {
     return true;
   }
 
-  return { parse: parseMetrics, list: list, draw: draw, drawChange: drawChange, fmt: fmt, KEYS: KEYS };
+  return { parse: parseMetrics, list: list, draw: draw, drawChange: drawChange, fmt: fmt, num: numOf, KEYS: KEYS };
 })();
