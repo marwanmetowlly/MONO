@@ -69,7 +69,7 @@ window.MonoSearch = (function () {
     if (!idx || idxStamp !== st) { idx = build(d); idxStamp = st; }
     if (!idx) return linear(d, query);
     try {
-      return idx.search(query).slice(0, 20).map(r => ({ id: r.id, kind: r.storeFields.kind, title: r.storeFields.title, view: r.storeFields.view, pid: r.storeFields.pid, score: r.score }));
+      return idx.search(query).slice(0, 20).map(r => { const f = r.storeFields || r; return { id: r.id, kind: f.kind, title: f.title, view: f.view, pid: f.pid, score: r.score }; });
     } catch (e) { return linear(d, query); }
   }
 
