@@ -47,7 +47,7 @@ window.MonoSearch = (function () {
       fields: ['title', 'body'],
       storeFields: ['kind', 'title', 'view', 'pid'],
       idField: 'id',
-      searchOptions: { prefix: true, fuzzy: 0.2, boost: { title: 2 }, combineWith: 'AND' }
+      searchOptions: { prefix: true, fuzzy: 0.2, boost: { title: 2 } }
     });
     try { ms.addAll(d); } catch (e) { return null; }
     return ms;
