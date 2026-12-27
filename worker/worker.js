@@ -305,7 +305,7 @@ export default {
         /* تشخيص داخلي (بسكرت الويبهوك): أي موديل شغال، وأي واحد بيقرا صورة */
         if (url.pathname === '/diag/gemini') return await diagGemini(url, env);
         if (url.pathname === '/diag/ticktick') return await diagTicktick(url, env);
-        return text('MONO bot شغال. الويبهوك على /telegram.');
+        return text('MONO bot شغال. الويبهوك على /telegram. v228');
       }
       if (request.method !== 'POST') return text('Method not allowed', 405);
       return await onWebhook(request, env, ctx);
@@ -7443,20 +7443,55 @@ async function appAccessTokenInfo(token, clientId) {
 /* ---------- هوية التطبيق (٢٧ ديسمبر ٢٠٢٦) ----------
    التطبيق بقى بيقدر ينادي السيرفر بتوكن Firebase ID بتاع جلسة MONO نفسها،
    مش لازم ربط جوجل (درايف) عشان يستخدم الموديل. الأولوية لتوكن جوجل لو موجود. */
-const FIREBASE_WEB_KEY_FALLBACK = 'AIzaSyDXPeZp19ZQVGt0epLbVd6YbpK2cIo3QZI';
-async function appFirebaseIdentity(token, env) {
-  const key = envStr(env, 'FIREBASE_API_KEY') || FIREBASE_WEB_KEY_FALLBACK;
-  if (!key) return null;
+/* التحقق من توكن Firebase ID: توقيع RS256 بمفاتيح جوجل العامة (مفيش API key ولا referrer). */
+const FIREBASE_PROJECT = 'mono-144f8';
+let FB_JWKS = { at: 0, keys: {} };
+function b64Any(s) {
+  const t = String(s || '').replace(/-/g, '+').replace(/_/g, '/');
+  const pad = t.length % 4 ? '='.repeat(4 - (t.length % 4)) : '';
+  const bin = atob(t + pad);
+  const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return u;
+}
+async function fbKeys() {
+  if (Object.keys(FB_JWKS.keys).length && Date.now() - FB_JWKS.at < 3600 * 1000) return FB_JWKS.keys;
   try {
-    const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(key), {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ idToken: token })
-    });
-    if (!r.ok) return null;
-    const j = await r.json().catch(() => null);
-    const u = j && j.users && j.users[0];
-    if (!u || !u.email) return null;
-    return { email: String(u.email).toLowerCase(), via: 'firebase', verified: !!u.emailVerified };
-  } catch (e) { return null; }
+    const r = await fetch('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com');
+    if (r.ok) {
+      const j = await r.json();
+      const m = {};
+      ((j && j.keys) || []).forEach(k => { if (k && k.kid) m[k.kid] = k; });
+      if (Object.keys(m).length) FB_JWKS = { at: Date.now(), keys: m };
+    }
+  } catch (e) {}
+  return FB_JWKS.keys;
+}
+let APP_FB_WHY = '';
+async function appFirebaseIdentity(token, env) {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 3) { APP_FB_WHY = 'not jwt'; return null; }
+  let hdr = null, pay = null;
+  try {
+    hdr = JSON.parse(new TextDecoder().decode(b64Any(parts[0])));
+    pay = JSON.parse(new TextDecoder().decode(b64Any(parts[1])));
+  } catch (e) { APP_FB_WHY = 'bad jwt'; return null; }
+  if (!hdr || hdr.alg !== 'RS256' || !hdr.kid) { APP_FB_WHY = 'alg ' + (hdr && hdr.alg); return null; }
+  const keys = await fbKeys();
+  const jwk = keys[hdr.kid];
+  if (!jwk) { APP_FB_WHY = 'no key'; return null; }
+  try {
+    const key = await crypto.subtle.importKey('jwk', { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: 'RS256', ext: true },
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    const okSig = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64Any(parts[2]), new TextEncoder().encode(parts[0] + '.' + parts[1]));
+    if (!okSig) { APP_FB_WHY = 'bad sig'; return null; }
+  } catch (e) { APP_FB_WHY = 'verify ' + String((e && e.message) || e).slice(0, 40); return null; }
+  const proj = envStr(env, 'FIREBASE_PROJECT') || FIREBASE_PROJECT;
+  if (String(pay.aud) !== proj) { APP_FB_WHY = 'aud ' + pay.aud; return null; }
+  if (String(pay.iss) !== 'https://securetoken.google.com/' + proj) { APP_FB_WHY = 'iss'; return null; }
+  if (!pay.exp || Number(pay.exp) * 1000 < Date.now()) { APP_FB_WHY = 'expired'; return null; }
+  if (!pay.email) { APP_FB_WHY = 'no email'; return null; }
+  return { email: String(pay.email).toLowerCase(), via: 'firebase', verified: !!pay.email_verified };
 }
 
 async function appIdentity(request, env) {
@@ -7473,7 +7508,7 @@ async function appIdentity(request, env) {
   if (!who && String(token).split('.').length === 3) who = await appTokenInfoIdToken(token, clientId).catch(() => null);
   if (!who) who = await appAccessTokenInfo(token, clientId).catch(() => null);
   if (!who) who = await appFirebaseIdentity(token, env);
-  if (!who) return { error: 'invalid_token' };
+  if (!who) return { error: 'invalid_token', why: APP_FB_WHY };
   if (allowedList.indexOf(who.email) === -1) return { error: 'wrong_account', email: who.email };
   return who;
 }
@@ -7871,7 +7906,7 @@ async function appRoute(request, env, url) {
   const who = await appIdentity(request, env);
   if (who.error) {
     const status = who.error === 'missing_token' || who.error === 'invalid_token' ? 401 : (who.error === 'wrong_account' ? 403 : 500);
-    return appJson({ error: who.error, email: who.email || '' }, status, origin);
+    return appJson({ error: who.error, email: who.email || '', why: who.why || '' }, status, origin);
   }
 
   const rest = url.pathname.replace(/^\/app\/?/, '');
