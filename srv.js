@@ -28,6 +28,20 @@ const SRV_ERR = {
 };
 
 /* الحساب مربوط بجوجل؟ (ده شرط استخدام السيرفر — مفيش مفتاح محلي خلاص) */
+/* لو النداء فشل قبل ما يوصل: نفحص هل السيرفر شغال والجهاز متصل، ونقول السبب الحقيقي
+   بدل «مشكلة في النت» العامة. OPTIONS على /app/whoami بيرجع CORS من غير توكن. */
+async function srvDiag(err) {
+  const raw = String((err && err.message) || err || '').slice(0, 80);
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'الجهاز مش متصل بالنت أصلًا (' + raw + ').';
+  try {
+    const r = await fetch(SRV_BASE + '/app/whoami', { method: 'OPTIONS', cache: 'no-store' });
+    if (r.status === 204 || r.ok) return 'سيرفر MONO شغال، بس النداء نفسه ماحصلش (' + raw + '). جرّب تحديث الصفحة أو أعد المحاولة.';
+    return 'سيرفر MONO رد ' + r.status + ' على فحص الاتصال (' + raw + ').';
+  } catch (e2) {
+    return 'الجهاز مش قادر يوصل لسيرفر MONO خالص (' + raw + '). ده حجب شبكة أو DNS مش خطأ في التطبيق.';
+  }
+}
+
 /* الحساب جاهز لنداء السيرفر لو: فيه توكن جوجل، أو فيه جلسة MONO (Firebase) مسجّلة.
    السيرفر بيقبل الاتنين، فمش لازم ربط درايف عشان الموديل يشتغل. */
 function srvFbUser() {
@@ -68,7 +82,7 @@ async function srvFetch(url, opts) {
   try { tok = await srvToken(); } catch (e) { throw new Error(SRV_ERR.noauth); }
   o.headers = Object.assign({}, o.headers || {}, { Authorization: 'Bearer ' + tok });
   let res;
-  try { res = await fetch(url, o); } catch (e) { throw new Error(SRV_ERR.offline); }
+  try { res = await fetch(url, o); } catch (e) { throw new Error(await srvDiag(e)); }
   if (res.status === 401) {
     /* التوكن ممكن يكون انتهى — بنجدد مرة واحدة ونعيد */
     try {

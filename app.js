@@ -164,7 +164,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '228';
+const APP_V = '229';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -1182,6 +1182,11 @@ function vSettings() {
   const s = S.settings, hasKey = srvLinked();
   return `
   <h2>الإعدادات</h2>
+  <div class="card">
+    <div class="row between"><h3>الإصدار</h3><span class="muted" dir="ltr">v${esc(String(APP_V))}</span></div>
+    <p class="muted" style="margin:6px 0 0">لو الأرقام مختلفة عن اللي متوقع، دوس تحديث — بيمسح نسخة المتصفح القديمة ويفتح أحدث نسخة.</p>
+    <div class="row" style="margin-top:8px"><button class="primary" data-act="forceUpdate">تحديث التطبيق</button></div>
+  </div>
   ${typeof intgCard === 'function' ? intgCard() : ''}
   ${intgOn('google') ? googleCard() : intgLocked('google')}
   ${intgOn('trello') ? trelloCard() : intgLocked('trello')}
@@ -2678,6 +2683,16 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'import': $('#impFile').click(); break;
+    case 'forceUpdate': {
+      (async () => {
+        try {
+          if (navigator.serviceWorker) { const rs = await navigator.serviceWorker.getRegistrations(); for (const r of rs) await r.unregister(); }
+          const ks = await caches.keys(); for (const k of ks) await caches.delete(k);
+        } catch (e) {}
+        location.reload();
+      })();
+      break;
+    }
     case 'wipe':
       if (!confirm('مسح كل البيانات والمفتاح من الجهاز؟')) return;
       localStorage.removeItem(ST); S = fresh(); applyTheme(); render(); toast('اتمسح كل حاجة'); break;
