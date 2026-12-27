@@ -21,27 +21,43 @@ const SRV_CANVA = SRV_BASE + '/app/canva';
 const SRV_ARTEZA = SRV_BASE + '/app/arteza';
 
 const SRV_ERR = {
-  noauth: 'لازم تربط حساب جوجل الأول (الإعدادات ← جوجل) عشان MONO يقدر يستخدم سيرفر MONO.',
+  noauth: 'سجّل دخول بحسابك في MONO الأول (الإعدادات ← الحساب والربط). مش محتاج ربط جوجل درايف.',
   wrongacct: 'الحساب المربوط مش حساب MONO. اربط حساب digital.mktg.journey@gmail.com.',
   offline: 'تعذر الاتصال بسيرفر MONO. اتأكد من النت وجرب تاني.',
   server: 'سيرفر MONO رجّع خطأ. جرب تاني بعد شوية.'
 };
 
 /* الحساب مربوط بجوجل؟ (ده شرط استخدام السيرفر — مفيش مفتاح محلي خلاص) */
+/* الحساب جاهز لنداء السيرفر لو: فيه توكن جوجل، أو فيه جلسة MONO (Firebase) مسجّلة.
+   السيرفر بيقبل الاتنين، فمش لازم ربط درايف عشان الموديل يشتغل. */
+function srvFbUser() {
+  try { return (typeof fbAuth !== 'undefined' && fbAuth && fbAuth.currentUser) ? fbAuth.currentUser : null; } catch (e) { return null; }
+}
 function srvLinked() {
   try {
     const st = (typeof gLoadState === 'function') ? gLoadState() : null;
-    return !!(st && (st.access_token || st.refresh_token));
-  } catch (e) { return false; }
+    if (st && (st.access_token || st.refresh_token)) return true;
+  } catch (e) {}
+  return !!srvFbUser();
 }
 
 /* توكن التطبيق على السيرفر: ID token لو لسه صالح، وإلا access token (الاتنين بيتحققوا على السيرفر) */
 async function srvToken() {
-  if (typeof gToken !== 'function') throw new Error(SRV_ERR.noauth);
-  const fresh = await gToken();
   const st = (typeof gLoadState === 'function' ? gLoadState() : null) || {};
-  if (st.id_token && st.id_exp && (st.id_exp - 60000) > Date.now()) return st.id_token;
-  return fresh || st.access_token || '';
+  if (st.access_token || st.refresh_token) {
+    try {
+      if (typeof gToken !== 'function') throw new Error('no gtoken');
+      const fresh = await gToken();
+      if (st.id_token && st.id_exp && (st.id_exp - 60000) > Date.now()) return st.id_token;
+      const g = fresh || st.access_token || '';
+      if (g) return g;
+    } catch (e) {}
+  }
+  const u = srvFbUser();
+  if (u) {
+    try { const t = await u.getIdToken(); if (t) return t; } catch (e) {}
+  }
+  throw new Error(SRV_ERR.noauth);
 }
 
 /* أي نداء لسيرفر MONO: بيضيف توكن جوجل، وبيجدد مرة واحدة لو التوكن انتهى */

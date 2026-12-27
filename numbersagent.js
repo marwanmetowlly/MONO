@@ -172,7 +172,7 @@ window.MonoNums = (function () {
     const prevF = prevOn ? readFields('nmPrev_') : {};
     const nums = fieldsText(cur), prev = fieldsText(prevF);
     if (!nums) { say('اكتب رقم واحد على الأقل من خانات الأسبوع'); return; }
-    if (typeof srvLinked === 'function' && !srvLinked()) { say('اربط حساب جوجل من الإعدادات الأول'); return; }
+    if (typeof srvLinked === 'function' && !srvLinked()) { say('سجّل دخول بحسابك في MONO من الإعدادات الأول'); return; }
     busy = true; say('بيحلل… من ١٠ لـ ٣٠ ثانية'); render();
     try {
       const sys = await loadSkill();

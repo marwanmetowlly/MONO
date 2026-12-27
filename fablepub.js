@@ -158,7 +158,7 @@ window.MonoPub = (function () {
         (window.toolPreNote ? window.toolPreNote('stats') : '');
       if (shot) media = [{ inlineData: { mimeType: shot.mime, data: shot.data } }];
     }
-    if (typeof srvLinked === 'function' && !srvLinked()) { say(cfg, 'اربط حساب جوجل من الإعدادات الأول'); return; }
+    if (typeof srvLinked === 'function' && !srvLinked()) { say(cfg, 'سجّل دخول بحسابك في MONO من الإعدادات الأول'); return; }
     busy = true; say(cfg, 'بيكتب… من ١٠ لـ ٣٠ ثانية'); render();
     try {
       const sys = await loadText(cfg);

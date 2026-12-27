@@ -171,7 +171,7 @@ window.MonoWeek = (function () {
     const topic = (tEl && tEl.value || '').trim();
     const notes = (nEl && nEl.value || '').trim();
     if (!topic) { say('اكتب الموضوع الأول'); return; }
-    if (typeof srvLinked === 'function' && !srvLinked()) { say('اربط حساب جوجل من الإعدادات الأول'); return; }
+    if (typeof srvLinked === 'function' && !srvLinked()) { say('سجّل دخول بحسابك في MONO من الإعدادات الأول'); return; }
     busy = true; say('بيكتب… من ١٠ لـ ٣٠ ثانية'); render();
     try {
       const sys = await loadSkill();

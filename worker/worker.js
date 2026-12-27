@@ -7440,6 +7440,25 @@ async function appAccessTokenInfo(token, clientId) {
   return { email, via: 'access_token', sub: String(d.sub || '') };
 }
 
+/* ---------- هوية التطبيق (٢٧ ديسمبر ٢٠٢٦) ----------
+   التطبيق بقى بيقدر ينادي السيرفر بتوكن Firebase ID بتاع جلسة MONO نفسها،
+   مش لازم ربط جوجل (درايف) عشان يستخدم الموديل. الأولوية لتوكن جوجل لو موجود. */
+const FIREBASE_WEB_KEY_FALLBACK = 'AIzaSyDXPeZp19ZQVGt0epLbVd6YbpK2cIo3QZI';
+async function appFirebaseIdentity(token, env) {
+  const key = envStr(env, 'FIREBASE_API_KEY') || FIREBASE_WEB_KEY_FALLBACK;
+  if (!key) return null;
+  try {
+    const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(key), {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ idToken: token })
+    });
+    if (!r.ok) return null;
+    const j = await r.json().catch(() => null);
+    const u = j && j.users && j.users[0];
+    if (!u || !u.email) return null;
+    return { email: String(u.email).toLowerCase(), via: 'firebase', verified: !!u.emailVerified };
+  } catch (e) { return null; }
+}
+
 async function appIdentity(request, env) {
   const h = String(request.headers.get('Authorization') || '').trim();
   const m = /^Bearer\s+(.+)$/i.exec(h);
@@ -7453,6 +7472,7 @@ async function appIdentity(request, env) {
   let who = await appVerifyIdToken(token, clientId).catch(() => null);
   if (!who && String(token).split('.').length === 3) who = await appTokenInfoIdToken(token, clientId).catch(() => null);
   if (!who) who = await appAccessTokenInfo(token, clientId).catch(() => null);
+  if (!who) who = await appFirebaseIdentity(token, env);
   if (!who) return { error: 'invalid_token' };
   if (allowedList.indexOf(who.email) === -1) return { error: 'wrong_account', email: who.email };
   return who;

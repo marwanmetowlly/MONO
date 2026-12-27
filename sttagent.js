@@ -108,7 +108,7 @@ window.MonoSTT = (function () {
   async function transcribe(file, opts) {
     const o = opts || {};
     if (!file) throw new Error('مفيش ملف');
-    if (typeof srvLinked === 'function' && !srvLinked()) throw new Error('اربط حساب جوجل من الإعدادات الأول');
+    if (typeof srvLinked === 'function' && !srvLinked()) throw new Error('سجّل دخول بحسابك في MONO من الإعدادات الأول');
     const sys = await loadSkill();
     const lang = o.lang === 'ar' ? 'اللغة عربي.' : (o.lang === 'en' ? 'اللغة إنجليزي.' : 'اللغة زي ما هي في الصوت.');
     const step = o.onStep || function () {};
@@ -191,7 +191,7 @@ window.MonoSTT = (function () {
     const f = (document.getElementById('stFile') || {}).files;
     const file = (f && f[0]) || picked;
     if (!file) { say('اختار ملف الأول'); return; }
-    if (typeof srvLinked === 'function' && !srvLinked()) { say('اربط حساب جوجل من الإعدادات الأول'); return; }
+    if (typeof srvLinked === 'function' && !srvLinked()) { say('سجّل دخول بحسابك في MONO من الإعدادات الأول'); return; }
     busy = true; say('بيفرّغ…'); render();
     try {
       const lang = ((document.getElementById('stLang') || {}).value) || '';

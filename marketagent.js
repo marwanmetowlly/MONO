@@ -149,7 +149,7 @@ window.MonoMarket = (function () {
     if (busy) return;
     const paste = ((document.getElementById('mkPaste') || {}).value || '').trim();
     if (!paste && !shot) { say('الصق لينك أو نص المنشور، أو ارفع سكرين شوت'); return; }
-    if (typeof srvLinked === 'function' && !srvLinked()) { say('اربط حساب جوجل من الإعدادات الأول'); return; }
+    if (typeof srvLinked === 'function' && !srvLinked()) { say('سجّل دخول بحسابك في MONO من الإعدادات الأول'); return; }
     busy = true; say('بيحلل…'); render();
     let body = paste, source = shot ? 'سكرين شوت' : 'نص ملزوق', link = '';
     try {

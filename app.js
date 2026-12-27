@@ -164,7 +164,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '227';
+const APP_V = '228';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -250,7 +250,8 @@ async function callLLM(system, user, media) {
   if (!res.ok) {
     const m = (data && (data.error && (data.error.message || data.error) || data.message)) || raw.slice(0, 200);
     if (res.status === 429) throw new Error('وصلت لحد الاستخدام المجاني عند المزود. جرّب بعد شوية أو غيّر الموديل. (' + String(m).slice(0, 120) + ')');
-    if (res.status === 401 || res.status === 403) throw new Error('المفتاح مرفوض (' + res.status + '). راجع المفتاح في الإعدادات.');
+    if (/service_not_configured/.test(String(m))) throw new Error('مفتاح الموديل مش متظبط على سيرفر MONO (GEMINI_API_KEY) — ده إعداد على السيرفر مش حاجة تتظبط من الموبايل.');
+    if (res.status === 401 || res.status === 403) throw new Error('الجلسة أو الحساب مرفوض من سيرفر MONO (' + res.status + '). سجّل دخول تاني من الإعدادات.');
     throw new Error('خطأ من المزود (' + res.status + '): ' + String(m).slice(0, 200));
   }
   let out = '';

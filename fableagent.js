@@ -147,7 +147,7 @@ window.MonoFable = (function () {
     const chap = ((document.getElementById('fbChap') || {}).value || '').trim();
     const chars = ((document.getElementById('fbChars') || {}).value || '').trim();
     if (!idea) { say('اكتب فكرة الحلقة الأول'); return; }
-    if (typeof srvLinked === 'function' && !srvLinked()) { say('اربط حساب جوجل من الإعدادات الأول'); return; }
+    if (typeof srvLinked === 'function' && !srvLinked()) { say('سجّل دخول بحسابك في MONO من الإعدادات الأول'); return; }
     busy = true; say('بيكتب… من ١٠ لـ ٣٠ ثانية'); render();
     try {
       const s = await loadAll();
