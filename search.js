@@ -7,7 +7,7 @@
    مفيش أي شبكة ولا سيرفر: كل حاجة من الحالة المحلية. */
 
 window.MonoSearch = (function () {
-  const THRESHOLD = Number(window.MONO_SEARCH_THRESHOLD) > 0 ? Number(window.MONO_SEARCH_THRESHOLD) : 150;
+  let THRESHOLD = Number(window.MONO_SEARCH_THRESHOLD) > 0 ? Number(window.MONO_SEARCH_THRESHOLD) : 150;
   const STORES = [
     { key: 'mono_week_v1',   kind: 'نتيجة وكيل الأسبوع', view: 'week' },
     { key: 'mono_fable_v1',  kind: 'نتيجة وكيل الحلقة',  view: 'fable' },
@@ -115,5 +115,7 @@ window.MonoSearch = (function () {
     paint();
   }
 
-  return { card: card, afterRender: afterRender, search: search, engine: engine, docs: docs };
+  function setThreshold(n) { const v = Number(n); if (v > 0) { THRESHOLD = v; idx = null; idxStamp = ''; } return THRESHOLD; }
+
+  return { card: card, afterRender: afterRender, search: search, engine: engine, docs: docs, setThreshold: setThreshold };
 })();
