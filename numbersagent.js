@@ -62,7 +62,28 @@ window.MonoNums = (function () {
         <div class="row between"><h3>${esc(row.topic)}</h3><button id="${P}Copy" class="primary">نسخ</button></div>
         <p class="muted" style="margin:6px 0 0">${esc(fdate(row.at))} · ${esc(row.model || '')}</p>
         <pre id="${P}Out" dir="auto" style="white-space:pre-wrap;word-break:break-word;font-family:inherit;line-height:1.9;margin-top:12px">${esc(row.output)}</pre>
-      </div>`;
+      </div>
+      ${chartHTML(row)}`;
+  }
+
+  function hasPrev(m) { return (m || []).some(x => x.value !== null && x.prev !== null && x.prev > 0); }
+  function chartHTML(row) {
+    const m = row && row.metrics;
+    if (!m || !m.length || !window.MonoChart) return '';
+    const h = Math.max(150, m.filter(x => x.value !== null).length * 46 + 40);
+    return `<div class="card" id="${P}ChartCard">
+      <div class="row between"><h3>الرسم البياني</h3><span class="muted" style="font-size:12px">من الأرقام اللي كتبتها بس</span></div>
+      <div style="height:${h}px;margin-top:10px"><canvas id="${P}Chart"></canvas></div>
+      ${hasPrev(m) ? `<p class="muted" style="margin:14px 0 4px">التغيير عن الأسبوع اللي قبله</p><div style="height:${h}px"><canvas id="${P}Chart2"></canvas></div>` : ''}
+    </div>`;
+  }
+  function drawCharts() {
+    const row = curRow();
+    if (!row || !row.metrics || !window.MonoChart) return;
+    try {
+      window.MonoChart.draw(P + 'Chart', row.metrics);
+      if (hasPrev(row.metrics)) window.MonoChart.drawChange(P + 'Chart2', row.metrics);
+    } catch (e) {}
   }
 
   function page() {
@@ -111,7 +132,9 @@ window.MonoNums = (function () {
         '\n\nاكتب الملف كامل بالشكل اللي في التعليمات، عربي مصري، من غير أي كلام قبله أو بعده.' +
         (window.toolPreNote ? window.toolPreNote('nums') : '');
       const res = await callBest(sys, user);
-      const row = { id: uid(), at: Date.now(), topic: week || 'أرقام أسبوع', model: res.model, output: res.out };
+      let metrics = [];
+      try { if (window.MonoChart) metrics = window.MonoChart.list(window.MonoChart.parse(nums), prev ? window.MonoChart.parse(prev) : {}); } catch (e) {}
+      const row = { id: uid(), at: Date.now(), topic: week || 'أرقام أسبوع', model: res.model, output: res.out, metrics: metrics };
       const all = rows(); all.unshift(row); setRows(all);
       curId = row.id;
       if (window.MonoFBNums) { try { window.MonoFBNums.save(row); } catch (e) {} }
@@ -145,6 +168,7 @@ window.MonoNums = (function () {
         render();
       }).catch(() => {});
     }
+    drawCharts();
     const go = document.getElementById(P + 'Go'); if (go) go.addEventListener('click', generate);
     const cp = document.getElementById(P + 'Copy'); if (cp) cp.addEventListener('click', copyOut);
     document.querySelectorAll('[data-' + P + 'del]').forEach(b => b.addEventListener('click', async () => {

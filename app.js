@@ -164,7 +164,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '222';
+const APP_V = '223';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -1035,6 +1035,7 @@ function render() {
   if (window.MonoOffers) window.MonoOffers.afterRender(S.tab);
   if (window.MonoMarket) window.MonoMarket.afterRender(S.tab);
   if (window.MonoSTT) window.MonoSTT.afterRender(S.tab);
+  if (window.MonoSearch) window.MonoSearch.afterRender(S.tab);
   if (typeof cvMaybeSync === 'function') { try { cvMaybeSync(S.tab === 'settings'); } catch (e) {} }
   if (typeof arMaybeSync === 'function' && S.tab === 'settings') { try { arMaybeSync(); } catch (e) {} }
 }
@@ -1043,10 +1044,12 @@ function badge(s) { return `<span class="badge ${CLS[s]}">${LABEL[s]}</span>`; }
 
 function vHome() {
   const p = proj(), ts = ptasks();
+  const searchCard = (window.MonoSearch && S.projects.length) ? window.MonoSearch.card() : '';
   const cnt = s => ts.filter(t => t.status === s).length;
   const wait = ts.filter(t => t.status === 'approval');
   const hasKey = srvLinked();
   return `
+  ${searchCard}
   ${hasKey ? '' : `<div class="card"><h3>الخطوة الأولى</h3><p class="muted">اربط حساب جوجل من الإعدادات عشان الوكلاء يشتغلوا — النداءات بتمر على سيرفر MONO، ومفيش مفتاح في التطبيق.</p><button class="primary" data-act="tab" data-v="settings">افتح الإعدادات</button></div>`}
   <div class="card">
     <div class="row between"><h3>${esc(p.name)}</h3><button data-act="editProject">تعديل</button></div>
