@@ -88,7 +88,9 @@ window.MonoPub = (function () {
 
     <div class="card" style="margin-top:12px">
       ${isStats ? `
-        <label class="muted" for="stChap">الفصل / الحلقة</label>
+        <label class="muted" for="stPlat">المنصة</label>
+        <select id="stPlat" style="width:100%;margin-top:6px"><option value="يوتيوب">يوتيوب</option><option value="إنستجرام">إنستجرام</option><option value="تيك توك">تيك توك</option></select>
+        <label class="muted" for="stChap" style="display:block;margin-top:10px">الفصل / الحلقة</label>
         <input id="stChap" placeholder="Chapter 1" style="width:100%;margin-top:6px">
         <label class="muted" for="stNums" style="display:block;margin-top:10px">الأرقام</label>
         <textarea id="stNums" rows="6" placeholder="views: 94&#10;avg watch time: 0:11&#10;swipe away in first 2s: 78%&#10;completion: 21%&#10;new followers: 0&#10;traffic source: For You 97%&#10;&#10;previous episode: views 129, avg 0:09, swipe 2s 76%" style="width:100%;margin-top:6px"></textarea>
@@ -150,10 +152,11 @@ window.MonoPub = (function () {
         '\n\nWrite the full publish pack in English, exact structure, no text before or after.' +
         (window.toolPreNote ? window.toolPreNote('pub') : '');
     } else {
+      const plat = g('stPlat').trim();
       const chap = g('stChap').trim(), nums = g('stNums').trim();
       if (!nums && !shot) { say(cfg, 'اكتب الأرقام أو ارفع سكرين شوت'); return; }
-      topic = (chap || 'Episode') + ' — أرقام';
-      user = 'CHAPTER: ' + (chap || 'not given') + '\n\nNUMBERS GIVEN BY THE USER:\n' + (nums || '(none written, read them from the screenshot)') +
+      topic = (chap || 'Episode') + ' — ' + (plat ? plat + ' — ' : '') + 'أرقام';
+      user = 'PLATFORM: ' + (plat || 'not given') + ' (the numbers below are for this platform only; do not mix platforms)\n\nCHAPTER: ' + (chap || 'not given') + '\n\nNUMBERS GIVEN BY THE USER:\n' + (nums || '(none written, read them from the screenshot)') +
         '\n\nIf a number is not in the input, write "ناقص". Never invent a number.' +
         (window.toolPreNote ? window.toolPreNote('stats') : '');
       if (shot) media = [{ inlineData: { mimeType: shot.mime, data: shot.data } }];
@@ -163,7 +166,7 @@ window.MonoPub = (function () {
     try {
       const sys = await loadText(cfg);
       const res = await callBest(sys, user, media);
-      const row = { id: uid(), at: Date.now(), topic: topic, model: res.model, output: res.out };
+      const row = { id: uid(), at: Date.now(), topic: topic, platform: (which === 'stats' ? plat : ''), model: res.model, output: res.out };
       const all = rows(cfg); all.unshift(row); setRows(cfg, all);
       curId = row.id;
       const FB = (which === 'pub') ? window.MonoFBPub : window.MonoFBStats;

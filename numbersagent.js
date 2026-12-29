@@ -25,6 +25,12 @@ window.MonoNums = (function () {
     { id: 'follow',  label: 'متابعين جداد',     ph: '37' },
     { id: 'msg',     label: 'رسايل',            ph: '6' }
   ];
+  /* المنصات — كل مجموعة أرقام بتتكتب لمنصة واحدة، عشان الوكيل يعرف هو بيحلل أنهي منصة */
+  const PLATFORMS = ['تيك توك', 'فيسبوك', 'إنستجرام', 'يوتيوب', 'لينكدإن', 'أخرى'];
+  function platSelect(id, val) {
+    return `<select id="${id}" style="width:100%;margin-top:6px">` +
+      PLATFORMS.map(p => `<option value="${p}"${p === val ? ' selected' : ''}>${p}</option>`).join('') + `</select>`;
+  }
   function fieldInputs(prefix) {
     return FIELDS.map(f => `<label class="muted" style="font-size:13px">${f.label}<input id="${prefix}${f.id}" inputmode="numeric" dir="ltr" placeholder="${f.ph}" style="width:100%;margin-top:4px;text-align:center"></label>`).join('');
   }
@@ -133,7 +139,9 @@ window.MonoNums = (function () {
     </div>
 
     <div class="card" style="margin-top:12px">
-      <label class="muted" for="nmWeek">الأسبوع</label>
+      <label class="muted" for="nmPlatform">المنصة</label>
+      ${platSelect('nmPlatform', 'تيك توك')}
+      <label class="muted" for="nmWeek" style="display:block;margin-top:12px">الأسبوع</label>
       <input id="nmWeek" placeholder="مثال: ٢١–٢٧ ديسمبر" style="width:100%;margin-top:6px">
       <div class="muted" style="margin-top:12px;font-size:13px">أرقام الأسبوع — اكتب اللي عندك بس، وسيب الباقي فاضي</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px">${fieldInputs('nm_')}</div>
@@ -167,6 +175,7 @@ window.MonoNums = (function () {
     if (busy) return;
     const g = id => ((document.getElementById(id) || {}).value || '').trim();
     const week = g('nmWeek');
+    const plat = g('nmPlatform');
     const cur = readFields('nm_');
     const prevOn = !!(document.getElementById('nmPrevOn') || {}).checked;
     const prevF = prevOn ? readFields('nmPrev_') : {};
@@ -176,14 +185,14 @@ window.MonoNums = (function () {
     busy = true; say('بيحلل… من ١٠ لـ ٣٠ ثانية'); render();
     try {
       const sys = await loadSkill();
-      const user = 'الأسبوع: ' + (week || 'مش محدد') + '\n\nأرقام الأسبوع:\n' + nums +
+      const user = 'المنصة: ' + (plat || 'مش محددة') + '\n\nالأسبوع: ' + (week || 'مش محدد') + '\n\nأرقام الأسبوع:\n' + nums +
         (prev ? '\n\nأرقام الأسبوع اللي قبله:\n' + prev : '\n\n(مفيش أرقام للأسبوع اللي قبله)') +
         '\n\nاكتب الملف كامل بالشكل اللي في التعليمات، عربي مصري، من غير أي كلام قبله أو بعده.' +
         (window.toolPreNote ? window.toolPreNote('nums') : '');
       const res = await callBest(sys, user);
       let metrics = [];
       try { metrics = metricsOf(cur, prevF); } catch (e) {}
-      const row = { id: uid(), at: Date.now(), topic: week || 'أرقام أسبوع', model: res.model, output: res.out, metrics: metrics, inputs: { cur: cur, prev: prevF } };
+      const row = { id: uid(), at: Date.now(), topic: (week || 'أرقام أسبوع') + (plat ? ' — ' + plat : ''), platform: plat, model: res.model, output: res.out, metrics: metrics, inputs: { cur: cur, prev: prevF } };
       const all = rows(); all.unshift(row); setRows(all);
       curId = row.id;
       if (window.MonoFBNums) { try { window.MonoFBNums.save(row); } catch (e) {} }
