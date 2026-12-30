@@ -41,9 +41,17 @@ const CHAT_DIGEST_KEY = (chatId, pid) => 'chat:digest:' + chatId + ':' + pidScop
 const SCOPE_MARK = (chatId) => 'scope1:' + chatId;
 
 /* حالة التطبيق اللي بيبعتها التطبيق نفسه (مشاريع + وكلاء + مهام) — أحدث من درايف ومحتاجة ربط جوجل */
-const APP_STATE_KEY = 'appstate';
+const APP_STATE_KEY = 'appstate';              // العرض المدموج (اللي البوت بيقرا منه)
 const APP_STATE_LAST = 'appstate:last';
 const APP_STATE_MAX = 200000;                 // أقصى حجم لحالة التطبيق (بايت)
+
+/* ---------- v242: مفتاح لكل حساب ----------
+   التطبيق بيتفتح بحسابين (digital و fabelforge) وكانوا بيكتبوا على نفس المفتاح،
+   فآخر حساب يرفع كان بيمسح مشاريع التاني من قدام البوت. بقى كل حساب ليه مفتاحه،
+   والسيرفر بيبني منهم عرض مدموج في APP_STATE_KEY — البوت مش بيتغير فيه حاجة. */
+const APP_STATE_ACCT = 'appstate:acct:';
+const APP_STATE_ACCOUNTS_MAX = 10;            // أقصى عدد حسابات بنقراها في الدمج
+const acctKey = (email) => APP_STATE_ACCT + String(email || '').trim().toLowerCase().slice(0, 120);
 
 /* سطر ملخص لرسالة خرجت من نافذة السياق الكاملة — بدون أي نداء موديل (توفير للتوكنز) */
 function digestOf(m) {
@@ -3121,6 +3129,105 @@ function projectList(obj) {
 
 /* تنضيف حالة التطبيق اللي وصلت من المتصفح: شكل ثابت وحجم محدود.
    بناخد المشاريع + الوكلاء + المهام بس (شكل التطبيق المسطّح). */
+/* دمج حالات الحسابات: اتحاد بالـid، والأحدث بيكسب في نفس الـid.
+   «المشروع الحالي» بياخد صاحب أحدث تغيير حقيقي للمشروع (curAt) مش أحدث رفع —
+   عشان حساب تاني يرفع وهو واقف على مشروع مختلف ما ينقّلش البوت. */
+function mergeAppStates(states) {
+  const list = (Array.isArray(states) ? states : []).filter((x) => x && Array.isArray(x.projects) && x.projects.length);
+  if (!list.length) return null;
+  list.sort((a, b) => Number(a.at || 0) - Number(b.at || 0));   // الأقدم الأول، فالأحدث يكتب فوقه
+  const pm = new Map(), am = new Map(), tm = new Map();
+  for (const st of list) {
+    (st.projects || []).forEach((p) => { if (p && p.id) pm.set(String(p.id), p); });
+    (st.agents || []).forEach((a) => {
+      if (!a || !a.name) return;
+      const k = a.id ? 'i:' + String(a.id) : 'n:' + String(a.pid || '') + '|' + String(a.name);
+      am.set(k, a);
+    });
+    (st.tasks || []).forEach((t) => {
+      if (!t || !t.name) return;
+      const k = t.id ? 'i:' + String(t.id) : 'n:' + String(t.pid || '') + '|' + String(t.name);
+      tm.set(k, t);
+    });
+  }
+  const ids = new Set([...pm.keys()]);
+  const projects = [...pm.values()].slice(0, 60);
+  const agents = [...am.values()].filter((a) => !a.pid || ids.has(String(a.pid))).slice(0, 500);
+  const tasks = [...tm.values()].filter((t) => !t.pid || ids.has(String(t.pid))).slice(0, 500);
+  let cur = '';
+  const withCur = list.filter((x) => x.cur && ids.has(String(x.cur)));
+  if (withCur.length) {
+    const switched = withCur.filter((x) => Number(x.curAt || 0) > 0).sort((a, b) => Number(b.curAt) - Number(a.curAt))[0];
+    cur = switched ? String(switched.cur) : String(withCur[withCur.length - 1].cur);
+  }
+  const newest = list[list.length - 1];
+  return {
+    v: String((newest && newest.v) || ''),
+    at: Math.max(...list.map((x) => Number(x.at || 0))),
+    cur,
+    projects,
+    agents,
+    tasks,
+    accounts: list.map((x) => ({ email: String(x.email || ''), at: Number(x.at || 0), projects: (x.projects || []).length, agents: (x.agents || []).length })),
+  };
+}
+
+/* ترحيل مرة واحدة (v242): أول رفع بعد النشر بينسخ الحالة القديمة (مفتاح واحد للكل)
+   لمفتاح صاحبها اللي في appstate:last — من غير حذف ولا تعديل للمفتاح القديم. */
+async function seedLegacyAppState(env, writerKey) {
+  const probe = await env.MONO_KV.list({ prefix: APP_STATE_ACCT, limit: 1 });
+  if (probe && probe.keys && probe.keys.length) return { seeded: false, why: 'already_split' };
+  const old = await env.MONO_KV.get(APP_STATE_KEY);
+  if (!old || String(old).length < 20) return { seeded: false, why: 'no_legacy' };
+  let lastObj = null;
+  try { const raw = await env.MONO_KV.get(APP_STATE_LAST); lastObj = raw ? JSON.parse(raw) : null; } catch (e) { lastObj = null; }
+  const email = String((lastObj && lastObj.email) || '');
+  const owner = email ? acctKey(email) : '';
+  if (!owner) return { seeded: false, why: 'no_owner' };
+  if (owner === writerKey) return { seeded: false, why: 'writer_is_owner' };
+  let parsed = null;
+  try { parsed = JSON.parse(old); } catch (e) { parsed = null; }
+  if (!parsed || !Array.isArray(parsed.projects) || !parsed.projects.length) return { seeded: false, why: 'bad_legacy' };
+  await env.MONO_KV.put(owner, JSON.stringify({
+    v: String(parsed.v || ''), at: Number((lastObj && lastObj.at) || Date.now()), cur: String(parsed.cur || ''), curAt: 0,
+    email, projects: parsed.projects, agents: parsed.agents || [], tasks: parsed.tasks || [],
+  }));
+  return { seeded: true, owner: email, projects: parsed.projects.length };
+}
+
+/* بيقرا كل مفاتيح الحسابات، بيدمجهم، وبيكتب العرض المدموج + الملخص */
+async function rebuildAppState(env, extra) {
+  /* extra = حالة الحساب اللي لسه رافع: KV list بياخد شوية عشان يشوف المفتاح الجديد،
+     فبنحطه في الدمج على طول عشان الرفع الحالي يبان من أول مرة. */
+  const names = [];
+  let cursor = undefined;
+  for (let i = 0; i < 3; i++) {
+    const page = await env.MONO_KV.list({ prefix: APP_STATE_ACCT, limit: 100, cursor });
+    (page.keys || []).forEach((k) => { if (k && k.name) names.push(k.name); });
+    if (page.list_complete || !page.cursor) break;
+    cursor = page.cursor;
+  }
+  const extraKey = extra && extra.key ? String(extra.key) : '';
+  const keys = names.filter((k) => k !== extraKey).slice(0, APP_STATE_ACCOUNTS_MAX - (extraKey ? 1 : 0));
+  const states = [];
+  if (extra && extra.state && Array.isArray(extra.state.projects) && extra.state.projects.length) states.push(extra.state);
+  for (const k of keys) {
+    try {
+      const raw = await env.MONO_KV.get(k);
+      const obj = raw ? JSON.parse(raw) : null;
+      if (obj && Array.isArray(obj.projects) && obj.projects.length) states.push(obj);
+    } catch (e) { /* مفتاح بايظ: نتخطاه */ }
+  }
+  const merged = mergeAppStates(states);
+  if (!merged) return { ok: false, reason: 'no_accounts', keys: keys.length };
+  let raw = JSON.stringify(merged);
+  while (raw.length > APP_STATE_MAX && merged.tasks.length) { merged.tasks = merged.tasks.slice(0, merged.tasks.length - 50); raw = JSON.stringify(merged); }
+  while (raw.length > APP_STATE_MAX && merged.agents.length) { merged.agents = merged.agents.slice(0, merged.agents.length - 20); raw = JSON.stringify(merged); }
+  await env.MONO_KV.put(APP_STATE_KEY, raw);
+  await env.MONO_KV.put(APP_STATE_LAST, JSON.stringify({ email: (merged.accounts[merged.accounts.length - 1] || {}).email || '', at: merged.at, projects: merged.projects.length, agents: merged.agents.length, cur: merged.cur, accounts: merged.accounts.length }));
+  return { ok: true, projects: merged.projects.length, agents: merged.agents.length, accounts: merged.accounts.length, cur: merged.cur, bytes: raw.length };
+}
+
 function cleanAppState(b) {
   if (!b || typeof b !== 'object') return null;
   const arr = (x) => (Array.isArray(x) ? x : []);
@@ -8114,13 +8221,27 @@ async function appRoute(request, env, url) {
     if (!clean) return appJson({ ok: false, error: 'bad_state', why: 'محتاج projects فيها مشروع واحد على الأقل' }, 400, origin);
     const raw = JSON.stringify(clean);
     if (raw.length > APP_STATE_MAX) return appJson({ ok: false, error: 'too_big', bytes: raw.length }, 413, origin);
+    const key = acctKey(who.email);
+    let acctState = null;
     try {
-      await env.MONO_KV.put(APP_STATE_KEY, raw);
-      await env.MONO_KV.put(APP_STATE_LAST, JSON.stringify({ email: who.email, at: clean.at, projects: clean.projects.length, agents: clean.agents.length, cur: clean.cur }));
+      try { await seedLegacyAppState(env, key); } catch (e) { /* الترحيل مش حرج: بنكمل بالرفع الحالي */ }
+
+      /* curAt = وقت آخر تغيير حقيقي في المشروع المفتوح (مش وقت الرفع) */
+      let curAt = 0;
+      try {
+        const prevRaw = await env.MONO_KV.get(key);
+        const prev = prevRaw ? JSON.parse(prevRaw) : null;
+        curAt = (prev && prev.cur === clean.cur) ? Number(prev.curAt || 0) : (clean.cur ? Date.now() : 0);
+      } catch (e) { curAt = clean.cur ? Date.now() : 0; }
+
+      acctState = { v: clean.v, at: clean.at, cur: clean.cur, curAt, email: String(who.email || ''), projects: clean.projects, agents: clean.agents, tasks: clean.tasks };
+      await env.MONO_KV.put(key, JSON.stringify(acctState));
     } catch (e) {
       return appJson({ ok: false, error: 'kv', why: String((e && e.message) || e) }, 500, origin);
     }
-    return appJson({ ok: true, at: clean.at, projects: clean.projects.length, agents: clean.agents.length, tasks: clean.tasks.length, cur: clean.cur }, 200, origin);
+    let merged = null;
+    try { merged = await rebuildAppState(env, acctState ? { key, state: acctState } : null); } catch (e) { merged = null; }
+    return appJson({ ok: true, at: clean.at, projects: clean.projects.length, agents: clean.agents.length, tasks: clean.tasks.length, cur: clean.cur, account: String(who.email || ''), merged }, 200, origin);
   }
 
   /* إشعار تليجرام من التطبيق (v240): لما سلسلة الوكلاء تخلص، التطبيق يبعت المخرج
