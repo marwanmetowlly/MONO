@@ -164,7 +164,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '235';
+const APP_V = '236';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -240,9 +240,63 @@ function stateTouched() {
 }
 try { window.MonoPushState = pushStateNow; window.MonoProjState = function () { return srvProjState(); }; } catch (e) {}
 
+/* ---------- v236: شغل المشروع المشترك ----------
+   كل مخرج (مهمة أو توليد من أداة) بيتسجل تحت مشروعه. أي وكيل في نفس المشروع بياخد
+   آخر ٥ مخرجات في برومبته — ومشروع تاني مش بيشوف حاجة. السقوف محدودة عشان البرومبت مايكبرش. */
+const SHARED_MAX = 20;            // أقصى عدد مخرجات محفوظة لكل مشروع
+const SHARED_ITEM_CHARS = 6000;   // أقصى طول للمخرج الواحد في التخزين
+const SHARED_CTX_ITEMS = 5;       // كام مخرج يدخل في البرومبت
+const SHARED_CTX_CHARS = 1200;    // أقصى طول لكل مخرج في البرومبت
+function sharedOf(pid) {
+  S.shared = S.shared || {};
+  const k = String(pid || (proj() || {}).id || '');
+  if (!k) return [];
+  if (!Array.isArray(S.shared[k])) S.shared[k] = [];
+  return S.shared[k];
+}
+function sharedAgentName(tool) {
+  const p = window.__toolPrefill;
+  if (p && p.tool === tool && p.name && (!p.pid || p.pid === S.cur)) return p.name;
+  return (typeof TOOL_LABEL !== 'undefined' && TOOL_LABEL[tool]) ? TOOL_LABEL[tool] : 'MONO';
+}
+function sharedAdd(item) {
+  const it = item || {};
+  const text = String(it.text || '').trim();
+  const pid = String(it.pid || (proj() || {}).id || '');
+  if (!pid || !text) return false;
+  const list = sharedOf(pid);
+  const tool = String(it.tool || '');
+  list.unshift({
+    id: uid(), at: Date.now(), pid: pid,
+    agentId: String(it.agentId || ''),
+    agentName: String(it.agentName || sharedAgentName(tool)),
+    kind: String(it.kind || (tool && typeof TOOL_LABEL !== 'undefined' ? (TOOL_LABEL[tool] || tool) : '')),
+    title: String(it.title || '').slice(0, 160),
+    text: text.slice(0, SHARED_ITEM_CHARS)
+  });
+  if (list.length > SHARED_MAX) list.length = SHARED_MAX;
+  save();
+  return true;
+}
+function sharedContext(pid) {
+  const list = sharedOf(pid).slice(0, SHARED_CTX_ITEMS);
+  if (!list.length) return '';
+  return '\n\nشغل زمايلك في نفس المشروع (اتعمل جوه المشروع ده — استخدمه لو محتاجه، وممنوع تنقل منه لمشروع تاني):\n' +
+    list.map(x => '- [' + (x.agentName || 'وكيل') + (x.kind ? ' · ' + x.kind : '') + '] ' + (x.title || '') + '\n' + x.text.slice(0, SHARED_CTX_CHARS)).join('\n\n');
+}
+try { window.MonoShared = { add: sharedAdd, list: function (pid) { return sharedOf(pid); }, ctx: sharedContext }; } catch (e) {}
+
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const proj = () => S.projects.find(p => p.id === S.cur) || S.projects[0];
 const agent = (id, pid) => S.agents.find(a => a.id === id && a.pid === (pid || proj().id));
+const agentAny = (id) => S.agents.find(a => a.id === id);
+/* اختيار المشروع في كارت الوكيل: كل المشاريع + «بدون مشروع» */
+function projectOptions(sel) {
+  const cur = String(sel || '');
+  const known = S.projects.some(p => p.id === cur);
+  return S.projects.map(p => `<option value="${p.id}"${p.id === cur ? ' selected' : ''}>${esc(p.name)}</option>`).join('') +
+    `<option value=""${known ? '' : ' selected'}>بدون مشروع</option>`;
+}
 const pagents = () => S.agents.filter(a => a.pid === proj().id);
 const task = id => S.tasks.find(t => t.id === id);
 const ptasks = () => S.tasks.filter(t => t.pid === proj().id);
@@ -1032,13 +1086,29 @@ async function runTask(id) {
   const a = agent(t.agentId, t.pid);
   if (!a) { t.status = 'failed'; t.error = 'الوكيل المكلّف محذوف. عدّل المهمة واختار وكيل.'; save(); render(); return false; }
   const p = S.projects.find(x => x.id === t.pid);
-  const ctx = S.tasks.filter(x => x.pid === t.pid && x.id !== t.id && x.status === 'done' && x.output).slice(-3)
-    .map(x => `--- مخرج مهمة "${x.title}" ---\n${x.output.slice(0, 1500)}`).join('\n\n');
-  const system = GREETING + '\n\nابدأ كل رد بالسطر الأول حرفيًا على سطر منفصل، ثم نفّذ المهمة.\n\n' + a.instructions + '\n\nقواعد ثابتة:\n- اشتغل داخل نص الرد فقط. ما تدّعيش إنك نفذت حاجة خارجه (نشر، إرسال، حجز...).\n- لو ناقصك معلومة قول كده صراحة بدل التخمين.\n- الرد بنفس لغة المهمة.\n\nبيانات المشروع "' + p.name + '":\n' + (p.brief || '(مفيش brief)');
+  /* v236: المحاولات السابقة مش مرجع — بنوسمها وبنقصّها، واللي بنفس العنوان بيتشال
+     (كانت المحاولة التالتة بتبني على غلط اللي قبلها) */
+  const sameTitle = String(t.title || '').trim();
+  const ctx = S.tasks.filter(x => x.pid === t.pid && x.id !== t.id && x.status === 'done' && x.output && String(x.title || '').trim() !== sameTitle)
+    .slice(-3)
+    .map(x => `--- محاولة سابقة لمهمة "${x.title}" (مرجع خفيف — متبنِش عليها، ولو مخالفة لقواعد المهارة تجاهلها) ---\n${x.output.slice(0, 800)}`).join('\n\n');
+  const shared = sharedContext(t.pid);
+  /* v236: المهمة بقت تحمّل ملفات مهارة الوكيل (والكانون) زي الشات بالظبط */
+  let skill = '';
+  try { if (a.tool && typeof toolSkillText === 'function') skill = await toolSkillText(a.tool); } catch (e) { skill = ''; }
+  const langRule = skill
+    ? '- المخرج بلغة المهارة بالحرف، مش لغة المهمة. لو المهارة بتقول إنجليزي، فكل حرف في المخرج إنجليزي — حتي العناوين والسبتايتلز.'
+    : '- الرد بنفس لغة المهمة.';
+  const gapRule = skill
+    ? '\n- لو الشخصية أو الحاجة المطلوبة مش موجودة في الكانون: اكتب سطر واحد في الأول بالشكل «ناقص: ...» وبعدها كمّل الملف كامل باستخدام أقرب شخصية موجودة في الكانون. متخترعش شخصية جديدة ولا تفصيلة مش في الكانون.'
+    : '';
+  const system = GREETING + '\n\nابدأ كل رد بالسطر الأول حرفيًا على سطر منفصل، ثم نفّذ المهمة.\n\n' + a.instructions + '\n\nقواعد ثابتة:\n- اشتغل داخل نص الرد فقط. ما تدّعيش إنك نفذت حاجة خارجه (نشر، إرسال، حجز...).\n- لو ناقصك معلومة قول كده صراحة بدل التخمين.\n' + langRule + gapRule + '\n\nبيانات المشروع "' + p.name + '":\n' + (p.brief || '(مفيش brief)') + shared +
+    (skill ? '\n\nكل رد لازم يطلع من ملف المهارة ده بالحرف، وممنوع أي معلومة من بره:\n\n' + skill : '');
   const user = userPrompt(t, ctx);
   running.add(id); t.status = 'running'; t.error = ''; save(); render();
   try {
     t.output = await callLLM(system, user);
+    try { sharedAdd({ pid: t.pid, agentId: a.id, agentName: a.name, kind: 'مهمة', title: t.title, text: t.output }); } catch (e) {}
     t.status = t.needsApproval ? 'approval' : 'done';
     t.ranAt = Date.now();
     logEvt('تشغيل مهمة', t.title + ' ← ' + LABEL[t.status], true, a.name);
@@ -1159,6 +1229,7 @@ function vHome() {
 }
 
 function vAgents() {
+  const orphans = S.agents.filter(a => !a.pid || !S.projects.some(p => p.id === a.pid));
   return `
   <div class="row between"><h2>الوكلاء</h2><button class="primary" data-act="newAgent">+ وكيل</button></div>
   ${pagents().length ? pagents().map(a => `
@@ -1177,6 +1248,11 @@ function vAgents() {
       </div>
       <p class="muted" style="margin-top:10px">${esc((a.instructions || '').slice(0, 140))}${(a.instructions || '').length > 140 ? '…' : ''}</p>
     </div>`).join('') : '<div class="empty">لسه مفيش وكلاء.</div>'}
+  ${orphans.length ? `<div class="card"><div class="row between"><h3>وكلاء من غير مشروع</h3><span class="muted">${orphans.length}</span></div>
+    <p class="muted" style="margin:6px 0 0">دول مش تابعين لأي مشروع، فمش بيشتغلوا ومش شايفين شغل حد. اختار المشروع اللي تبعهم.</p>
+    ${orphans.map(a => `<div class="log-item"><b>${esc(a.name)}</b><div class="muted">${esc(a.role || '')}</div>
+      <div class="row" style="margin-top:6px"><select data-act="moveAgent" data-id="${a.id}">${projectOptions(a.pid)}</select><button data-act="editAgent" data-id="${a.id}">تعديل</button></div></div>`).join('')}
+  </div>` : ''}
   <div class="card"><h3>قوالب جاهزة</h3><div class="chips">${TEMPLATES.map((t, i) => `<button class="chip" data-act="addTpl" data-i="${i}">+ ${esc(t.name)}</button>`).join('')}</div></div>`;
 }
 
@@ -1188,18 +1264,34 @@ function vGames() {
 /* ---------- المكتب 3D ----------
    الشاشة دي بتعرض وكلاء المشروع في غرفة واحدة بـ three.js (office.js).
    الـHTML هنا خفيف — الشجرة كلها بتتبني في office.js وقت الدخول على الشاشة بس. */
+/* شغل المشروع: كل مخرج اتعمل جوّه المشروع ده — أي وكيل هنا بيشوف آخر ٥ منه أوتوماتيك */
+function sharedCard() {
+  const list = sharedOf(proj().id);
+  return `<div class="card" style="margin-top:var(--sp-3)">
+    <div class="row between"><h3>شغل المشروع</h3><span class="muted">${list.length ? list.length + ' مخرج' : ''}</span></div>
+    <p class="muted" style="margin:6px 0 0">كل وكيل في المشروع ده بياخد آخر ${SHARED_CTX_ITEMS} مخرجات من هنا في شغله أوتوماتيك. مشروع تاني مش بيشوفها.</p>
+    ${list.length ? list.slice(0, 10).map(x => `<div class="log-item">
+      <b>${esc(x.title || 'مخرج')}</b>
+      <div class="muted">${esc(x.agentName || '')}${x.kind ? ' · ' + esc(x.kind) : ''} · ${fmt(x.at)}</div>
+      <div class="row" style="margin-top:6px"><button data-act="sharedView" data-id="${x.id}">عرض</button><button data-act="sharedDel" data-id="${x.id}">حذف</button></div>
+    </div>`).join('') : '<div class="empty">لسه مفيش شغل متسجل في المشروع ده. أي مهمة أو توليد من أداة بيتسجل هنا أوتوماتيك.</div>'}
+  </div>`;
+}
+
 function vOffice() {
   const ags = pagents().slice(0, 5);
   if (!ags.length) return `
   <h2>المكتب</h2>
-  <div class="card"><h3>مفيش وكلاء لسه</h3><p class="muted">المكتب بيعرض وكلاء المشروع. ضيف وكيل الأول وارجع هنا.</p><button class="primary" data-act="tab" data-v="agents">الوكلاء</button></div>`;
+  <div class="card"><h3>مفيش وكلاء لسه</h3><p class="muted">المكتب بيعرض وكلاء المشروع. ضيف وكيل الأول وارجع هنا.</p><button class="primary" data-act="tab" data-v="agents">الوكلاء</button></div>
+  ${sharedCard()}`;
   return `
   <h2>المكتب</h2>
   <div class="card"><p class="muted" style="margin:0">الوكلاء قاعدين في غرفة واحدة. اسحب بإيدك تلف حوالين الغرفة، قرّب بالبينش أو بعجلة الماوس، واضغط على أي شخصية تفتح ملف الوكيل.</p></div>
   <div class="office-wrap" id="officeWrap">
     <div class="office-note" id="officeNote">بحمّل الغرفة…</div>
   </div>
-  <div class="chips" style="margin-top:var(--sp-3)">${ags.map(a => `<button class="chip" data-act="profile" data-id="${a.id}">${avHTML(a, 18)} ${esc(a.name)}</button>`).join('')}</div>`;
+  <div class="chips" style="margin-top:var(--sp-3)">${ags.map(a => `<button class="chip" data-act="profile" data-id="${a.id}">${avHTML(a, 18)} ${esc(a.name)}</button>`).join('')}</div>
+  ${sharedCard()}`;
 }
 
 function vTasks() {
@@ -1290,6 +1382,9 @@ function agentForm(a) {
   const vcAll = vCounts();
   openSheet(`<h2>${a.id ? 'تعديل وكيل' : 'وكيل جديد'}</h2>
     <div class="row" style="gap:12px;margin:4px 0 2px"><span id="avPrev">${avHTML({ av: formLook.av, col: formLook.col, shape: formLook.shape, eyes: formLook.eyes, name: a.name || 'و' }, 56)}</span><span class="muted">الاسم + الشكل + العينين + اللون + الصوت + الدور = وكيل تعرفه من نظرة.</span></div>
+    <label>المشروع</label>
+    <select id="fPid">${projectOptions(a.pid || proj().id)}</select>
+    <p class="muted" style="margin:4px 0 0">الوكيل بيشوف شغل مشروعه بس — مهامه ومخرجات زمايله فيه.</p>
     <label>الاسم</label><input id="fName" value="${esc(a.name)}" oninput="paintAvPrev()">
     <label>الشكل</label>
     <div class="chips" id="fShape" style="color:${esc(formLook.col)}">${SHAPES.map(x => `<button type="button" class="chip sh-chip${x[0] === formLook.shape ? ' on' : ''}" data-act="pickShape" data-v="${x[0]}" title="${esc(x[1])}" aria-label="${esc(x[1])}">${shapeThumb(x[0])}</button>`).join('')}</div>
@@ -2643,7 +2738,7 @@ document.addEventListener('click', async e => {
     case 'tab': S.tab = el.dataset.v; save(); render(); break;
     case 'runtool': {
       const a = agent(id); if (!a || !a.tool) break;
-      window.__toolPrefill = { name: a.name || '', role: a.role || '', tool: a.tool };
+      window.__toolPrefill = { name: a.name || '', role: a.role || '', tool: a.tool, pid: S.cur };
       S.tab = a.tool; save(); render(); break;
     }
     case 'close': closeSheet(); break;
@@ -2661,7 +2756,7 @@ document.addEventListener('click', async e => {
       S.tasks = S.tasks.filter(t => t.pid !== id); S.log = S.log.filter(l => l.pid !== id); S.agents = S.agents.filter(a => a.pid !== id);
       S.projects = S.projects.filter(p => p.id !== id); S.cur = S.projects[0].id; save(); closeSheet(); render(); break;
     case 'newAgent': agentForm(); break;
-    case 'editAgent': agentForm(agent(id)); break;
+    case 'editAgent': agentForm(agentAny(id)); break;
     case 'pickAv': { formLook.av = el.dataset.v; document.querySelectorAll('#fAv .av-chip').forEach(b => b.classList.toggle('on', b.dataset.v === formLook.av)); paintAvPrev(); break; }
     case 'pickShape': { formLook.shape = el.dataset.v; document.querySelectorAll('#fShape .sh-chip').forEach(b => b.classList.toggle('on', b.dataset.v === formLook.shape)); paintAvPrev(); break; }
     case 'pickEyes': { formLook.eyes = el.dataset.v; document.querySelectorAll('#fEyes .ey-chip').forEach(b => b.classList.toggle('on', b.dataset.v === formLook.eyes)); paintAvPrev(); break; }
@@ -2680,8 +2775,18 @@ document.addEventListener('click', async e => {
       const name = val('fName').trim(), ins = val('fIns').trim();
       if (!name || !ins) return toast('الاسم والتعليمات مطلوبين');
       const look = { av: formLook.av || '', col: formLook.col || '', shape: formLook.shape || '', eyes: formLook.eyes || '', voice: val('fVoice') || '', pitch: Number(val('fPitch')) || 1, charId: Number(formLook.charId) || 0, gender: formLook.gender || '' };
-      if (id) { const a = agent(id); Object.assign(a, look, { name, role: val('fRole'), instructions: ins }); logEvt('تعديل وكيل', name); }
-      else { S.agents.push(Object.assign({ id: uid(), pid: proj().id, name, role: val('fRole'), instructions: ins }, look)); logEvt('إنشاء وكيل', name); }
+      const fPidEl = $('#fPid');
+      const newPid = fPidEl ? String(fPidEl.value || '') : proj().id;
+      if (id) {
+        const a = agentAny(id);
+        if (!a) return toast('الوكيل مش موجود');
+        const moved = String(a.pid || '') !== newPid;
+        Object.assign(a, look, { name, role: val('fRole'), instructions: ins, pid: newPid });
+        logEvt(moved ? 'نقل وكيل' : 'تعديل وكيل', name + (moved ? ' ← ' + ((S.projects.find(p => p.id === newPid) || {}).name || 'بدون مشروع') : ''));
+      } else {
+        S.agents.push(Object.assign({ id: uid(), pid: newPid, name, role: val('fRole'), instructions: ins }, look));
+        logEvt('إنشاء وكيل', name);
+      }
       save(); closeSheet(); render(); break;
     }
     case 'delAgent': {
@@ -2744,8 +2849,23 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'import': $('#impFile').click(); break;
-    case 'pushState': {
-      pushStateNow().then(ok => {
+    case 'sharedView': {
+      const it = sharedOf(proj().id).find(x => x.id === id);
+      if (!it) break;
+      openSheet(`<h2>${esc(it.title || 'مخرج')}</h2>
+        <p class="muted">${esc(it.agentName || '')}${it.kind ? ' · ' + esc(it.kind) : ''} · ${fmt(it.at)}</p>
+        <div class="card" style="white-space:pre-wrap;max-height:60vh;overflow:auto">${esc(it.text)}</div>
+        <div class="row" style="margin-top:12px"><button data-act="close">إغلاق</button></div>`);
+      break;
+    }
+    case 'sharedDel': {
+      if (!confirm('تشيل المخرج ده من شغل المشروع؟ الوكلاء مش هيشوفوه تاني.')) break;
+      const list = sharedOf(proj().id);
+      const i = list.findIndex(x => x.id === id);
+      if (i >= 0) { list.splice(i, 1); save(); render(); toast('اتشال من شغل المشروع'); }
+      break;
+    }
+    case 'pushState': {      pushStateNow().then(ok => {
         toast(ok ? 'اتبعتت حالة المشروع للسيرفر ✅' : 'مقدرتش أبعت — اتأكد إنك مسجل دخول بحساب MONO');
         render();
       });
@@ -2821,6 +2941,19 @@ function saveAI() {
 }
 
 document.addEventListener('change', e => {
+  /* v236: نقل وكيل لمشروع تاني من كارته */
+  if (e.target && e.target.dataset && e.target.dataset.act === 'moveAgent') {
+    const a = agentAny(e.target.dataset.id);
+    if (!a) return;
+    const pid = String(e.target.value || '');
+    if (String(a.pid || '') === pid) return;
+    a.pid = pid;
+    const pname = (S.projects.find(p => p.id === pid) || {}).name || 'بدون مشروع';
+    logEvt('نقل وكيل', a.name + ' ← ' + pname);
+    save(); render();
+    toast('بقى "' + a.name + '" في ' + pname);
+    return;
+  }
   if (e.target.id === 'sProvider') { const cb = $('#compatBox'); if (cb) cb.style.display = e.target.value === 'openai' ? '' : 'none'; }
   if (e.target.id === 'sTheme') { S.settings.theme = e.target.value; save(); applyTheme(); }
   if (e.target.id === 'tFile') { handleFilePick(e.target.files && e.target.files[0], e.target); return; }

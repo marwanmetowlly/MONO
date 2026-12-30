@@ -131,6 +131,7 @@ window.MonoOffers = (function () {
       const row = { id: uid(), at: Date.now(), topic: client, model: model, output: out };
       const all = rows(); all.unshift(row); setRows(all);
       curId = row.id;
+      try { if (window.MonoShared) window.MonoShared.add({ tool: 'offers', title: row.topic, text: row.output }); } catch (e) {}
       if (window.MonoFBOf) { try { window.MonoFBOf.save(row); } catch (e) {} }
       busy = false; say('خلص — ' + Math.round(res.out.length / 100) / 10 + 'k حرف');
       render();

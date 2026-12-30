@@ -60,7 +60,7 @@ function bubbleHTML(m, a) {
 
 /* ---------- ملف الوكيل ---------- */
 function agentProfile(id) {
-  const a = agent(id); if (!a) return;
+  const a = agentAny(id); if (!a) return;
   const last = chatOf(id).slice(-3);
   openSheet(`<div class="prof">
     <div class="prof-top">
@@ -68,6 +68,7 @@ function agentProfile(id) {
       <div style="min-width:0"><h2 style="margin:0">${esc(a.name)}</h2><span class="muted">${esc(a.role || '')}</span></div>
       <button class="call-btn" data-act="call" data-id="${a.id}" title="مكالمة صوتية" aria-label="مكالمة صوتية">${PHONE_ICON}</button>
     </div>
+    <div class="prof-row"><span class="muted">المشروع</span><select data-act="moveAgent" data-id="${a.id}">${projectOptions(a.pid)}</select></div>
     <div class="prof-row"><span class="muted">الصوت</span><b>${esc(voiceLabel(a))}</b><button data-act="sayGreet" data-id="${a.id}">🔊 جرّب</button></div>
     <div class="prof-row"><span class="muted">التحية</span><span class="prof-greet">${esc(greetOf(a))}</span></div>
     <div class="row" style="margin-top:8px"><button data-act="editGreet" data-id="${a.id}">تعديل التحية</button></div>
@@ -191,7 +192,8 @@ async function chatSystemFor(a) {
     '- إنت في وضع الأداة: ردك لازم يطلع بنفس شكل المخرج اللي في ملف المهارة، كامل وجاهز للنسخ. مفيش اختصار ومفيش «أجهزهالك كمهمة».\n' +
     '- متسألش المستخدم عن حاجة موجودة في الملف أو في كلامه. لو معلومة ناقصة فعلًا، اكتب «ناقص» في المكان بتاعها وكمّل.\n' +
     '- اتكلم مصري في الشرح، لكن محتوى المخرج نفسه بلغة المهارة.\n\n' +
-    'المشروع "' + p.name + '":\n' + (p.brief || '(مفيش brief)');
+    'المشروع "' + p.name + '":\n' + (p.brief || '(مفيش brief)') +
+    (typeof sharedContext === 'function' ? sharedContext(p.id) : '');
   if (!t) return base + common;
   return base + common + '\n\nكل رد لازم يطلع من ملف المهارة ده بالحرف، وممنوع أي معلومة من بره:\n\n' + t;
 }
@@ -203,7 +205,8 @@ function chatSystem(a) {
     '- اتكلم مصري زي المستخدم.\n' +
     '- لو الطلب محتاج شغل طويل أو مخرج مكتوب، قول إنك تجهزه كمهمة.\n' +
     '- لو ناقصك حاجة، اسأل سؤال واحد بس.\n\n' +
-    'المشروع "' + p.name + '":\n' + (p.brief || '(مفيش brief)');
+    'المشروع "' + p.name + '":\n' + (p.brief || '(مفيش brief)') +
+    (typeof sharedContext === 'function' ? sharedContext(p.id) : '');
 }
 
 function chatContext(agentId) {

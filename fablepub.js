@@ -169,6 +169,7 @@ window.MonoPub = (function () {
       const row = { id: uid(), at: Date.now(), topic: topic, platform: (which === 'stats' ? plat : ''), model: res.model, output: res.out };
       const all = rows(cfg); all.unshift(row); setRows(cfg, all);
       curId = row.id;
+      try { if (window.MonoShared) window.MonoShared.add({ tool: which, title: row.topic, text: row.output }); } catch (e) {}
       const FB = (which === 'pub') ? window.MonoFBPub : window.MonoFBStats;
       if (FB) { try { FB.save(row); } catch (e) {} }
       busy = false; say(cfg, 'خلص — ' + Math.round(res.out.length / 100) / 10 + 'k حرف');

@@ -62,7 +62,8 @@ html,body{margin:0}
 body{background:var(--bg);color:var(--text);font-family:"Cairo","Tajawal",system-ui,-apple-system,"Segoe UI",Tahoma,"Noto Naskh Arabic","Noto Sans Arabic",Arial,sans-serif;line-height:1.7;padding-bottom:76px;-webkit-text-size-adjust:100%}
 .top{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:var(--card);border-bottom:1px solid var(--line);overflow:hidden}
 .brand{display:flex;align-items:center;gap:8px;font-size:18px}
-.logo{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--teal);color:#fff;font-weight:700}
+/* v236: لون اللوجو الأصلي (أول نسخة من التطبيق) — تدرّج أزرق ← بنفسجي، رجع زي ما كان بالظبط */
+.logo{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#3B82F6,#8B5CF6);color:#fff;font-weight:700}
 .top-actions{display:flex;gap:6px;align-items:center;min-width:0;overflow:hidden}
 select,input,textarea,button{font:inherit;color:inherit}
 select,input,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}

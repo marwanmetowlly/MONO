@@ -183,6 +183,7 @@ window.MonoMarket = (function () {
       const row = { id: uid(), at: Date.now(), topic: head, model: model, output: out, source: source, link: link };
       const all = rows(); all.unshift(row); setRows(all);
       curId = row.id;
+      try { if (window.MonoShared) window.MonoShared.add({ tool: 'market', title: row.topic, text: row.output }); } catch (e) {}
       if (window.MonoFBMarket) { try { window.MonoFBMarket.save(row); } catch (e) {} }
       busy = false; say('خلص — ' + Math.round(out.length / 100) / 10 + 'k حرف');
       render();

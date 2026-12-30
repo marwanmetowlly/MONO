@@ -171,6 +171,7 @@ window.MonoCraft = (function () {
       const row = { id: uid(), at: Date.now(), topic: topic, platform: plat, model: res.model, output: res.out };
       const all = rows(c); all.unshift(row); setRows(c, all);
       curId[tool] = row.id;
+      try { if (window.MonoShared) window.MonoShared.add({ tool: tool, title: row.topic, text: row.output }); } catch (e) {}
       if (window.MonoFBCraft) { try { window.MonoFBCraft.save(c.col, row); } catch (e) {} }
       busy = false; say(tool, 'خلص — ' + Math.round(res.out.length / 100) / 10 + 'k حرف');
       render();

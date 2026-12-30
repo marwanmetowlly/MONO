@@ -196,6 +196,7 @@ window.MonoNums = (function () {
       const row = { id: uid(), at: Date.now(), topic: (week || 'أرقام أسبوع') + (plat ? ' — ' + plat : ''), platform: plat, model: res.model, output: res.out, metrics: metrics, inputs: { cur: cur, prev: prevF } };
       const all = rows(); all.unshift(row); setRows(all);
       curId = row.id;
+      try { if (window.MonoShared) window.MonoShared.add({ tool: 'nums', title: row.topic, text: row.output }); } catch (e) {}
       if (window.MonoFBNums) { try { window.MonoFBNums.save(row); } catch (e) {} }
       busy = false; say('خلص — ' + Math.round(res.out.length / 100) / 10 + 'k حرف');
       render();
