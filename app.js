@@ -164,7 +164,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '230';
+const APP_V = '231';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -1025,6 +1025,7 @@ function render() {
   if (!v && S.tab === 'offers' && window.MonoOffers) v = window.MonoOffers.page;
   if (!v && S.tab === 'market' && window.MonoMarket) v = window.MonoMarket.page;
   if (!v && S.tab === 'stt' && window.MonoSTT) v = window.MonoSTT.page;
+  if (!v && ['writer','editing','ideas','visual'].indexOf(S.tab) >= 0 && window.MonoCraft) v = function () { return window.MonoCraft.page(S.tab); };
   $('#view').innerHTML = (v || vHome)();
   EYE_RIG.kick();   // العيون بتبدأ تتحرك في أي شاشة فيها أفاتار
   if (window.MonoGames) window.MonoGames.afterRender(S.tab);
@@ -1036,6 +1037,7 @@ function render() {
   if (window.MonoOffers) window.MonoOffers.afterRender(S.tab);
   if (window.MonoMarket) window.MonoMarket.afterRender(S.tab);
   if (window.MonoSTT) window.MonoSTT.afterRender(S.tab);
+  if (window.MonoCraft) window.MonoCraft.afterRender(S.tab);
   if (window.MonoSearch) window.MonoSearch.afterRender(S.tab);
   if (typeof cvMaybeSync === 'function') { try { cvMaybeSync(S.tab === 'settings'); } catch (e) {} }
   if (typeof arMaybeSync === 'function' && S.tab === 'settings') { try { arMaybeSync(); } catch (e) {} }

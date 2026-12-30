@@ -1018,3 +1018,5 @@ window.MonoFBNums = { save: r => fbRowSave('contentnums', r), list: () => fbRowL
 window.MonoFBOf = { save: r => fbRowSave('contentoffers', r), list: () => fbRowList('contentoffers'), del: id => fbRowDel('contentoffers', id) };
 window.MonoFBMarket = { save: r => fbRowSave('marketagent', r), list: () => fbRowList('marketagent'), del: id => fbRowDel('marketagent', id) };
 window.MonoFBSTT = { save: r => fbRowSave('transcripts', r), list: () => fbRowList('transcripts'), del: id => fbRowDel('transcripts', id) };
+/* ورشة المحتوى: كاتب/مونتاج/أفكار/مدير فني — مجموعة لكل أداة */
+window.MonoFBCraft = { save: (col, r) => fbRowSave(col, r), list: col => fbRowList(col), del: (col, id) => fbRowDel(col, id) };
