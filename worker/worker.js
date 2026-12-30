@@ -7975,6 +7975,18 @@ async function appRoute(request, env, url) {
   /* Buffer: قنوات + مجدول + أرقام البوستات (GraphQL) — المفاتيح على السيرفر بس */
   if (name === 'buffer') return await appBuffer(request, env, url, origin);
 
+  /* Zernio: قراءة الحسابات المتصلة بس (نشر/جدولة من التطبيق لسه مفتوحين) */
+  if (name === 'zernio') {
+    try {
+      const op = String(url.searchParams.get('op') || 'accounts').toLowerCase();
+      if (op !== 'accounts') return appJson({ error: 'read_only', ops: ['accounts'] }, 403, origin);
+      const acc = await toolZernioAccounts(env);
+      return appJson({ ok: true, count: acc.count, accounts: acc.accounts }, 200, origin);
+    } catch (e) {
+      return appJson({ error: String((e && e.message) || e) }, 502, origin);
+    }
+  }
+
   /* كانفا: حالة الربط + بدء OAuth + قطع + بروكسي api.canva.com بتوكن الحساب */
   if (name === 'canva') return await canvaApp(request, env, url, tail, who.email, origin);
 
