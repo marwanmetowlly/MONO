@@ -153,6 +153,7 @@ function chatPaint() {
 
 /* ---------- الوكلاء المرتبطين بأدوات: الرد بيتحمّل من ملف المهارة نفسه ---------- */
 const TOOL_SKILLS = {
+  story: ['skills/fable-story.md', 'skills/fable-canon.md'],
   fable: ['skills/fable-episode.md', 'skills/fable-canon.md'],
   pub: ['skills/fable-publish.md'],
   stats: ['skills/fable-analytics.md'],

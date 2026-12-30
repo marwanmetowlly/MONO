@@ -19,6 +19,7 @@ const SRV_LLM = SRV_BASE + '/app/llm';
 const SRV_WEBREAD = SRV_BASE + '/app/webread';
 const SRV_STATE = SRV_BASE + '/app/state';          // v235: حالة التطبيق اللي البوت بيقرا منها
 const SRV_PROJSTATE = SRV_BASE + '/app/projstate';  // قراءة بس: البوت شايف إيه دلوقتي
+const SRV_NOTIFY = SRV_BASE + '/app/notify';         // v240: إشعار تليجرام لما السلسلة تخلص
 const SRV_CANVA = SRV_BASE + '/app/canva';
 const SRV_ARTEZA = SRV_BASE + '/app/arteza';
 

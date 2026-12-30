@@ -16,7 +16,7 @@ const TEMPLATES = [
 
 const GREETING = 'أزيك يا مارو، تحب نعمل إيه انهارده؟';
 /* الأدوات اللي ممكن وكيل يتربط بيها: تاب في التطبيق + اسم الأداة */
-const TOOL_LABEL = { week: 'وكيل الأسبوع', fable: 'وكيل الحلقة', pub: 'وكيل النشر', stats: 'وكيل التحليل', nums: 'وكيل الأرقام', writer: 'كاتب المحتوى', editing: 'المونتاج', ideas: 'صائد الأفكار', visual: 'المدير الفني', offers: 'وكيل العروض', market: 'ورقة السوق', stt: 'تفريغ الصوت' };
+const TOOL_LABEL = { story: 'كاتب القصة', week: 'وكيل الأسبوع', fable: 'وكيل الحلقة', pub: 'وكيل النشر', stats: 'وكيل التحليل', nums: 'وكيل الأرقام', writer: 'كاتب المحتوى', editing: 'المونتاج', ideas: 'صائد الأفكار', visual: 'المدير الفني', offers: 'وكيل العروض', market: 'ورقة السوق', stt: 'تفريغ الصوت' };
 /* الوكيل اللي فتح الصفحة: سطر يظهر فوق، وسطر يتبعت مع الطلب */
 window.toolPreLine = function (tool) {
   const p = window.__toolPrefill;
@@ -57,7 +57,39 @@ function migrate(s) {
   s.agents.forEach(a => { if (a.col && LEGACY_COLS.indexOf(String(a.col).toUpperCase()) >= 0) a.col = BRAND; });
   if (!s.projects.some(p => p.id === s.cur)) s.cur = s.projects[0].id;
   migrateTools(s);
+  migrateTools240(s);
   return migrateChats(s);
+}
+
+/* ---------- v240: ربط الأدوات الناقصة من نص تعليمات الوكيل نفسه ----------
+   مرة واحدة، ومش بيمسح أي أداة مربوطة خلاص. الوكيل اللي تعليماته بتقول
+   «مصدرك skills/x.md» لازم الأداة تكون مربوطة، وإلا ملف المهارة مش بيوصله. */
+function migrateTools240(s) {
+  if ((s.toolsV || 0) >= 240) return s;
+  s.toolsV = 240;
+  const MAP = [
+    [/content-visual\.md/i, 'visual'],
+    [/content-editing\.md/i, 'editing'],
+    [/content-ideas\.md/i, 'ideas'],
+    [/content-writer\.md/i, 'writer'],
+    [/content-numbers\.md/i, 'nums'],
+    [/content-offers\.md/i, 'offers'],
+    [/week-agent\.md/i, 'week'],
+    [/fable-episode\.md/i, 'fable'],
+    [/fable-publish\.md/i, 'pub'],
+    [/fable-analytics\.md/i, 'stats'],
+    [/fable-story\.md/i, 'story']
+  ];
+  (s.agents || []).forEach(a => {
+    if (a.tool) return;
+    const ins = String(a.instructions || '');
+    for (const pair of MAP) { if (pair[0].test(ins)) { a.tool = pair[1]; return; } }
+    /* كاتب قصة فابل فورج: تعليماته مفيهاش مسار مهارة، فبنربطه بالمشروع والاسم */
+    const nm = String(a.name || '') + ' ' + String(a.role || '');
+    const fablePid = (s.projects || []).filter(p => /fable/i.test(String(p.name || ''))).map(p => p.id);
+    if (/story\s*writer|كاتب\s*القصة/i.test(nm) && fablePid.indexOf(a.pid) >= 0) a.tool = 'story';
+  });
+  return s;
 }
 
 /* ---------- توصيل الوكلاء بالأدوات (v206) ----------
@@ -164,7 +196,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '239';
+const APP_V = '240';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -1256,6 +1288,129 @@ function vAgents() {
   <div class="card"><h3>قوالب جاهزة</h3><div class="chips">${TEMPLATES.map((t, i) => `<button class="chip" data-act="addTpl" data-i="${i}">+ ${esc(t.name)}</button>`).join('')}</div></div>`;
 }
 
+/* ---------- v240: سلسلة الوكلاء ----------
+   تكتب الطلب مرة واحدة، والتطبيق يشغّل الوكلاء بالترتيب، ويسلّمك مخرج واحد.
+   وقفة موافقة واحدة بعد أول خطوة (قابلة للفقل)، والباقي أوتوماتيك. */
+const CHAIN_PRESETS = [['fable', 'pub'], ['week', 'writer', 'visual', 'editing']];
+const RUN_KEEP = 8;
+function chainOf(pid) {
+  S.chains = S.chains || {};
+  const k = String(pid || (proj() || {}).id || '');
+  if (!k) return { steps: [], approvalAfter: 1 };
+  const c = S.chains[k];
+  if (!c || !Array.isArray(c.steps)) S.chains[k] = { steps: [], approvalAfter: 1 };
+  return S.chains[k];
+}
+function chainSuggest(pid) {
+  const ags = (S.agents || []).filter(a => a.pid === pid && a.tool);
+  const byTool = t => ags.find(a => a.tool === t) || null;
+  let tools = [];
+  for (const preset of CHAIN_PRESETS) { if (preset.some(t => byTool(t))) { tools = preset; break; } }
+  if (!tools.length) tools = ['story', 'writer', 'visual', 'editing'];
+  const steps = tools.map(t => byTool(t)).filter(Boolean)
+    .map(a => ({ agentId: a.id, title: a.name + ' — ' + (TOOL_LABEL[a.tool] || 'خطوة') }));
+  return { steps: steps.slice(0, 4), approvalAfter: 1 };
+}
+function chainAgentName(id) {
+  const a = (S.agents || []).find(x => x.id === id);
+  return a ? a.name : 'وكيل محذوف';
+}
+function runStatusLabel(st) {
+  return st === 'done' ? 'خلص' : st === 'failed' ? 'فشل' : st === 'running' ? 'بيشتغل' : st === 'awaiting' ? 'مستني موافقتك' : 'مستني';
+}
+function chainCard() {
+  const p = proj(); if (!p) return '';
+  const c = chainOf(p.id);
+  if (!c.steps.length) { const sug = chainSuggest(p.id); if (sug.steps.length) { c.steps = sug.steps; c.approvalAfter = sug.approvalAfter; } }
+  const ags = pagents();
+  const rows = c.steps.map((s, i) => `<div class="log-item">
+      <div class="row between"><b>${i + 1}. ${esc(s.title || chainAgentName(s.agentId))}</b>
+        <span class="row" style="gap:6px"><button data-act="chainUp" data-i="${i}">↑</button><button data-act="chainDown" data-i="${i}">↓</button><button data-act="chainDel" data-i="${i}">✕</button></span></div>
+      <div class="muted">${esc(chainAgentName(s.agentId))}</div>
+    </div>`).join('');
+  return `<div class="card">
+    <div class="row between"><h3>السلسلة</h3><span class="muted">${c.steps.length ? c.steps.length + ' خطوة' : ''}</span></div>
+    <p class="muted" style="margin:6px 0 0">تكتب الطلب مرة واحدة، والوكلاء بيشتغلوا بالترتيب ده، وتستلم مخرج واحد في الآخر. كل خطوة بتشوف مخرج اللي قبلها وملف مهارتها وكانونها.</p>
+    ${rows || '<div class="empty">مفيش خطوات. اضغط «اقترح سلسلة».</div>'}
+    <div class="row" style="margin-top:10px;gap:8px">
+      <select id="chainAddSel" style="max-width:190px">${ags.map(a => `<option value="${a.id}">${esc(a.name)}${a.tool ? ' · ' + esc(TOOL_LABEL[a.tool] || '') : ''}</option>`).join('')}</select>
+      <button data-act="chainAdd">+ خطوة</button>
+      <button data-act="chainSuggest">اقترح سلسلة</button>
+    </div>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:10px">
+      <input type="checkbox" id="chainAppr" ${Number(c.approvalAfter) ? 'checked' : ''} style="width:auto" data-act="chainAppr">
+      <span class="muted">وقفة موافقة بعد أول خطوة (تراجع المخرج وبعدين كمّل)</span>
+    </label>
+    <div class="row" style="margin-top:10px"><button class="primary" data-act="chainRun" ${c.steps.length ? '' : 'disabled'}>شغّل السلسلة</button></div>
+  </div>`;
+}
+function chainRunCard() {
+  const p = proj(); if (!p) return '';
+  const runs = (S.runs || []).filter(r => r.pid === p.id);
+  const run = runs[runs.length - 1];
+  if (!run) return '';
+  const steps = run.steps.map((s, i) => `<div class="log-item">
+      <b>${i + 1}. ${esc(s.title)}</b>
+      <div class="muted">${esc(chainAgentName(s.agentId))} · ${esc(runStatusLabel(s.status))}</div>
+      ${s.output ? `<div class="row" style="margin-top:6px"><button data-act="runStepView" data-id="${run.id}" data-i="${i}">عرض المخرج</button></div>` : ''}
+    </div>`).join('');
+  const badge = run.status === 'done' ? 'الشغل جاهز ✅' : run.status === 'awaiting' ? '⏸ مستني موافقتك' : run.status === 'failed' ? '✗ فشل' : '⏳ بيشتغل';
+  return `<div class="card">
+    <div class="row between"><h3>التسليم</h3><span class="muted">${esc(badge)}</span></div>
+    <p class="muted" style="margin:6px 0 0">${esc(String(run.request || '').slice(0, 160))}</p>
+    ${steps}
+    ${run.status === 'awaiting' ? `<div class="row" style="margin-top:10px"><button class="primary" data-act="chainGo" data-id="${run.id}">كمّل السلسلة</button><button data-act="chainStop" data-id="${run.id}">وقف</button></div>` : ''}
+    ${run.status === 'done' ? `<div class="row" style="margin-top:10px"><button class="primary" data-act="runFinal" data-id="${run.id}">المخرج النهائي</button><button data-act="chainCopy" data-id="${run.id}">نسخ</button></div>` : ''}
+    ${run.status === 'failed' ? `<div class="err">${esc(run.error || 'خطوة فشلت')}</div>` : ''}
+  </div>`;
+}
+function chainStartSheet() {
+  const c = chainOf(proj().id);
+  openSheet(`<h2>شغّل السلسلة</h2>
+    <p class="muted">${c.steps.map((s, i) => (i + 1) + '. ' + esc(s.title)).join(' ← ')}</p>
+    <label>الطلب</label>
+    <textarea id="chainReq" style="min-height:110px" placeholder="مثال: حلقة عن الحرامي بيحاول يسرق مكتب العمدة والسكرتيرة موجودة"></textarea>
+    <div class="row" style="margin-top:12px"><button class="primary" data-act="chainStart">ابدأ</button><button data-act="close">إلغاء</button></div>`);
+}
+async function runChain(runId) {
+  const run = (S.runs || []).find(r => r.id === runId); if (!run) return;
+  const chain = chainOf(run.pid);
+  run.status = 'running'; run.error = ''; save(); render();
+  for (let i = run.cur; i < run.steps.length; i++) {
+    const st = run.steps[i];
+    st.status = 'running'; save(); render();
+    const prev = i > 0 ? String(run.steps[i - 1].output || '') : '';
+    const details = i === 0 ? String(run.request || '')
+      : ('المخرج اللي قبله من ' + chainAgentName(run.steps[i - 1].agentId) + ':\n' + prev.slice(0, 6000) + '\n\nالطلب الأصلي: ' + String(run.request || ''));
+    const tid = uid();
+    S.tasks.push({ id: tid, pid: run.pid, agentId: st.agentId, title: st.title, details: details, status: 'proposed', output: '', error: '' });
+    save();
+    const ok = await runTask(tid);
+    const t = S.tasks.find(x => x.id === tid);
+    st.taskId = tid; st.status = ok ? 'done' : 'failed'; st.output = String((t && t.output) || '');
+    run.cur = i + 1; save(); render();
+    if (!ok) { run.status = 'failed'; run.error = (t && t.error) || 'خطوة فشلت'; save(); render(); return; }
+    if (Number(chain.approvalAfter) && i === Number(chain.approvalAfter) - 1 && i < run.steps.length - 1) {
+      run.status = 'awaiting'; save(); render();
+      toast('راجع المخرج، وبعدين اضغط «كمّل السلسلة»');
+      return;
+    }
+  }
+  run.status = 'done'; run.final = run.steps[run.steps.length - 1].output; run.doneAt = Date.now();
+  save(); render();
+  chainNotify(run);
+}
+/* رسالة تليجرام بالمخرج النهائي (لو الربط شغال) */
+async function chainNotify(run) {
+  try {
+    if (typeof srvFetch !== 'function' || typeof SRV_NOTIFY === 'undefined') return;
+    const p = S.projects.find(x => x.id === run.pid) || {};
+    const head = 'الشغل جاهز — ' + (p.name || 'مشروع') + '\n' + run.steps.map((s, i) => (i + 1) + '. ' + s.title).join('\n') + '\n\n';
+    const text = (head + String(run.final || '')).slice(0, 3800);
+    await srvFetch(SRV_NOTIFY, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text }) });
+  } catch (e) { /* الإشعار مش حرج */ }
+}
+
 function vGames() {
   if (window.MonoGames) return window.MonoGames.pageHTML();
   return '<div class="card"><h3>الألعاب</h3><p class="muted">مش متاحة دلوقتي — حدّث الصفحة.</p></div>';
@@ -1291,7 +1446,9 @@ function vOffice() {
     <div class="office-note" id="officeNote">بحمّل الغرفة…</div>
   </div>
   <div class="chips" style="margin-top:var(--sp-3)">${ags.map(a => `<button class="chip" data-act="profile" data-id="${a.id}">${avHTML(a, 18)} ${esc(a.name)}</button>`).join('')}</div>
-  ${sharedCard()}`;
+  ${sharedCard()}
+  ${chainRunCard()}
+  ${chainCard()}`;
 }
 
 function vTasks() {
@@ -2863,6 +3020,79 @@ document.addEventListener('click', async e => {
       const list = sharedOf(proj().id);
       const i = list.findIndex(x => x.id === id);
       if (i >= 0) { list.splice(i, 1); save(); render(); toast('اتشال من شغل المشروع'); }
+      break;
+    }
+    case 'chainAdd': {
+      const sel = $('#chainAddSel'); const aid = sel ? sel.value : '';
+      if (!aid) break;
+      const a = agentAny(aid); const c = chainOf(proj().id);
+      c.steps.push({ agentId: aid, title: (a ? a.name : 'وكيل') + ' — ' + ((a && a.tool && TOOL_LABEL[a.tool]) || 'خطوة') });
+      save(); render(); break;
+    }
+    case 'chainDel': {
+      const c = chainOf(proj().id); c.steps.splice(Number(el.dataset.i), 1); save(); render(); break;
+    }
+    case 'chainUp': {
+      const c = chainOf(proj().id); const i = Number(el.dataset.i);
+      if (i > 0) { const t = c.steps[i - 1]; c.steps[i - 1] = c.steps[i]; c.steps[i] = t; save(); render(); }
+      break;
+    }
+    case 'chainDown': {
+      const c = chainOf(proj().id); const i = Number(el.dataset.i);
+      if (i < c.steps.length - 1) { const t = c.steps[i + 1]; c.steps[i + 1] = c.steps[i]; c.steps[i] = t; save(); render(); }
+      break;
+    }
+    case 'chainSuggest': {
+      const sug = chainSuggest(proj().id);
+      if (!sug.steps.length) return toast('مفيش وكلاء مربوطين بأدوات في المشروع ده');
+      S.chains = S.chains || {};
+      S.chains[proj().id] = sug; save(); render(); toast('اتظبطت سلسلة من ' + sug.steps.length + ' خطوة');
+      break;
+    }
+    case 'chainAppr': {
+      const c = chainOf(proj().id); c.approvalAfter = el.checked ? 1 : 0; save(); break;
+    }
+    case 'chainRun': chainStartSheet(); break;
+    case 'chainStart': {
+      const req = val('chainReq').trim();
+      if (!req) return toast('اكتب الطلب الأول');
+      const c = chainOf(proj().id);
+      if (!c.steps.length) return toast('مفيش خطوات في السلسلة');
+      S.runs = S.runs || [];
+      const run = { id: uid(), pid: proj().id, request: req, at: Date.now(), status: 'running', cur: 0,
+        steps: c.steps.map(s => ({ agentId: s.agentId, title: s.title, status: 'waiting', output: '', taskId: '' })) };
+      S.runs.push(run);
+      if (S.runs.length > RUN_KEEP) S.runs = S.runs.slice(-RUN_KEEP);
+      save(); closeSheet(); render();
+      runChain(run.id);
+      break;
+    }
+    case 'chainGo': runChain(id); break;
+    case 'chainStop': {
+      const r = (S.runs || []).find(x => x.id === id);
+      if (r) { r.status = 'stopped'; save(); render(); toast('وقفت السلسلة'); }
+      break;
+    }
+    case 'runStepView': {
+      const r = (S.runs || []).find(x => x.id === id);
+      const st = r && r.steps[Number(el.dataset.i)];
+      if (!st) break;
+      openSheet(`<h2>${esc(st.title)}</h2><p class="muted">${esc(chainAgentName(st.agentId))} · ${esc(runStatusLabel(st.status))}</p>
+        <div class="output md" dir="auto">${replyToHTML(st.output || '')}</div>
+        <div class="row" style="margin-top:12px"><button data-act="close">إغلاق</button></div>`);
+      break;
+    }
+    case 'runFinal': {
+      const r = (S.runs || []).find(x => x.id === id);
+      if (!r) break;
+      openSheet(`<h2>المخرج النهائي</h2><p class="muted">${esc(String(r.request || '').slice(0, 140))}</p>
+        <div class="output md" dir="auto">${replyToHTML(r.final || '')}</div>
+        <div class="row" style="margin-top:12px"><button class="primary" data-act="chainCopy" data-id="${r.id}">نسخ المخرج</button><button data-act="close">إغلاق</button></div>`);
+      break;
+    }
+    case 'chainCopy': {
+      const r = (S.runs || []).find(x => x.id === id);
+      if (r) copyText(r.final || '');
       break;
     }
     case 'pushState': {      pushStateNow().then(ok => {

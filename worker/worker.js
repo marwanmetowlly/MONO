@@ -8123,6 +8123,24 @@ async function appRoute(request, env, url) {
     return appJson({ ok: true, at: clean.at, projects: clean.projects.length, agents: clean.agents.length, tasks: clean.tasks.length, cur: clean.cur }, 200, origin);
   }
 
+  /* إشعار تليجرام من التطبيق (v240): لما سلسلة الوكلاء تخلص، التطبيق يبعت المخرج
+     للمستخدم نفسه. مفيش أي إرسال لحد تاني — الوجهة ثابتة على ALLOWED_CHAT_ID. */
+  if (name === 'notify') {
+    if (request.method !== 'POST') return appJson({ error: 'method_not_allowed' }, 405, origin);
+    let b = {};
+    try { b = await request.json(); } catch (e) { b = {}; }
+    const body = String(b.text || '').trim().slice(0, 4000);
+    if (!body) return appJson({ ok: false, error: 'empty' }, 400, origin);
+    const chatId = envStr(env, 'ALLOWED_CHAT_ID');
+    if (!chatId) return appJson({ ok: false, error: 'no_chat' }, 500, origin);
+    try {
+      for (const part of chunk(body, TG_MAX)) await tg(env, 'sendMessage', { chat_id: chatId, text: part, disable_web_page_preview: true });
+    } catch (e) {
+      return appJson({ ok: false, error: String((e && e.message) || e) }, 502, origin);
+    }
+    return appJson({ ok: true, sent: true }, 200, origin);
+  }
+
   /* قراءة فقط: البوت شايف إيه دلوقتي — المشروع + عدد رسايل محادثته + ذاكرته */
   if (name === 'projstate') {
     const chatId = envStr(env, 'ALLOWED_CHAT_ID');
