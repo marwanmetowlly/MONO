@@ -462,10 +462,16 @@ window.MonoOffice = (function () {
   }
 
   function mount(override) {
-    wrap = document.getElementById('officeWrap');
+    const live = document.getElementById('officeWrap');
     noteEl = document.getElementById('officeNote');
-    if (!wrap) return;
-    if (running) return;
+    if (!live) return;
+    if (running) {
+      // الشاشة اتعملها render تاني والكانفس اتعلق في عنصر قديم — نرجّعه للمكان اللي على الشاشة
+      if (canvas && canvas.parentElement !== live) { wrap = live; live.appendChild(canvas); resize(); }
+      note('');
+      return;
+    }
+    wrap = live;
     if (canvas) { canvas.remove(); canvas = null; }
 
     const agents = agentList(override);
@@ -475,7 +481,11 @@ window.MonoOffice = (function () {
     try { reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { reduce = false; }
 
     loadThree().then(() => {
-      if (!wrap || !document.getElementById('officeWrap')) return;   // المستخدم ساب الشاشة
+      const cur = document.getElementById('officeWrap');
+      if (!cur) return;   // المستخدم ساب الشاشة
+      if (running) return; // غرفة تانية سبقت واشتغلت
+      // الشاشة ممكن تكون اتعملت render تاني واحنا بنحمّل — نمسك العنصر الحالي مش القديم
+      wrap = cur; noteEl = document.getElementById('officeNote');
       try {
         renderer = new mod.WebGLRenderer({ antialias: !/Mobi|Android/i.test(navigator.userAgent), powerPreference: 'low-power', alpha: false });
       } catch (e) {
