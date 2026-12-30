@@ -196,7 +196,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '242';
+const APP_V = '243';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -1369,7 +1369,7 @@ function chainStartSheet() {
   openSheet(`<h2>شغّل السلسلة</h2>
     <p class="muted">${c.steps.map((s, i) => (i + 1) + '. ' + esc(s.title)).join(' ← ')}</p>
     <label>الطلب</label>
-    <textarea id="chainReq" style="min-height:110px" placeholder="مثال: حلقة عن الحرامي بيحاول يسرق مكتب العمدة والسكرتيرة موجودة"></textarea>
+    <textarea id="chainReq" style="min-height:110px" placeholder="مثال: حلقة عن الحرامي بيحاول يسرق مكتب العمدة والسكرتير موجود"></textarea>
     <div class="row" style="margin-top:12px"><button class="primary" data-act="chainStart">ابدأ</button><button data-act="close">إلغاء</button></div>`);
 }
 async function runChain(runId) {
