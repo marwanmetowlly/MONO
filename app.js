@@ -164,7 +164,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '234';
+const APP_V = '235';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -194,7 +194,51 @@ function save() {
   } catch (e) { toast('تعذر الحفظ: المساحة ممتلئة'); }
   try { if (typeof memTouched === 'function') memTouched(); } catch (e) {}
   try { if (typeof fbTouched === 'function') fbTouched(); } catch (e) {}
+  try { if (typeof stateTouched === 'function') stateTouched(); } catch (e) {}
 }
+
+/* ---------- v235: دفع حالة التطبيق للسيرفر ----------
+   البوت في تليجرام بيقرا من هنا عشان يشوف المشروع اللي انت فاتحه بس — من غير درايف
+   ومن غير ربط جوجل. المرفوع: المشاريع + الوكلاء + المهام. مفيش محادثات ولا سجل ولا أي سر.
+   الدفع مؤجّل (٢٠ ثانية بعد آخر تغيير، وأقل من دقيقة بين كل دفعتين)، ولو فشل بيسكت. */
+let pushTimer = 0, pushLastAt = 0, pushRunning = false, pushAgain = false, pushLastOk = null;
+function pushPayload() {
+  const cut = (v, n) => String(v == null ? '' : v).slice(0, n);
+  return {
+    v: (typeof APP_V !== 'undefined' ? APP_V : ''),
+    cur: String(S.cur || ''),
+    projects: (S.projects || []).map(p => ({ id: String(p.id || ''), name: cut(p.name, 120), brief: cut(p.brief, 1200) })),
+    agents: (S.agents || []).map(a => ({
+      id: String(a.id || ''), pid: String(a.pid || ''), name: cut(a.name, 80),
+      role: cut(a.role, 80), specialty: cut(a.role || '', 80),
+      description: cut(a.instructions || '', 400), tool: cut(a.tool || '', 24)
+    })),
+    tasks: (S.tasks || []).map(t => ({ id: String(t.id || ''), pid: String(t.pid || ''), name: cut(t.title || t.name, 160), status: cut(t.status, 20) }))
+  };
+}
+async function pushStateNow() {
+  if (pushRunning) { pushAgain = true; return false; }
+  if (typeof srvFetch !== 'function' || typeof SRV_STATE === 'undefined') return false;
+  pushRunning = true;
+  try {
+    const r = await srvFetch(SRV_STATE, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pushPayload()) });
+    pushLastAt = Date.now();
+    pushLastOk = !!(r && r.ok);
+    return pushLastOk;
+  } catch (e) { pushLastOk = false; return false; }
+  finally {
+    pushRunning = false;
+    if (pushAgain) { pushAgain = false; pushLastAt = 0; stateTouched(); }
+  }
+}
+function stateTouched() {
+  try { clearTimeout(pushTimer); } catch (e) {}
+  /* أقل من دقيقتين بين كل دفعتين — عشان حصة الكتابة المجانية على السيرفر */
+  const since = pushLastAt ? (Date.now() - pushLastAt) : 1e9;
+  const wait = since > 120000 ? 20000 : Math.max(120000 - since, 5000);
+  pushTimer = setTimeout(() => { pushStateNow(); }, wait);
+}
+try { window.MonoPushState = pushStateNow; window.MonoProjState = function () { return srvProjState(); }; } catch (e) {}
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const proj = () => S.projects.find(p => p.id === S.cur) || S.projects[0];
@@ -1181,6 +1225,18 @@ function vLog() {
     <div class="log-item"><b>${l.ok ? '✓' : '✗'} ${esc(l.action)}</b>${l.agent ? ' — ' + esc(l.agent) : ''}<div class="muted">${esc(l.detail)}</div><div class="muted">${fmt(l.t)}</div></div>`).join('') : '<div class="empty">السجل فاضي.</div>'}</div>`;
 }
 
+/* كارت بوت تليجرام: بيوضّح إن البوت شايف المشروع المفتوح بس، وفيه زرار يوريك بالظبط شايف إيه */
+function botCard() {
+  let st = 'لسه مبعتش';
+  if (pushLastAt) st = (pushLastOk === false ? 'آخر محاولة فشلت' : 'اتبعتت') + ' · ' + fmt(pushLastAt);
+  return `<div class="card">
+    <div class="row between"><h3>بوت تليجرام</h3><span class="muted">${esc(st)}</span></div>
+    <p class="muted" style="margin:6px 0 0">البوت بيشتغل على المشروع المفتوح هنا، وبيشوف وكلاء ومهام المشروع ده بس — مفيش حاجة من مشروع تاني. التطبيق بيبعت الحالة تلقائي.</p>
+    <div class="row" style="margin-top:8px"><button data-act="projState">البوت شايف إيه؟</button><button data-act="pushState">ابعت الحالة دلوقتي</button></div>
+    <div id="projStateOut" class="muted" style="margin-top:8px"></div>
+  </div>`;
+}
+
 function vSettings() {
   const s = S.settings, hasKey = srvLinked();
   return `
@@ -1190,6 +1246,7 @@ function vSettings() {
     <p class="muted" style="margin:6px 0 0">لو الأرقام مختلفة عن اللي متوقع، دوس تحديث — بيمسح نسخة المتصفح القديمة ويفتح أحدث نسخة.</p>
     <div class="row" style="margin-top:8px"><button class="primary" data-act="forceUpdate">تحديث التطبيق</button></div>
   </div>
+  ${botCard()}
   ${typeof intgCard === 'function' ? intgCard() : ''}
   ${intgOn('google') ? googleCard() : intgLocked('google')}
   ${intgOn('trello') ? trelloCard() : intgLocked('trello')}
@@ -2687,6 +2744,27 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'import': $('#impFile').click(); break;
+    case 'pushState': {
+      pushStateNow().then(ok => {
+        toast(ok ? 'اتبعتت حالة المشروع للسيرفر ✅' : 'مقدرتش أبعت — اتأكد إنك مسجل دخول بحساب MONO');
+        render();
+      });
+      break;
+    }
+    case 'projState': {
+      const out = $('#projStateOut');
+      if (out) out.textContent = 'بيسأل السيرفر…';
+      srvProjState().then(d => {
+        const el2 = $('#projStateOut');
+        if (!el2) return;
+        if (!d || !d.ok) { el2.textContent = 'مقدرتش أقرا حالة البوت.'; return; }
+        el2.textContent = 'المشروع: ' + (d.project ? d.project.name : 'مفيش مشروع محدد') +
+          ' · وكلاء ' + d.agents + ' · مهام ' + d.tasks +
+          ' · رسايل محادثة ' + d.hist_messages + ' · حقائق ' + d.facts_shown + ' من ' + d.facts_total +
+          (d.source ? ' · المصدر: ' + (d.source === 'kv' ? 'التطبيق' : 'درايف') : '');
+      }).catch(() => { const el2 = $('#projStateOut'); if (el2) el2.textContent = 'مقدرتش أقرا حالة البوت.'; });
+      break;
+    }
     case 'forceUpdate': {
       (async () => {
         try {
@@ -2771,6 +2849,7 @@ document.addEventListener('change', e => {
 $('#projectSelect').addEventListener('change', e => {
   if (e.target.value === '__new') { render(); projectForm(); return; }
   S.cur = e.target.value; save(); render();
+  try { pushStateNow(); } catch (err) {}
 });
 document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => { S.tab = b.dataset.tab; save(); render(); window.scrollTo(0, 0); }));
 $('#themeBtn').addEventListener('click', () => {
@@ -2783,6 +2862,12 @@ $('#themeBtn').addEventListener('click', () => {
 S.tasks.forEach(t => { if (t.status === 'running') { t.status = 'failed'; t.error = 'اتقطع التنفيذ (اتقفلت الصفحة). شغّلها تاني.'; } });
 save(); applyTheme(); render();
 EYE_RIG.kick();
+/* أول ما التطبيق يفتح: بلّغ السيرفر بالمشاريع والمشروع المفتوح (عشان البوت يمشي وراه) */
+setTimeout(() => { try { pushStateNow(); } catch (e) {} }, 2500);
+/* ولما تسيب التطبيق: ابعث آخر حالة (بأفضل جهد) */
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { try { pushStateNow(); } catch (e) {} }
+});
 
 document.addEventListener('input', e => {
   if (e.target.id === 'fPitch') { const b = $('#fPitchVal'); if (b) b.textContent = Number(e.target.value).toFixed(2); }

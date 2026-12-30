@@ -17,6 +17,8 @@ const SRV_TRELLO = SRV_BASE + '/app/trello';
 const SRV_PIXABAY = SRV_BASE + '/app/pixabay';
 const SRV_LLM = SRV_BASE + '/app/llm';
 const SRV_WEBREAD = SRV_BASE + '/app/webread';
+const SRV_STATE = SRV_BASE + '/app/state';          // v235: حالة التطبيق اللي البوت بيقرا منها
+const SRV_PROJSTATE = SRV_BASE + '/app/projstate';  // قراءة بس: البوت شايف إيه دلوقتي
 const SRV_CANVA = SRV_BASE + '/app/canva';
 const SRV_ARTEZA = SRV_BASE + '/app/arteza';
 
@@ -117,9 +119,15 @@ async function srvWebRead(url) {
   return d;
 }
 
+/* حالة المشروع اللي البوت شايفها (قراءة بس) */
+async function srvProjState() {
+  const r = await srvFetch(SRV_PROJSTATE);
+  if (!r.ok) throw new Error(SRV_ERR.server);
+  return await r.json().catch(() => null);
+}
+
 /* اختبار سريع إن السيرفر شايف الحساب صح */
-async function srvWhoami() {
-  const r = await srvFetch(SRV_BASE + '/app/whoami');
+async function srvWhoami() {  const r = await srvFetch(SRV_BASE + '/app/whoami');
   if (!r.ok) throw new Error(SRV_ERR.server);
   return await r.json().catch(() => null);
 }

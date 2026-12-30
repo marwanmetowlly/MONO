@@ -27,8 +27,23 @@ const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
    الأول في السلسلة دايمًا الموديل المتظبط في GEMINI_MODEL، وبعده البدائل دي. */
 const MODEL_CHAIN = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-helium'];
 const MEDIA_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash'];
+/* الشكل القديم للمفاتيح (مشروع واحد للكل) — بقى للترحيل بس */
 const KV_KEY = (chatId) => 'chat:' + chatId;
 const DIGEST_KEY = (chatId) => 'chat:digest:' + chatId;
+
+/* ---------- v235: فصل المشاريع ----------
+   كل مشروع ليه محادثته وملخصه لوحده. رسالة من مشروع مبتظهرش في مشروع تاني،
+   والملخص المتراكم كمان. لو مفيش مشروع محدد بنستخدم دلو اسمه none. */
+const SCOPE_NONE = 'none';
+const pidScope = (pid) => (pid ? String(pid) : SCOPE_NONE);
+const CHAT_KEY = (chatId, pid) => 'chat:' + chatId + ':' + pidScope(pid);
+const CHAT_DIGEST_KEY = (chatId, pid) => 'chat:digest:' + chatId + ':' + pidScope(pid);
+const SCOPE_MARK = (chatId) => 'scope1:' + chatId;
+
+/* حالة التطبيق اللي بيبعتها التطبيق نفسه (مشاريع + وكلاء + مهام) — أحدث من درايف ومحتاجة ربط جوجل */
+const APP_STATE_KEY = 'appstate';
+const APP_STATE_LAST = 'appstate:last';
+const APP_STATE_MAX = 200000;                 // أقصى حجم لحالة التطبيق (بايت)
 
 /* سطر ملخص لرسالة خرجت من نافذة السياق الكاملة — بدون أي نداء موديل (توفير للتوكنز) */
 function digestOf(m) {
@@ -37,13 +52,14 @@ function digestOf(m) {
   return (m && m.role === 'model' ? '· ' : '• ') + t.slice(0, (m && m.role === 'model') ? 120 : 220);
 }
 
-/* بيقصّ الهيستوري على آخر HISTORY_LIMIT رسالة، والقديم بيتحول لملخص متراكم في KV */
-async function trimHistory(env, chatId, history) {
+/* بيقصّ الهيستوري على آخر HISTORY_LIMIT رسالة، والقديم بيتحول لملخص متراكم في KV
+   (الملخص لكل مشروع لوحده — ملخص مشروع مبيتقراش في مشروع تاني) */
+async function trimHistory(env, chatId, history, pid) {
   const arr = Array.isArray(history) ? history : [];
   if (arr.length <= HISTORY_LIMIT) return arr;
   const dropped = arr.slice(0, arr.length - HISTORY_LIMIT);
   try {
-    const key = DIGEST_KEY(chatId);
+    const key = CHAT_DIGEST_KEY(chatId, pid);
     let digest = (await env.MONO_KV.get(key)) || '';
     const add = dropped.map(digestOf).filter(Boolean).join('\n');
     digest = (digest ? digest + '\n' : '') + add;
@@ -51,6 +67,24 @@ async function trimHistory(env, chatId, history) {
     await env.MONO_KV.put(key, digest);
   } catch (e) {}
   return arr.slice(-HISTORY_LIMIT);
+}
+
+/* ترحيل مرة واحدة: المحادثة القديمة (قبل فصل المشاريع) بتتنقل للمشروع اللي شغالين عليه
+   وقت الترقية، وبعدها كل مشروع بيبدأ من عنده. مفيش حذف لأي رسالة. */
+async function scopeMigrate(env, chatId, pid) {
+  const mark = SCOPE_MARK(chatId);
+  try { if (await env.MONO_KV.get(mark)) return false; } catch (e) { return false; }
+  try {
+    const pairs = [[KV_KEY(chatId), CHAT_KEY(chatId, pid)], [DIGEST_KEY(chatId), CHAT_DIGEST_KEY(chatId, pid)]];
+    for (const pair of pairs) {
+      const v = await env.MONO_KV.get(pair[0]);
+      if (v == null) continue;
+      try { if (await env.MONO_KV.get(pair[1])) continue; } catch (e) { /* نكمل */ }
+      await env.MONO_KV.put(pair[1], v);
+    }
+    await env.MONO_KV.put(mark, new Date().toISOString());
+    return true;
+  } catch (e) { return false; }
 }
 const MEM_KEY = (chatId) => 'mem:' + chatId;
 /* ذاكرة الحقائق الدائمة: بنود بكلام مروان نفسه، بتتحقن في كل رسالة، ومفيش استنتاج */
@@ -71,10 +105,13 @@ async function saveFacts(env, chatId, arr) {
   try { await env.MONO_KV.put(FACT_KEY(chatId), JSON.stringify(list)); } catch (e) {}
   return list;
 }
-function factsBlock(facts) {
-  if (!facts || !facts.length) return '';
+function factsBlock(facts, pid) {
+  const sc = pid ? String(pid) : '';
+  /* بنود المشروع التاني مبتظهرش. البنود اللي من غير مشروع (عامة عن مروان) بتظهر في كل مكان. */
+  const list = (facts || []).filter((f) => f && f.text && (!f.pid || !sc || String(f.pid) === sc));
+  if (!list.length) return '';
   let out = '\n\nحاجات دائمة مروان قالها بنفسه (محفوظة، استخدمها في الرد من غير ما تقول إنك بتقراها من ذاكرة):';
-  facts.forEach((f, i) => { out += '\n' + (i + 1) + ') ' + f.text; });
+  list.forEach((f, i) => { out += '\n' + (i + 1) + ') ' + f.text; });
   return out;
 }
 const AGENT_KEY = (chatId) => 'agent:' + chatId;
@@ -1800,7 +1837,7 @@ async function onCommand(env, chatId, cmd, rest) {
           await tg(env, 'sendMessage', { chat_id: chatId, text: lines.join('\n') + '\n\nللتبديل: /projects' });
         }
       } else if (/^(off|ايقاف|إيقاف|بدون)$/i.test(arg)) {
-        await applyProject(env, chatId, null);
+        await applyProject(env, chatId, null, cur.appCur);
         await tg(env, 'sendMessage', { chat_id: chatId, text: 'تمام، مش شغال على أي مشروع دلوقتي. تختار واحد بـ/projects' });
       } else {
         let pick = null;
@@ -1815,7 +1852,7 @@ async function onCommand(env, chatId, cmd, rest) {
         if (!pick) {
           await tg(env, 'sendMessage', { chat_id: chatId, text: 'مش لاقي مشروع بالاسم ده. ابعت /projects تشوف القايمة.' });
         } else {
-          await applyProject(env, chatId, pick);
+          await applyProject(env, chatId, pick, cur.appCur);
           await tg(env, 'sendMessage', {
             chat_id: chatId,
             text: 'تمام، من دلوقتي شغالين على مشروع "' + pick.name + '" ✅\nهشوف بيانات المشروع ده بس.' +
@@ -1970,8 +2007,10 @@ async function onCommand(env, chatId, cmd, rest) {
           'والأزرار تحت خانة الكتابة بتعمل نفس الحاجات.'
       });
     } else if (cmd === '/reset') {
-      await env.MONO_KV.delete(KV_KEY(chatId));
-      await tg(env, 'sendMessage', { chat_id: chatId, text: 'مسحت المحادثة. نبدأ من جديد ✅\n(الذاكرة الطويلة زي ما هي، امسحها بـ/forget)' });
+      const curR = await currentProject(env, chatId);
+      const pidR = (curR.project && curR.project.id) || '';
+      await env.MONO_KV.delete(CHAT_KEY(chatId, pidR));
+      await tg(env, 'sendMessage', { chat_id: chatId, text: 'مسحت المحادثة' + (curR.project ? ' بتاعة مشروع "' + curR.project.name + '"' : '') + '. نبدأ من جديد ✅\n(الذاكرة الطويلة زي ما هي، امسحها بـ/forget)' });
     } else if (cmd === '/memory' || cmd === '/ذاكرة') {
       const facts = await loadFacts(env, chatId);
       let body;
@@ -2093,13 +2132,14 @@ async function onProjectButton(env, chatId, cb) {
     }
     if (!/^proj:/.test(data)) return;
     const app = await getAppRaw(env);
-    const list = app.ok ? projectList(parseApp(app.raw)) : [];
+    const objCb = app.ok ? parseApp(app.raw) : null;
+    const list = app.ok ? projectList(objCb) : [];
     const pick = list.find((x) => x.id === data.slice(5));
     if (!pick) {
       await tg(env, 'sendMessage', { chat_id: chatId, text: 'المشروع ده مش موجود في التطبيق دلوقتي. ابعت /projects تشوف القايمة.' });
       return;
     }
-    await applyProject(env, chatId, pick);
+    await applyProject(env, chatId, pick, str(objCb && objCb.cur));
     if (cb.message && cb.message.message_id) {
       await tg(env, 'editMessageReplyMarkup', { chat_id: chatId, message_id: cb.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
     }
@@ -2659,13 +2699,16 @@ async function scheduledHandler(env) {
 
 /* ---------- الرد على رسالة ---------- */
 async function replyTo(env, chatId, userText, media) {
-  const key = KV_KEY(chatId);
+  const mem = await loadMemory(env, chatId);
+  const appMem = await getAppMemory(env, chatId);  // {ok, text, project} - بيانات المشروع الحالي بس
+  /* v235: المحادثة بقت لكل مشروع لوحدها — مفيش رسالة من مشروع بتعدّي لمشروع تاني */
+  const pid = (appMem && appMem.project && appMem.project.id) || '';
+  await scopeMigrate(env, chatId, pid);
+  const key = CHAT_KEY(chatId, pid);
   let history = [];
   try { history = (await env.MONO_KV.get(key, 'json')) || []; } catch (e) { history = []; }
   if (!Array.isArray(history)) history = [];
 
-  const mem = await loadMemory(env, chatId);
-  const appMem = await getAppMemory(env, chatId);  // {ok, text, project} - بيانات المشروع الحالي بس
   const agent = await loadAgent(env, chatId);      // وكيل مختار بـ/agent أو null
 
   // فيه أكتر من مشروع ومفيش واحد متحدد: نسأل مرة واحدة بس (بعد كده بنكمل من غير بيانات مشروع)
@@ -2693,7 +2736,7 @@ async function replyTo(env, chatId, userText, media) {
   for (const y of youtubeUrls(userText)) mediaParts.push({ fileData: { fileUri: y } });
 
   history.push({ role: 'user', text: String(userText || '').slice(0, HISTORY_MSG_MAX) });
-  history = await trimHistory(env, chatId, history);
+  history = await trimHistory(env, chatId, history, pid);
 
   /* «الفلتر دي / لستة اليوم» بعد معاينة مطابقة: مفيش داعي للموديل يشرح — بنأكد المعاينة على طول */
   try {
@@ -2704,7 +2747,7 @@ async function replyTo(env, chatId, userText, media) {
       await ttPendSet(env, chatId, { items: sc.items, at: Date.now(), sent: true, text: sc.preview, msgId: (sent && sent.result && sent.result.message_id) || null });
       history.push({ role: 'user', text: String(userText || '').slice(0, HISTORY_MSG_MAX) });
       history.push({ role: 'model', text: sc.body });
-      await kvPut(env, key, JSON.stringify(await trimHistory(env, chatId, history)));
+      await kvPut(env, key, JSON.stringify(await trimHistory(env, chatId, history, pid)));
       return;
     }
   } catch (e) {}
@@ -2714,7 +2757,7 @@ async function replyTo(env, chatId, userText, media) {
   let answer;
   let failed = false;
   try {
-    answer = await geminiReply(env, history, mem, appMem, agent, chatId, mediaParts);
+    answer = await geminiReply(env, history, mem, appMem, agent, chatId, mediaParts, pid);
   } catch (e) {
     answer = friendlyError(e);
     failed = true;                 // رسالة الخطأ بتتبعت لمروان بس، مش بتتحفظ في الذاكرة
@@ -2759,7 +2802,7 @@ async function replyTo(env, chatId, userText, media) {
       }
     } catch (e) {}
     history.push({ role: 'model', text: String(answer).slice(0, HISTORY_MSG_MAX) });
-    history = await trimHistory(env, chatId, history);
+    history = await trimHistory(env, chatId, history, pid);
   }
   await kvPut(env, key, JSON.stringify(history));   // كتابة رقم ١
 
@@ -3005,7 +3048,20 @@ async function authCallback(url, env, ctx) {
 }
 
 /* كاش 5 دقايق في الـKV عشان نوفّر حصة Google API */
+/* بيانات التطبيق: الأول حالة التطبيق اللي التطبيق نفسه بيرفعها على KV (أحدث مصدر،
+   ومحتاجة ربط جوجل خالص). لو مفيش، بنرجع لملف درايف زي الأول. */
 async function getAppRaw(env) {
+  try {
+    const st = await env.MONO_KV.get(APP_STATE_KEY);
+    if (st && String(st).length > 20) {
+      try {
+        const obj = JSON.parse(st);
+        if (obj && Array.isArray(obj.projects) && obj.projects.length) {
+          return { ok: true, raw: String(st).slice(0, 60000), source: 'kv' };
+        }
+      } catch (e) { /* الحالة بايظة: نكمل على درايف */ }
+    }
+  } catch (e) { /* KV مش حرج */ }
   try {
     const cached = await env.MONO_KV.get(DRIVE_CACHE_KEY, 'json');
     if (cached && cached.at && (Date.now() - cached.at) < DRIVE_CACHE_MS && typeof cached.raw === 'string') {
@@ -3020,7 +3076,7 @@ async function getAppRaw(env) {
     if (!file) return { ok: false, raw: '' };
     const raw = (await driveReadFile(env, token, file.id)).slice(0, 50000);
     try { await env.MONO_KV.put(DRIVE_CACHE_KEY, JSON.stringify({ at: Date.now(), raw })); } catch (e) {}
-    return { ok: true, raw };
+    return { ok: true, raw, source: 'drive' };
   } catch (e) {
     return { ok: false, raw: '', error: String((e && e.message) || e) };
   }
@@ -3061,6 +3117,33 @@ function projectList(obj) {
     .filter((p) => p.id && p.name);
 }
 
+/* تنضيف حالة التطبيق اللي وصلت من المتصفح: شكل ثابت وحجم محدود.
+   بناخد المشاريع + الوكلاء + المهام بس (شكل التطبيق المسطّح). */
+function cleanAppState(b) {
+  if (!b || typeof b !== 'object') return null;
+  const arr = (x) => (Array.isArray(x) ? x : []);
+  const s = (v, n) => String(v == null ? '' : v).slice(0, n);
+  const projects = arr(b.projects)
+    .filter((p) => p && typeof p === 'object' && (p.id || p.name))
+    .slice(0, 60)
+    .map((p) => ({ id: s(p.id || p.name, 80), name: s(p.name || p.id, 120), brief: s(p.brief, 1200) }))
+    .filter((p) => p.id && p.name);
+  if (!projects.length) return null;
+  const ids = new Set(projects.map((p) => p.id));
+  const agents = arr(b.agents)
+    .filter((a) => a && typeof a === 'object' && a.name)
+    .slice(0, 500)
+    .map((a) => ({ id: s(a.id, 80), pid: s(a.pid, 80), name: s(a.name, 80), role: s(a.role, 80), specialty: s(a.specialty || a.role, 80), description: s(a.description, 400), tool: s(a.tool, 24) }))
+    .filter((a) => a.name && (!a.pid || ids.has(a.pid)));
+  const tasks = arr(b.tasks)
+    .filter((t) => t && typeof t === 'object' && (t.name || t.title))
+    .slice(0, 500)
+    .map((t) => ({ id: s(t.id, 80), pid: s(t.pid, 80), name: s(t.name || t.title, 160), status: s(t.status, 20) }))
+    .filter((t) => t.name && (!t.pid || ids.has(t.pid)));
+  const cur = s(b.cur, 80);
+  return { v: s(b.v, 12), at: Date.now(), cur: ids.has(cur) ? cur : '', projects, agents, tasks };
+}
+
 /* بيانات مشروع واحد بس: اسمه، الـbrief، وكلاءه، ومهامه. مفيش أي حاجة من مشروع تاني. */
 function buildProjectBlock(raw, pid) {
   const obj = parseApp(raw);
@@ -3091,50 +3174,72 @@ function buildProjectBlock(raw, pid) {
   return lines.join('\n').slice(0, PROJECT_BLOCK_CHARS);
 }
 
-/* المشروع المتخزن للشات: KV الأول، ولو فاضي نقرا ملف البوت في درايف (احتياطي بعد أي مسح للـKV) */
-async function loadProjectId(env, chatId) {
+/* المشروع المتخزن للشات: KV الأول، ولو فاضي نقرا ملف البوت في درايف (احتياطي بعد أي مسح للـKV).
+   بنخزن {id, appCur, off}: appCur = المشروع اللي كان مفتوح في التطبيق وقت الاختيار،
+   عشان لو مروان غيّر المشروع في التطبيق بعدها البوت يمشي وراه. */
+async function loadProjectRec(env, chatId) {
   try {
     const v = await env.MONO_KV.get(PROJ_KEY(chatId));
-    if (v) return str(v);
+    if (v) {
+      const s = String(v).trim();
+      if (s.startsWith('{')) {
+        const o = JSON.parse(s);
+        return { id: str(o.id), appCur: str(o.appCur), off: !!o.off };
+      }
+      return { id: str(s), appCur: '', off: false };        // شكل قديم: الـid لوحده
+    }
   } catch (e) { /* KV مش حرج */ }
   try {
     const token = await googleAccessToken(env);
-    if (!token) return '';
+    if (!token) return { id: '', appCur: '', off: false };
     const f = await driveFindFile(env, token, BOT_FILE);
-    if (!f) return '';
+    if (!f) return { id: '', appCur: '', off: false };
     const o = JSON.parse(await driveReadFile(env, token, f.id));
     const pid = str(o && o.project_id);
     if (pid) {
-      try { await env.MONO_KV.put(PROJ_KEY(chatId), pid); } catch (e) {}
+      try { await env.MONO_KV.put(PROJ_KEY(chatId), JSON.stringify({ id: pid, appCur: '', off: false, at: Date.now() })); } catch (e) {}
       if (o.project_name) { try { await env.MONO_KV.put(PROJ_NAME_KEY(chatId), str(o.project_name)); } catch (e) {} }
     }
-    return pid;
-  } catch (e) { return ''; }
+    return { id: pid, appCur: '', off: false };
+  } catch (e) { return { id: '', appCur: '', off: false }; }
 }
 
-/* حالة المشروع الحالي: القايمة كلها + المشروع المختار (أو null لو لازم نسأل) */
+/* حالة المشروع الحالي: القايمة كلها + المشروع المختار (أو null لو لازم نسأل).
+   الترتيب: المشروع اللي مفتوح في التطبيق (لو اتغير بعد آخر اختيار) → اختيار /project → المشروع الوحيد. */
 async function currentProject(env, chatId) {
   const app = await getAppRaw(env);
   const obj = app.ok ? parseApp(app.raw) : null;
   const list = obj ? projectList(obj) : [];
-  const stored = await loadProjectId(env, chatId);
-  let p = stored ? list.find((x) => x.id === stored) : null;
-  if (stored && !p) {
-    // المشروع اللي كان متخزن اتمسح من التطبيق
-    try { await env.MONO_KV.delete(PROJ_KEY(chatId)); await env.MONO_KV.delete(PROJ_ASKED_KEY(chatId)); } catch (e) {}
+  const appCur = str(obj && obj.cur);
+  const rec = await loadProjectRec(env, chatId);
+  let p = null;
+  /* مروان غيّر المشروع في التطبيق بعد آخر اختيار في البوت → التطبيق هو اللي بيمشي */
+  if (appCur && rec.appCur !== appCur) {
+    const q = list.find((x) => x.id === appCur) || null;
+    if (q) {
+      p = q;
+      await saveProjectId(env, chatId, q.id, q.name, appCur).catch(() => {});
+    }
   }
-  if (!p && list.length === 1) {
+  if (!p && rec.id) {
+    p = list.find((x) => x.id === rec.id) || null;
+    if (!p && list.length) {
+      // المشروع اللي كان متخزن اتمسح من التطبيق
+      try { await env.MONO_KV.delete(PROJ_KEY(chatId)); await env.MONO_KV.delete(PROJ_NAME_KEY(chatId)); await env.MONO_KV.delete(PROJ_ASKED_KEY(chatId)); } catch (e) {}
+    }
+  }
+  if (!p && !rec.off && list.length === 1) {
     p = list[0];
-    await saveProjectId(env, chatId, p.id, p.name).catch(() => {});
+    await saveProjectId(env, chatId, p.id, p.name, appCur).catch(() => {});
   }
-  return { ok: app.ok, raw: app.raw || '', obj, list, project: p || null };
+  return { ok: app.ok, raw: app.raw || '', obj, list, project: p || null, appCur, source: app.source || '' };
 }
 
 /* تخزين المشروع الحالي: KV + ملف البوت في درايف */
-async function saveProjectId(env, chatId, pid, name) {
+async function saveProjectId(env, chatId, pid, name, appCur) {
   try {
-    if (pid) await env.MONO_KV.put(PROJ_KEY(chatId), String(pid));
-    else await env.MONO_KV.delete(PROJ_KEY(chatId));
+    if (pid) await env.MONO_KV.put(PROJ_KEY(chatId), JSON.stringify({ id: String(pid), appCur: appCur ? String(appCur) : '', off: false, at: Date.now() }));
+    else await env.MONO_KV.put(PROJ_KEY(chatId), JSON.stringify({ id: '', appCur: appCur ? String(appCur) : '', off: true, at: Date.now() }));
     if (pid && name) await env.MONO_KV.put(PROJ_NAME_KEY(chatId), String(name));
     else await env.MONO_KV.delete(PROJ_NAME_KEY(chatId));
   } catch (e) { /* KV مش حرج */ }
@@ -3142,8 +3247,8 @@ async function saveProjectId(env, chatId, pid, name) {
 }
 
 /* تبديل المشروع: بنمسح اختيار الوكيل عشان مايفضلش وكيل من مشروع تاني */
-async function applyProject(env, chatId, p) {
-  await saveProjectId(env, chatId, p ? p.id : '', p ? p.name : '');
+async function applyProject(env, chatId, p, appCur) {
+  await saveProjectId(env, chatId, p ? p.id : '', p ? p.name : '', appCur);
   try {
     await env.MONO_KV.delete(AGENT_KEY(chatId));
     await env.MONO_KV.delete(PROJ_ASKED_KEY(chatId));
@@ -3287,7 +3392,8 @@ async function saveBotNotesToDrive(env, chatId) {
   const mem = await loadMemory(env, chatId);
   let pid = '', pname = '';
   try {
-    pid = str(await env.MONO_KV.get(PROJ_KEY(chatId)));
+    const rec = await loadProjectRec(env, chatId);
+    pid = rec.id;
     pname = str(await env.MONO_KV.get(PROJ_NAME_KEY(chatId)));
   } catch (e) { /* لو KV وقع بنكتب الملف من غير مشروع */ }
   let saved = [];
@@ -3475,11 +3581,14 @@ async function diagSim(request, url, env) {
   const keepPending = body.keep_pending === true;
   let history = [];
   if (Array.isArray(body.history_arr)) history = body.history_arr.filter((m) => m && m.text).map((m) => ({ role: m.role === 'model' ? 'model' : 'user', text: String(m.text) }));
-  else if (withHistory) { try { history = (await env.MONO_KV.get(KV_KEY(chatId), 'json')) || []; } catch (e) { history = []; } }
-  if (!Array.isArray(history)) history = [];
   const mem = await loadMemory(env, chatId);
   const appMem = await getAppMemory(env, chatId);
+  const pidD = (appMem && appMem.project && appMem.project.id) || '';
   const agent = await loadAgent(env, chatId);
+  if (!Array.isArray(body.history_arr) && withHistory) {
+    try { history = (await env.MONO_KV.get(CHAT_KEY(chatId, pidD), 'json')) || []; } catch (e) { history = []; }
+  }
+  if (!Array.isArray(history)) history = [];
   history.push({ role: 'user', text: text0 });
   history = history.slice(-HISTORY_LIMIT);
   DRY_TOOLS = true;
@@ -3488,7 +3597,7 @@ async function diagSim(request, url, env) {
   if (!keepPending) { try { await ttPendClear(env, chatId); } catch (e) {} }
   const t0 = Date.now();
   let answer = '', error = '';
-  try { answer = await geminiReply(env, history, mem, appMem, agent, chatId, []); }
+  try { answer = await geminiReply(env, history, mem, appMem, agent, chatId, [], pidD); }
   catch (e) { error = String((e && e.message) || e); }
   const calls = DRY_CALLS.slice();
   DRY_TOOLS = false;
@@ -3656,9 +3765,9 @@ async function diagMem(request, url, env) {
   for (let i = 0; i < n; i++) {
     hist.push({ role: i % 2 ? 'model' : 'user', text: i === 0 ? 'فاتورة الكهربا ٤٥٠ جنيه وميعادها يوم ٢٠ ديسمبر، ومتنساهاش' : ('رسالة تجربة رقم ' + i) });
   }
-  try { await env.MONO_KV.delete(DIGEST_KEY(chatId)); } catch (e) {}
-  const trimmed = await trimHistory(env, chatId, hist);
-  const digest = (await env.MONO_KV.get(DIGEST_KEY(chatId))) || '';
+  try { await env.MONO_KV.delete(CHAT_DIGEST_KEY(chatId, '')); } catch (e) {}
+  const trimmed = await trimHistory(env, chatId, hist, '');
+  const digest = (await env.MONO_KV.get(CHAT_DIGEST_KEY(chatId, ''))) || '';
   return new Response(JSON.stringify({ chat: chatId, sent: n, kept: trimmed.length, digestLen: digest.length, digest: digest.slice(0, 900) }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
@@ -3668,8 +3777,9 @@ async function diagTtHist(url, env) {
   if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
   const chatId = String(url.searchParams.get('chat') || envStr(env, 'ALLOWED_CHAT_ID'));
   const n = Math.min(Number(url.searchParams.get('n') || 10), 40);
+  const curH = await currentProject(env, chatId);
   let hist = [];
-  try { hist = (await env.MONO_KV.get(KV_KEY(chatId), 'json')) || []; } catch (e) { hist = []; }
+  try { hist = (await env.MONO_KV.get(CHAT_KEY(chatId, (curH.project && curH.project.id) || ''), 'json')) || []; } catch (e) { hist = []; }
   if (!Array.isArray(hist)) hist = [];
   const users = hist.filter((h) => h && h.role !== 'model').map((h) => String(h.text || ''));
   const out = { count: users.length, last: users.slice(-n).map((t) => ({ len: t.length, lines: t.split('\n').length, text: t })) };
@@ -3715,8 +3825,9 @@ async function diagChat(url, env) {
   const k = url.searchParams.get('key') || '';
   if (!env.WEBHOOK_SECRET || k !== env.WEBHOOK_SECRET) return text('forbidden', 403);
   const chatId = url.searchParams.get('chat') || envStr(env, 'ALLOWED_CHAT_ID');
+  const curC = await currentProject(env, chatId);
   let hist = [];
-  try { hist = (await env.MONO_KV.get(KV_KEY(chatId), 'json')) || []; } catch (e) { hist = []; }
+  try { hist = (await env.MONO_KV.get(CHAT_KEY(chatId, (curC.project && curC.project.id) || ''), 'json')) || []; } catch (e) { hist = []; }
   const n = Math.max(1, Math.min(20, Number(url.searchParams.get('n') || 8)));
   const rows = (Array.isArray(hist) ? hist : []).slice(-n).map((m) => ({ role: m && m.role, len: String((m && m.text) || '').length, text: String((m && m.text) || '').slice(0, 500) }));
   return new Response(JSON.stringify({ chat: chatId, total: (hist || []).length, rows: rows }, null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
@@ -3828,7 +3939,7 @@ async function geminiPost(env, payload, models, validate) {
   return last || { ok: false, model: '', status: 0, message: 'no models available', data: null, res: null };
 }
 
-async function geminiReply(env, history, mem, appMem, agent, chatId, mediaParts) {
+async function geminiReply(env, history, mem, appMem, agent, chatId, mediaParts, pid) {
   if (!env.GEMINI_API_KEY) throw new Error('مفيش مفتاح Gemini متظبط');
   const model = String(env.GEMINI_MODEL || DEFAULT_MODEL).trim();
   let system = agent && agent.name ? agentSystem(agent) : PERSONA;
@@ -3855,18 +3966,18 @@ async function geminiReply(env, history, mem, appMem, agent, chatId, mediaParts)
   /* الحقائق الدائمة: بتتحقن كل رسالة */
   try {
     const facts0 = await loadFacts(env, chatId);
-    if (facts0.length) system += factsBlock(facts0);
+    if (facts0.length) system += factsBlock(facts0, pid);
   } catch (e) {}
   /* ملخص الأقدم من نافذة السياق: عشان التفاصيل القديمة تفضل موجودة */
   try {
-    const dg = await env.MONO_KV.get(DIGEST_KEY(chatId));
+    const dg = await env.MONO_KV.get(CHAT_DIGEST_KEY(chatId, pid));
     if (dg && String(dg).trim()) system += '\n\nملخص المحادثة الأقدم (مختصر آلي من كلامنا السابق):\n' + String(dg).slice(-DIGEST_MAX);
   } catch (e) {}
   const block = memoryBlock(mem);
   if (block) system += '\n\n' + block;
   if (appMem && appMem.ok && appMem.text && appMem.project) {
     system += '\n\nإنت شغال دلوقتي على مشروع واحد بس في تطبيق MONO: "' + appMem.project.name + '". دي بياناته (ومفيش غيره):\n' + appMem.text;
-    system += '\n\nقاعدة: لو المعلومة اللي بتقولها جاية من بيانات المشروع، اذكر اسم المشروع ("' + appMem.project.name + '") في الرد عشان مفيش لبس مع مشاريع تانية. متخلطش بيانات مشاريع تانية ومتتكلمش عن مشروع تاني كأنك شايف بياناته.';
+    system += '\n\nقاعدة: لو المعلومة اللي بتقولها جاية من بيانات المشروع، اذكر اسم المشروع ("' + appMem.project.name + '") في الرد عشان مفيش لبس مع مشاريع تانية. متخلطش بيانات مشاريع تانية ومتتكلمش عن مشروع تاني كأنك شايف بياناته. أي طلب يخص مشروع تاني قول له يبدّل المشروع بـ/project، ومتستخدمش أي معلومة عن مشروع تاني حتى لو كانت في المحادثة القديمة.';
   } else if (appMem && appMem.ok && appMem.list.length > 1) {
     system += '\n\nملاحظة: فيه أكتر من مشروع في التطبيق ومروان لسه ماختارش مشروع نشتغل عليه، فإنت مش شايف بيانات أي مشروع. لو الرسالة محتاجة بيانات مشروع، قول له يختار من /projects. متسألوش تاني لو سألته قبل كده.';
   } else if (appMem && appMem.ok) {
@@ -3928,7 +4039,7 @@ async function geminiReply(env, history, mem, appMem, agent, chatId, mediaParts)
     contents = contents.concat([{ role: 'model', parts }]);
     const responses = [];
     for (const c of calls) {
-      const out = await runTool(env, c.functionCall.name, c.functionCall.args || {}, chatId, lastUserText);
+      const out = await runTool(env, c.functionCall.name, c.functionCall.args || {}, chatId, lastUserText, pid);
       responses.push({ functionResponse: { name: c.functionCall.name, response: out } });
     }
     contents = contents.concat([{ role: 'user', parts: responses }]);
@@ -5124,7 +5235,7 @@ async function toolArtezaImage(env, a) {
 }
 
 /* ---------- ذاكرة الحقائق الدائمة ---------- */
-async function toolMemoryAdd(env, chatId, text) {
+async function toolMemoryAdd(env, chatId, text, pid) {
   const t = String(text || '').replace(/\s+/g, ' ').trim();
   if (!t) throw new Error('محتاج نص الحقيقة');
   if (t.length > FACT_LEN) throw new Error('الحقيقة طويلة — اختصرها في سطر (أقصى ' + FACT_LEN + ' حرف).');
@@ -5132,7 +5243,8 @@ async function toolMemoryAdd(env, chatId, text) {
   const facts = await loadFacts(env, chatId);
   const norm = (x) => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim();
   if (facts.some((f) => norm(f.text) === norm(t))) return { ok: true, saved: false, note: 'الحقيقة دي متسجلة أصلاً.' };
-  facts.push({ id: factId(), text: t, at: Date.now() });
+  /* pid = المشروع اللي اتقالت فيه؛ البند بيظهر في المشروع ده بس (والبند اللي من غير pid بيظهر في الكل) */
+  facts.push({ id: factId(), text: t, at: Date.now(), pid: pid ? String(pid) : '' });
   await saveFacts(env, chatId, facts);
   return { ok: true, saved: true, count: facts.length, note: 'اتسجلت في الذاكرة الدائمة.' };
 }
@@ -5215,7 +5327,7 @@ let DRY_CALLS = [];
 let DIAG_ALLOW_MEM = false;   // في التشخيص بس: يسمح لأدوات الذاكرة تكتب فعلاً
 const DRY_BLOCK = /add|update|create|send|post|delete|remove|upload|draft|move|set_|publish|schedule|complete/i;
 
-async function runTool(env, name, args, chatId, userText) {
+async function runTool(env, name, args, chatId, userText, pid) {
   const a = (args && typeof args === 'object') ? args : {};
   if (DRY_TOOLS) DRY_CALLS.push({ name: name, args: a });
   /* كتابات TickTick: معاينة الأول — مفيش كتابة قبل موافقة مروان على الأزرار */
@@ -5265,7 +5377,7 @@ async function runTool(env, name, args, chatId, userText) {
     if (name === 'canva_designs') return { ok: true, result: await toolCanvaDesigns(env) };
     if (name === 'canva_create') return { ok: true, result: await toolCanvaCreate(env, a, chatId) };
     if (name === 'arteza_image') return { ok: true, result: await toolArtezaImage(env, a) };
-    if (name === 'memory_add') return { ok: true, result: await toolMemoryAdd(env, chatId, a.text) };
+    if (name === 'memory_add') return { ok: true, result: await toolMemoryAdd(env, chatId, a.text, pid) };
     if (name === 'memory_list') return { ok: true, result: await toolMemoryList(env, chatId) };
     if (name === 'memory_forget') return { ok: true, result: await toolMemoryForget(env, chatId, a.n) };
     if (name === 'ticktick_pending_confirm') return await ttRunPending(env, chatId);
@@ -7989,6 +8101,57 @@ async function appRoute(request, env, url) {
 
   /* كانفا: حالة الربط + بدء OAuth + قطع + بروكسي api.canva.com بتوكن الحساب */
   if (name === 'canva') return await canvaApp(request, env, url, tail, who.email, origin);
+
+  /* حالة التطبيق (v235): التطبيق بيرفع مشاريعه + وكلاءه + مهامه عشان البوت يشوف
+     المشروع الحالي بس — من غير درايف ومن غير ربط جوجل. مفيش محادثات ولا سجل ولا أسرار. */
+  if (name === 'state') {
+    if (request.method !== 'POST') return appJson({ error: 'method_not_allowed' }, 405, origin);
+    let b = {};
+    try { b = await request.json(); } catch (e) { b = {}; }
+    const clean = cleanAppState(b);
+    if (!clean) return appJson({ ok: false, error: 'bad_state', why: 'محتاج projects فيها مشروع واحد على الأقل' }, 400, origin);
+    const raw = JSON.stringify(clean);
+    if (raw.length > APP_STATE_MAX) return appJson({ ok: false, error: 'too_big', bytes: raw.length }, 413, origin);
+    try {
+      await env.MONO_KV.put(APP_STATE_KEY, raw);
+      await env.MONO_KV.put(APP_STATE_LAST, JSON.stringify({ email: who.email, at: clean.at, projects: clean.projects.length, agents: clean.agents.length, cur: clean.cur }));
+    } catch (e) {
+      return appJson({ ok: false, error: 'kv', why: String((e && e.message) || e) }, 500, origin);
+    }
+    return appJson({ ok: true, at: clean.at, projects: clean.projects.length, agents: clean.agents.length, tasks: clean.tasks.length, cur: clean.cur }, 200, origin);
+  }
+
+  /* قراءة فقط: البوت شايف إيه دلوقتي — المشروع + عدد رسايل محادثته + ذاكرته */
+  if (name === 'projstate') {
+    const chatId = envStr(env, 'ALLOWED_CHAT_ID');
+    const cur = await currentProject(env, chatId);
+    const pid = (cur.project && cur.project.id) || '';
+    const block = pid ? buildProjectBlock(cur.raw, pid) : '';
+    const facts = await loadFacts(env, chatId);
+    const factsShown = facts.filter((f) => f && f.text && (!f.pid || !pid || String(f.pid) === pid)).length;
+    let hist = [];
+    try { hist = (await env.MONO_KV.get(CHAT_KEY(chatId, pid), 'json')) || []; } catch (e) { hist = []; }
+    let digest = '';
+    try { digest = (await env.MONO_KV.get(CHAT_DIGEST_KEY(chatId, pid))) || ''; } catch (e) {}
+    const mem = await loadMemory(env, chatId);
+    return appJson({
+      ok: true,
+      source: cur.source || '',
+      app_cur: cur.appCur || '',
+      projects: cur.list.length,
+      project: cur.project ? { id: cur.project.id, name: cur.project.name } : null,
+      agents: pid ? agentList(cur.obj).filter((a) => a.pid === pid).length : 0,
+      tasks: pid ? taskList(cur.obj).filter((t) => t.pid === pid).length : 0,
+      block_chars: block.length,
+      block: block.slice(0, 2000),
+      hist_messages: Array.isArray(hist) ? hist.length : 0,
+      digest_chars: digest.length,
+      facts_total: facts.length,
+      facts_shown: factsShown,
+      mem_notes: (mem.notes || []).length,
+      scope: pidScope(pid)
+    }, 200, origin);
+  }
 
   /* صوت Edge من التطبيق (مصادق عليه بتوكن جوجل) — بيرجّع صوت mp3 مباشرة.
      الراوت العام /tts/edge محمي بسكرت الويبهوك، والتطبيق مابيعرفوش. */
