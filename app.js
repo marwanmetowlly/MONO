@@ -164,7 +164,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '237';
+const APP_V = '238';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -1102,7 +1102,7 @@ async function runTask(id) {
   const gapRule = skill
     ? '\n- لو الشخصية أو الحاجة المطلوبة مش موجودة في الكانون: اكتب سطر واحد في الأول بالشكل «ناقص: ...» وبعدها كمّل الملف كامل باستخدام أقرب شخصية موجودة في الكانون. متخترعش شخصية جديدة ولا تفصيلة مش في الكانون.'
     : '';
-  const system = GREETING + '\n\nابدأ كل رد بالسطر الأول حرفيًا على سطر منفصل، ثم نفّذ المهمة.\n\n' + a.instructions + '\n\nقواعد ثابتة:\n- اشتغل داخل نص الرد فقط. ما تدّعيش إنك نفذت حاجة خارجه (نشر، إرسال، حجز...).\n- لو ناقصك معلومة قول كده صراحة بدل التخمين.\n' + langRule + gapRule + '\n\nبيانات المشروع "' + p.name + '":\n' + (p.brief || '(مفيش brief)') + shared +
+  const system = (skill ? '' : GREETING + '\n\nابدأ كل رد بالسطر الأول حرفيًا على سطر منفصل، ثم نفّذ المهمة.\n\n') + a.instructions + '\n\nقواعد ثابتة:\n- اشتغل داخل نص الرد فقط. ما تدّعيش إنك نفذت حاجة خارجه (نشر، إرسال، حجز...).\n- لو ناقصك معلومة قول كده صراحة بدل التخمين.\n' + langRule + gapRule + '\n\nبيانات المشروع "' + p.name + '":\n' + (p.brief || '(مفيش brief)') + shared +
     (skill ? '\n\nكل رد لازم يطلع من ملف المهارة ده بالحرف، وممنوع أي معلومة من بره:\n\n' + skill : '');
   const user = userPrompt(t, ctx);
   running.add(id); t.status = 'running'; t.error = ''; save(); render();
