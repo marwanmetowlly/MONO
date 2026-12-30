@@ -238,13 +238,14 @@ window.MonoNums = (function () {
       say('بقرا من Buffer…');
       try {
         await window.MonoBuffer.load('');
-        const s = window.MonoBuffer.summary(7);
-        if (!s || !s.posts) { say('Buffer مرجّعش بوستات في آخر ٧ أيام'); return; }
+        let s = window.MonoBuffer.summary(30);
+        if (!s || !s.posts) s = window.MonoBuffer.summary(365);
+        if (!s || !s.posts) { say('Buffer مرجّعش أي بوست منشور'); return; }
         const set = (id, v) => { const e = document.getElementById(id); if (e) e.value = String(v); };
         set('nm_reach', s.totals.reach);
         set('nm_eng', s.totals.engagement);
         set('nm_save', s.totals.saves);
-        say('اتملى من Buffer: ' + s.posts + ' بوست على ' + s.channels.join(' + ') + ' — زيارات البروفايل والمتابعين والرسايل مش موجودة في Buffer، سيبها فاضية أو اكتبها بنفسك.');
+        say('اتملى من Buffer: ' + s.posts + ' بوست على ' + s.channels.join(' + ') + ' (آخر ' + s.days + ' يوم) — زيارات البروفايل والمتابعين والرسايل مش موجودة في Buffer، سيبها فاضية أو اكتبها بنفسك.');
       } catch (e) { say('فشل: ' + ((e && e.message) || e)); }
     }));
     document.querySelectorAll('[data-nmfill]').forEach(b => b.addEventListener('click', () => {

@@ -97,13 +97,15 @@ window.MonoBuffer = (function () {
 
   function card() {
     const h = health;
-    const s = posts.length ? summary(7) : null;
+    const s = posts.length ? summary(30) : null;
     return `<div class="card g-card" id="${P}Card">
       <div class="row between"><h3>Buffer — أرقام المنصات</h3><span class="g-dot ${h && h.ok ? 'on' : ''}"></span></div>
       <p class="muted" style="margin:4px 0 8px">${h
         ? (h.ok ? 'متصل: ' + h.accounts.map(a => a === 'digital' ? 'Digital Marketing' : 'Fable Forge').join(' + ') + (h.missing && h.missing.length ? ' · ناقص: ' + h.missing.join(', ') : '') : 'مفيش حساب متصل')
         : 'لسه ماقرأتش حالة الاتصال.'}</p>
-      ${s ? `<p class="muted" style="margin:0 0 8px">آخر ٧ أيام: ${s.posts} بوست · ${s.totals.views} مشاهدة · ${s.totals.reach} وصول · ${s.totals.engagement} تفاعل</p>` : ''}
+      ${s ? (s.posts
+        ? `<p class="muted" style="margin:0 0 8px">آخر ٣٠ يوم: ${s.posts} بوست · ${s.totals.views} مشاهدة · ${s.totals.reach} وصول · ${s.totals.engagement} تفاعل</p>`
+        : `<p class="muted" style="margin:0 0 8px">مفيش بوستات منشورة في آخر ٣٠ يوم${flat()[0] ? ' — آخر بوست ' + esc(fdate(flat()[0].sentAt)) : ''}</p>`) : ''}
       <div class="row" style="flex-wrap:wrap;gap:8px">
         <button class="primary" data-bfact="load">${busy ? 'بقرا…' : 'اقرأ من Buffer'}</button>
         <button data-bfact="acc" data-v="">الكل</button>
