@@ -54,8 +54,8 @@ function bubbleHTML(m, a) {
   if (m.who === 'call') {
     return `<div class="bub callb"><span class="callb-ico">${PHONE_ICON}</span><span>مكالمة صوتية ${esc(m.dur || '')}</span></div>`;
   }
-  if (m.who === 'me') return `<div class="bub me">${esc(m.text).replace(/\n/g, '<br>')}</div>`;
-  return `<div class="bub ag">${replyToHTML(m.text)}</div>`;
+  if (m.who === 'me') return `<div class="bub me" dir="auto">${esc(m.text).replace(/\n/g, '<br>')}</div>`;
+  return `<div class="bub ag" dir="auto">${replyToHTML(m.text)}</div>`;
 }
 
 /* ---------- ملف الوكيل ---------- */

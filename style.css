@@ -104,6 +104,8 @@ html{overflow-x:hidden}
 .s-done{color:var(--ok);border-color:var(--ok)}
 .s-failed{color:var(--bad);border-color:var(--bad)}
 .output{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px;max-height:340px;overflow:auto;font-size:14px}
+/* v239: النص الإنجليزي في مخرجات الوكلاء يتقري صح — كل سطر بياخد اتجاه لغته */
+.output,.bub,.output.md p,.output.md li{unicode-bidi:plaintext}
 /* ---------- تنسيق رد الوكيل (ماركداون) ---------- */
 .output.md{white-space:normal;line-height:1.85}
 .output.md p{margin:0 0 8px}

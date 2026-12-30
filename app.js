@@ -164,7 +164,7 @@ function load() {
   return fresh();
 }
 let S = load();
-const APP_V = '238';
+const APP_V = '239';
 /* لو الصفحة جاية بنسخة والتطبيق بنسخة تانية (كاش قديم)، ننضّف الكاش ونعمل تحديث مرة واحدة */
 try {
   if (window.__IV && window.__IV !== APP_V && !sessionStorage.getItem('mono_vfix')) {
@@ -1455,7 +1455,7 @@ function taskSheet(id) {
     <div class="muted row" style="gap:8px">${a ? avHTML(a, 26) : ''}<span>${a ? esc(a.name) : 'وكيل محذوف'}${t.target ? ' • الحساب: ' + esc(t.target) : ''}${t.when ? ' • الموعد: ' + esc(t.when) : ''}${t.att ? ' • 📎 ' + esc(t.att.name) : ''}</span></div>
     ${t.details ? `<p>${esc(t.details).replace(/\n/g, '<br>')}</p>` : ''}
     ${t.error ? `<div class="err">${esc(t.error)}</div>` : ''}
-    ${t.output ? `<div class="row between" style="margin-top:10px"><span class="muted">رد الوكيل</span><div class="row" style="gap:6px"><button data-act="speak" data-id="${t.id}" style="font-size:13px;padding:4px 10px">🔊 اسمع</button><span class="exp" role="group" aria-label="تصدير الرد"><button data-act="exportPdf" data-id="${t.id}" title="تصدير PDF">PDF</button><button data-act="exportWord" data-id="${t.id}" title="تصدير Word">Word</button><button data-act="exportCsv" data-id="${t.id}" class="${hasTable ? '' : 'off'}" aria-disabled="${hasTable ? 'false' : 'true'}" title="${hasTable ? 'تصدير الجدول كـCSV' : 'CSV محتاج جدول في الرد'}">CSV</button><button data-act="exportPptx" data-id="${t.id}" class="${hasHeads ? '' : 'off'}" aria-disabled="${hasHeads ? 'false' : 'true'}" title="${hasHeads ? 'تصدير PowerPoint' : 'PowerPoint محتاج عناوين في الرد'}">PowerPoint</button><button data-gact="gExport" data-id="${t.id}" title="تصدير لدرايف (Google Doc أو Sheet)">Drive</button></span></div></div><div class="output md">${replyToHTML(t.output)}</div>` : ''}
+    ${t.output ? `<div class="row between" style="margin-top:10px"><span class="muted">رد الوكيل</span><div class="row" style="gap:6px"><button data-act="speak" data-id="${t.id}" style="font-size:13px;padding:4px 10px">🔊 اسمع</button><span class="exp" role="group" aria-label="تصدير الرد"><button data-act="exportPdf" data-id="${t.id}" title="تصدير PDF">PDF</button><button data-act="exportWord" data-id="${t.id}" title="تصدير Word">Word</button><button data-act="exportCsv" data-id="${t.id}" class="${hasTable ? '' : 'off'}" aria-disabled="${hasTable ? 'false' : 'true'}" title="${hasTable ? 'تصدير الجدول كـCSV' : 'CSV محتاج جدول في الرد'}">CSV</button><button data-act="exportPptx" data-id="${t.id}" class="${hasHeads ? '' : 'off'}" aria-disabled="${hasHeads ? 'false' : 'true'}" title="${hasHeads ? 'تصدير PowerPoint' : 'PowerPoint محتاج عناوين في الرد'}">PowerPoint</button><button data-gact="gExport" data-id="${t.id}" title="تصدير لدرايف (Google Doc أو Sheet)">Drive</button></span></div></div><div class="output md" dir="auto">${replyToHTML(t.output)}</div>` : ''}
     ${t.status === 'approval' ? `<div class="card" style="margin-top:12px"><h3>طلب موافقة</h3>
       <div class="muted">الوكيل: ${a ? esc(a.name) : '—'}<br>الفعل: اعتماد المخرج كحزمة نشر<br>الحساب المقصود: ${esc(t.target || 'غير محدد')}<br>الأثر: MONO مش بينشر حاجة بنفسه. الاعتماد بيجهّز حزمة تنزّلها وتنشرها يدوي.</div>
       <div class="row" style="margin-top:10px"><button class="ok" data-act="approve" data-id="${t.id}">موافقة</button><button class="danger" data-act="reject" data-id="${t.id}">رفض</button></div></div>` : ''}
@@ -2854,7 +2854,7 @@ document.addEventListener('click', async e => {
       if (!it) break;
       openSheet(`<h2>${esc(it.title || 'مخرج')}</h2>
         <p class="muted">${esc(it.agentName || '')}${it.kind ? ' · ' + esc(it.kind) : ''} · ${fmt(it.at)}</p>
-        <div class="card" style="white-space:pre-wrap;max-height:60vh;overflow:auto">${esc(it.text)}</div>
+        <div class="card" dir="auto" style="white-space:pre-wrap;max-height:60vh;overflow:auto">${esc(it.text)}</div>
         <div class="row" style="margin-top:12px"><button data-act="close">إغلاق</button></div>`);
       break;
     }
