@@ -476,6 +476,27 @@ function fbApplyRemote(payload, uid) {
       localOnly[k] = ((S && S[k]) || []).filter(function (x) { return x && x.id && !remoteIds.has(x.id); });
     });
   } catch (e) { localOnly = {}; }
+  /* v232: المشاريع الفاضية المحلية متتحفظش.
+     كل جلسة متصفح جديدة بتعمل «مشروع تجريبي» فاضي، وكان بيتحفظ في localOnly
+     ويترفع مع أول حفظ، فيتكرر المشروع في الحساب. الفاضي = من غير بريف ومن غير
+     وكلاء ومن غير مهام، فمش شغل حد ومش بيتحفظ. */
+  try {
+    const remotePids = new Set(((payload.state.projects) || []).map(function (p) { return p.id; }));
+    const hasWork = function (pid) {
+      return ((S && S.agents) || []).some(function (a) { return a && a.pid === pid; }) ||
+             ((S && S.tasks) || []).some(function (t) { return t && t.pid === pid; });
+    };
+    localOnly.projects = (localOnly.projects || []).filter(function (p) {
+      if (!p || !p.id) return false;
+      const name = String(p.name || '').trim(), brief = String(p.brief || '').trim();
+      if (name === 'مشروع تجريبي' && !brief) return false;
+      return !!brief || hasWork(p.id);
+    });
+    const keepPids = new Set(remotePids);
+    (localOnly.projects || []).forEach(function (p) { keepPids.add(p.id); });
+    localOnly.agents = (localOnly.agents || []).filter(function (a) { return a && (!a.pid || keepPids.has(a.pid)); });
+    localOnly.tasks = (localOnly.tasks || []).filter(function (t) { return t && (!t.pid || keepPids.has(t.pid)); });
+  } catch (e) {}
   fbApplying = true;
   try {
     S = (typeof migrate === 'function') ? migrate(Object.assign((typeof fresh === 'function' ? fresh() : {}), payload.state))
