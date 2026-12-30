@@ -72,6 +72,8 @@ async function trimHistory(env, chatId, history, pid) {
 /* ترحيل مرة واحدة: المحادثة القديمة (قبل فصل المشاريع) بتتنقل للمشروع اللي شغالين عليه
    وقت الترقية، وبعدها كل مشروع بيبدأ من عنده. مفيش حذف لأي رسالة. */
 async function scopeMigrate(env, chatId, pid) {
+  /* من غير مشروع محدد مفيش ترحيل — عشان المحادثة القديمة تتنقل أول ما يبقى فيه مشروع فعلي */
+  if (!pid) return false;
   const mark = SCOPE_MARK(chatId);
   try { if (await env.MONO_KV.get(mark)) return false; } catch (e) { return false; }
   try {
