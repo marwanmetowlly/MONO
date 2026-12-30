@@ -7899,6 +7899,59 @@ async function canvaApp(request, env, url, tail, email, origin) {
   return appJson({ error: 'unknown_canva_path', path: t }, 404, origin);
 }
 
+/* ---------- Buffer من التطبيق (٢٩ ديسمبر ٢٠٢٦) ----------
+   GET /app/buffer?op=health|channels|scheduled|metrics|introspect&account=digital|fable
+   المصادقة نفس باقي /app/* (جلسة MONO). المفاتيح على السيرفر. */
+async function bufferIntrospect(env, account, typeName) {
+  const q = 'query($n: String!) { __type(name: $n) { name fields { name type { name kind ofType { name kind } } } } }';
+  const d = await bufferGql(env, account, q, { n: String(typeName || 'Post') });
+  return d && d.__type ? { name: d.__type.name, fields: (d.__type.fields || []).map(f => ({ name: f.name, type: f.type && (f.type.name || (f.type.ofType && f.type.ofType.name) || f.type.kind) })) } : { error: 'no type' };
+}
+async function bufferBqlSafe(env, accountKey, org, limit) {
+  const attempts = [
+    'query($o: OrganizationId!, $n: Int) { posts(input: { organizationId: $o, filter: { status: [sent] } }, first: $n) { edges { node { id text sentAt channelService channelId metrics { name type value unit description } } } } }',
+    'query($o: OrganizationId!, $n: Int) { posts(input: { organizationId: $o, filter: { status: [sent] } }, first: $n) { edges { node { id text sentAt channelService } } } }'
+  ];
+  let lastErr = null;
+  for (const q of attempts) {
+    try {
+      const d = await bufferGql(env, accountKey, q, { o: org, n: limit });
+      const edges = (d && d.posts && d.posts.edges) || [];
+      return edges.map(e => ({ id: e.node.id, text: String(e.node.text || '').slice(0, 160), sentAt: e.node.sentAt || '', channel: e.node.channelService || '', channelId: e.node.channelId || '', metrics: e.node.metrics || [] }));
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('buffer metrics failed');
+}
+
+async function appBufferMetrics(env, account, limit) {
+  const targets = bufferTargets(env, account);
+  const out = [];
+  for (const acc of targets) {
+    const org = await bufferOrgId(env, acc.key);
+    const d = await bufferBqlSafe(env, acc.key, org, Number(limit) || 12);
+    out.push({ account: acc.key, posts: d });
+  }
+  return { accounts: targets.map(a => a.key), data: out };
+}
+async function appBuffer(request, env, url, origin) {
+  const op = String(url.searchParams.get('op') || 'health').toLowerCase();
+  const account = url.searchParams.get('account') || '';
+  try {
+    if (op === 'health') {
+      const have = bufferConfigured(env).map(a => a.key);
+      const missing = BUFFER_ACCOUNTS.filter(a => have.indexOf(a.key) === -1).map(a => a.key);
+      return appJson({ ok: have.length > 0, accounts: have, missing: missing }, 200, origin);
+    }
+    if (op === 'channels') return appJson(await toolBufferChannels(env, account), 200, origin);
+    if (op === 'scheduled') return appJson(await toolBufferScheduled(env, account), 200, origin);
+    if (op === 'metrics') return appJson(await appBufferMetrics(env, account, url.searchParams.get('limit')), 200, origin);
+    if (op === 'introspect') return appJson(await bufferIntrospect(env, account, url.searchParams.get('type')), 200, origin);
+    return appJson({ error: 'unknown_op', ops: ['health', 'channels', 'scheduled', 'metrics'] }, 404, origin);
+  } catch (e) {
+    return appJson({ error: String((e && e.message) || e) }, 502, origin);
+  }
+}
+
 async function appRoute(request, env, url) {
   const origin = appOrigin(request);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: appCors(origin) });
@@ -7918,6 +7971,9 @@ async function appRoute(request, env, url) {
 
   /* Arteza: رصيد + تقدير + توليد (ببوابة تكلفة قبل أي خصم) */
   if (name === 'arteza') return await artezaApp(request, env, url, tail, origin);
+
+  /* Buffer: قنوات + مجدول + أرقام البوستات (GraphQL) — المفاتيح على السيرفر بس */
+  if (name === 'buffer') return await appBuffer(request, env, url, origin);
 
   /* كانفا: حالة الربط + بدء OAuth + قطع + بروكسي api.canva.com بتوكن الحساب */
   if (name === 'canva') return await canvaApp(request, env, url, tail, who.email, origin);

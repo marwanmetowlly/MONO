@@ -154,6 +154,7 @@ window.MonoNums = (function () {
       <div class="row" style="margin-top:12px">
         <button id="${P}Go" class="primary" ${busy ? 'disabled' : ''}>${busy ? 'بيحلل…' : 'حلّل الأرقام'}</button>
         <button data-nmpaste="1">الصق أرقام بدل الخانات</button>
+        <button data-nmbuffer="1">هات من Buffer</button>
       </div>
       <div id="nmPasteBox" style="display:none;margin-top:10px">
         <textarea id="nmPaste" rows="4" placeholder="وصول: 12,400&#10;تفاعل: 640&#10;حفظ: 48" style="width:100%"></textarea>
@@ -232,6 +233,20 @@ window.MonoNums = (function () {
     if (pv && pvb) pv.addEventListener('change', () => { pvb.style.display = pv.checked ? 'block' : 'none'; });
     const pbtn = document.querySelector('[data-nmpaste]'), pbox = document.getElementById('nmPasteBox');
     if (pbtn && pbox) pbtn.addEventListener('click', () => { pbox.style.display = pbox.style.display === 'none' ? 'block' : 'none'; });
+    document.querySelectorAll('[data-nmbuffer]').forEach(b => b.addEventListener('click', async () => {
+      if (!window.MonoBuffer) { say('Buffer مش متاح في النسخة دي'); return; }
+      say('بقرا من Buffer…');
+      try {
+        await window.MonoBuffer.load('');
+        const s = window.MonoBuffer.summary(7);
+        if (!s || !s.posts) { say('Buffer مرجّعش بوستات في آخر ٧ أيام'); return; }
+        const set = (id, v) => { const e = document.getElementById(id); if (e) e.value = String(v); };
+        set('nm_reach', s.totals.reach);
+        set('nm_eng', s.totals.engagement);
+        set('nm_save', s.totals.saves);
+        say('اتملى من Buffer: ' + s.posts + ' بوست على ' + s.channels.join(' + ') + ' — زيارات البروفايل والمتابعين والرسايل مش موجودة في Buffer، سيبها فاضية أو اكتبها بنفسك.');
+      } catch (e) { say('فشل: ' + ((e && e.message) || e)); }
+    }));
     document.querySelectorAll('[data-nmfill]').forEach(b => b.addEventListener('click', () => {
       const txt = ((document.getElementById('nmPaste') || {}).value || '').trim();
       if (!txt) { say('الصق الأرقام في المربع الأول'); return; }
